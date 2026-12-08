@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../index.html">
+                    <img src="../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../index.html">2026 archive</a> / <a href="../../../../../index.html">Koop</a> / <a href="../../../../index.html">system-tests</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">test</a> / <a href="../index.html">java</a> / <a href="index.html">koop</a> / <span>S3GatewayE2EIT.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">854 lines · 34.4 KB · <a href="S3GatewayE2EIT.java">View raw file</a></p>
+            <pre class="code-view"><code>package koop;
+
+import com.github.koop.common.metadata.ErasureSetConfiguration;
+import com.github.koop.common.metadata.ErasureSetConfiguration.ErasureSet;
+import com.github.koop.common.metadata.ErasureSetConfiguration.Machine;
+import com.github.koop.common.metadata.MemoryFetcher;
+import com.github.koop.common.metadata.MetadataClient;
+import com.github.koop.common.metadata.PartitionSpreadConfiguration;
+import com.github.koop.common.metadata.PartitionSpreadConfiguration.PartitionSpread;
+import com.github.koop.common.pubsub.MemoryPubSub;
+import com.github.koop.common.pubsub.PubSubClient;
+import com.github.koop.queryprocessor.gateway.Main;
+import com.github.koop.queryprocessor.gateway.StorageServices.StorageService;
+import com.github.koop.queryprocessor.gateway.StorageServices.StorageWorkerService;
+import com.github.koop.queryprocessor.processor.CommitCoordinator;
+import com.github.koop.queryprocessor.processor.StorageWorker;
+import com.github.koop.queryprocessor.processor.cache.MemoryCacheClient;
+import com.github.koop.storagenode.RocksDbRepairQueue;
+import com.github.koop.storagenode.StorageNodeServerV2;
+import com.github.koop.storagenode.db.Database;
+import com.github.koop.storagenode.db.RocksDbStorageStrategy;
+import io.javalin.Javalin;
+import org.junit.jupiter.api.*;
+
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.core.sync.ResponseTransformer;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.model.*;
+
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.security.SecureRandom;
+import java.time.LocalTime;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * End-to-end integration tests for the S3-compatible Javalin gateway
+ * running against a real 9-node storage cluster.
+ *
+ * &lt;p&gt;These tests exercise the &lt;b&gt;full path&lt;/b&gt;:
+ * &lt;pre&gt;
+ *   AWS S3 SDK Client
+ *     → Javalin Gateway (Main.createApp)
+ *       → StorageWorkerService
+ *         → MultipartUploadManager / StorageWorker
+ *           → StorageNodeServerV2 (RocksDB)
+ * &lt;/pre&gt;
+ *
+ * &lt;p&gt;This closes the gap identified in Issue #93: no prior test validated this
+ * complete stack using the S3 SDK as the entry point.
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+public class S3GatewayE2EIT {
+
+    private static final int TOTAL_NODES = 9;
+    private static final String BUCKET = &quot;e2e-bucket&quot;;
+
+    // Storage cluster
+    private final List&lt;StorageNodeServerV2&gt; servers = new ArrayList&lt;&gt;();
+    private final List&lt;Path&gt; dataDirs = new ArrayList&lt;&gt;();
+    private final List&lt;Database&gt; databases = new ArrayList&lt;&gt;();
+    private List&lt;InetSocketAddress&gt; addrs;
+
+    // Shared infrastructure
+    private MemoryFetcher sharedFetcher;
+    private MemoryPubSub sharedPubSub;
+    private MetadataClient sharedMetadataClient;
+    private PubSubClient sharedPubSubClient;
+    private CommitCoordinator commitCoordinator;
+    private StorageWorker worker;
+
+    // Gateway
+    private Javalin app;
+    private S3Client s3;
+
+    // -------------------------------------------------------
+    // Logging helper
+    // -------------------------------------------------------
+    private static void log(String msg) {
+        System.out.printf(&quot;[%s] %s%n&quot;,
+                LocalTime.now().withNano(0),
+                msg);
+    }
+
+    // -------------------------------------------------------
+    // Setup: full stack (cluster + gateway + S3 client)
+    // -------------------------------------------------------
+    @BeforeEach
+    void startFullStack() throws Exception {
+        log(&quot;=== STARTING FULL STACK (S3GatewayE2EIT) ===&quot;);
+
+        addrs = new ArrayList&lt;&gt;();
+        sharedFetcher = new MemoryFetcher();
+        sharedPubSub = new MemoryPubSub();
+
+        // 1. Shared control plane
+        sharedPubSubClient = new PubSubClient(sharedPubSub);
+        sharedPubSubClient.start();
+
+        sharedMetadataClient = new MetadataClient(sharedFetcher);
+        sharedMetadataClient.start();
+
+        // 2. QP CommitCoordinator &amp; StorageWorker
+        commitCoordinator = new CommitCoordinator(sharedPubSubClient, 0, 10);
+        worker = new StorageWorker(sharedMetadataClient, commitCoordinator);
+
+        // 3. Start Storage Node Servers (V2)
+        for (int i = 0; i &lt; TOTAL_NODES; i++) {
+            int port = freePort();
+            Path dir = Files.createTempDirectory(&quot;e2e-storagenode-&quot; + i + &quot;-&quot;);
+
+            RocksDbStorageStrategy strategy = new RocksDbStorageStrategy(dir.resolve(&quot;db&quot;).toString());
+            RocksDbRepairQueue repairQueue = new RocksDbRepairQueue(strategy);
+            Database db = new Database(strategy);
+            StorageNodeServerV2 server =
+                    new StorageNodeServerV2(port, &quot;127.0.0.1&quot;, db, dir.resolve(&quot;data&quot;),
+                            sharedMetadataClient, sharedPubSubClient, repairQueue);
+
+            servers.add(server);
+            dataDirs.add(dir);
+            databases.add(db);
+
+            addrs.add(new InetSocketAddress(&quot;127.0.0.1&quot;, port));
+            log(&quot;[NODE &quot; + i + &quot;] READY on port &quot; + port);
+        }
+
+        // 4. Populate cluster configuration
+        ErasureSetConfiguration esConfig = new ErasureSetConfiguration();
+        ErasureSet es = new ErasureSet();
+        es.setNumber(1);
+        es.setN(9);
+        es.setM(6);
+        es.setWriteQuorum(7);
+        List&lt;Machine&gt; machines = new ArrayList&lt;&gt;();
+        for (InetSocketAddress addr : addrs) {
+            Machine m = new Machine();
+            m.setIp(addr.getHostString());
+            m.setPort(addr.getPort());
+            machines.add(m);
+        }
+        es.setMachines(machines);
+        esConfig.setErasureSets(List.of(es));
+
+        PartitionSpreadConfiguration psConfig = new PartitionSpreadConfiguration();
+        PartitionSpread ps = new PartitionSpread();
+        ps.setErasureSet(1);
+        List&lt;Integer&gt; parts = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 3; i++) parts.add(i);
+        ps.setPartitions(parts);
+        psConfig.setPartitionSpread(List.of(ps));
+
+        sharedFetcher.update(esConfig);
+        sharedFetcher.update(psConfig);
+
+        servers.forEach(StorageNodeServerV2::start);
+        log(&quot;=== CLUSTER READY ===&quot;);
+
+        // 5. Wire up the Gateway
+        MemoryCacheClient cache = new MemoryCacheClient();
+        StorageService storage = new StorageWorkerService(worker, cache);
+        app = Main.createApp(storage).start(0);
+        int gatewayPort = app.port();
+        log(&quot;[GATEWAY] READY on port &quot; + gatewayPort);
+
+        // 6. Configure AWS S3 SDK client
+        s3 = S3Client.builder()
+                .endpointOverride(URI.create(&quot;http://localhost:&quot; + gatewayPort))
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(&quot;fake-access-key&quot;, &quot;fake-secret-key&quot;)))
+                .region(Region.US_EAST_1)
+                .serviceConfiguration(S3Configuration.builder()
+                        .pathStyleAccessEnabled(true)
+                        .chunkedEncodingEnabled(false)
+                        .build())
+                .build();
+
+        log(&quot;=== FULL STACK READY ===&quot;);
+    }
+
+    // -------------------------------------------------------
+    // Shutdown
+    // -------------------------------------------------------
+    @AfterEach
+    void stopFullStack() throws Exception {
+        log(&quot;=== STOPPING FULL STACK ===&quot;);
+
+        if (s3 != null) s3.close();
+        if (app != null) app.stop();
+        if (worker != null) worker.shutdown();
+        if (sharedMetadataClient != null) sharedMetadataClient.close();
+        if (sharedPubSubClient != null) sharedPubSubClient.close();
+
+        for (int i = 0; i &lt; servers.size(); i++) {
+            log(&quot;Stopping node &quot; + i);
+            servers.get(i).stop();
+        }
+
+        for (Database db : databases) {
+            try { db.close(); } catch (Exception ignored) {}
+        }
+
+        for (Path d : dataDirs) deleteRecursive(d);
+
+        servers.clear();
+        databases.clear();
+        dataDirs.clear();
+
+        log(&quot;=== FULL STACK STOPPED ===&quot;);
+    }
+
+    // =====================================================================
+    // TEST 1: Simple PUT → GET round-trip
+    // =====================================================================
+    @Test
+    void e2e_putObject_thenGetObject_roundTrip() throws Exception {
+        log(&quot;[E2E] PUT → GET round-trip test&quot;);
+
+        byte[] data = new byte[2 * 1024 * 1024]; // 2 MB
+        new SecureRandom().nextBytes(data);
+        String key = &quot;roundtrip.bin&quot;;
+
+        // PUT via S3 SDK
+        s3.putObject(
+                PutObjectRequest.builder()
+                        .bucket(BUCKET)
+                        .key(key)
+                        .contentLength((long) data.length)
+                        .build(),
+                RequestBody.fromBytes(data)
+        );
+        log(&quot;[E2E] PUT completed&quot;);
+
+        // GET via S3 SDK
+        ResponseBytes&lt;GetObjectResponse&gt; response = s3.getObject(
+                GetObjectRequest.builder()
+                        .bucket(BUCKET)
+                        .key(key)
+                        .build(),
+                ResponseTransformer.toBytes()
+        );
+
+        byte[] got = response.asByteArray();
+        log(&quot;[E2E] GET received &quot; + got.length + &quot; bytes&quot;);
+
+        assertArrayEquals(data, got,
+                &quot;GET should return exactly the bytes that were PUT&quot;);
+
+        log(&quot;[E2E] PUT → GET round-trip test PASSED&quot;);
+    }
+
+    // =====================================================================
+    // TEST 2: PUT → DELETE → GET returns 404
+    // =====================================================================
+    @Test
+    void e2e_putObject_thenDeleteObject_thenGet_returns404() throws Exception {
+        log(&quot;[E2E] PUT → DELETE → GET 404 test&quot;);
+
+        byte[] data = &quot;delete-me-data&quot;.getBytes(StandardCharsets.UTF_8);
+        String key = &quot;delete-test.txt&quot;;
+
+        // PUT
+        s3.putObject(
+                PutObjectRequest.builder()
+                        .bucket(BUCKET)
+                        .key(key)
+                        .contentLength((long) data.length)
+                        .build(),
+                RequestBody.fromBytes(data)
+        );
+        log(&quot;[E2E] PUT completed&quot;);
+
+        // Verify GET works before delete
+        ResponseBytes&lt;GetObjectResponse&gt; beforeDelete = s3.getObject(
+                GetObjectRequest.builder().bucket(BUCKET).key(key).build(),
+                ResponseTransformer.toBytes()
+        );
+        assertArrayEquals(data, beforeDelete.asByteArray(),
+                &quot;GET before delete should return correct data&quot;);
+
+        // DELETE via S3 SDK
+        s3.deleteObject(DeleteObjectRequest.builder()
+                .bucket(BUCKET)
+                .key(key)
+                .build());
+        log(&quot;[E2E] DELETE completed&quot;);
+
+        // GET after delete should return 404
+        NoSuchKeyException ex = assertThrows(NoSuchKeyException.class, () -&gt;
+                s3.getObject(
+                        GetObjectRequest.builder().bucket(BUCKET).key(key).build(),
+                        ResponseTransformer.toBytes()
+                )
+        );
+        assertEquals(404, ex.statusCode(),
+                &quot;GET after DELETE should return 404&quot;);
+        log(&quot;[E2E] GET after DELETE correctly returned 404&quot;);
+
+        log(&quot;[E2E] PUT → DELETE → GET 404 test PASSED&quot;);
+    }
+
+    // =====================================================================
+    // TEST: Legitimate empty object PUT → GET should return 200 with 0 bytes
+    // =====================================================================
+    @Test
+    void e2e_putEmptyObject_thenGet_returnsZeroBytes() throws Exception {
+        log(&quot;[E2E] Empty object PUT → GET test&quot;);
+
+        byte[] data = new byte[0];
+        String key = &quot;empty-object.bin&quot;;
+
+        s3.putObject(
+                PutObjectRequest.builder()
+                        .bucket(BUCKET)
+                        .key(key)
+                        .contentLength(0L)
+                        .build(),
+                RequestBody.fromBytes(data)
+        );
+        log(&quot;[E2E] Empty-object PUT completed&quot;);
+
+        ResponseBytes&lt;GetObjectResponse&gt; response = s3.getObject(
+                GetObjectRequest.builder().bucket(BUCKET).key(key).build(),
+                ResponseTransformer.toBytes()
+        );
+
+        assertEquals(0, response.asByteArray().length,
+                &quot;GET of a legitimate empty object should return 200 with 0 bytes&quot;);
+
+        log(&quot;[E2E] Empty object PUT → GET test PASSED&quot;);
+    }
+
+    // =====================================================================
+    // TEST 3: Full multipart upload lifecycle → GET concatenated content
+    // =====================================================================
+    @Test
+    void e2e_multipartUpload_fullLifecycle_thenGet() throws Exception {
+        log(&quot;[E2E] Multipart full lifecycle test&quot;);
+
+        String key = &quot;mpu-lifecycle.bin&quot;;
+        int partSize = 512 * 1024; // 512 KB per part
+        int numParts = 3;
+
+        // Generate known data for each part
+        byte[][] partData = new byte[numParts][];
+        for (int i = 0; i &lt; numParts; i++) {
+            partData[i] = new byte[partSize];
+            new SecureRandom().nextBytes(partData[i]);
+        }
+
+        // Step 1: Initiate multipart upload via S3 SDK
+        CreateMultipartUploadResponse initResp = s3.createMultipartUpload(
+                CreateMultipartUploadRequest.builder()
+                        .bucket(BUCKET)
+                        .key(key)
+                        .build()
+        );
+        String uploadId = initResp.uploadId();
+        assertNotNull(uploadId, &quot;Upload ID should not be null&quot;);
+        log(&quot;[E2E] Initiated multipart upload: &quot; + uploadId);
+
+        // Step 2: Upload parts via S3 SDK
+        for (int i = 0; i &lt; numParts; i++) {
+            int partNumber = i + 1;
+            s3.uploadPart(
+                    UploadPartRequest.builder()
+                            .bucket(BUCKET)
+                            .key(key)
+                            .uploadId(uploadId)
+                            .partNumber(partNumber)
+                            .contentLength((long) partData[i].length)
+                            .build(),
+                    RequestBody.fromBytes(partData[i])
+            );
+            log(&quot;[E2E] Uploaded part &quot; + partNumber);
+        }
+
+        // Step 3: Complete multipart upload via S3 SDK
+        List&lt;CompletedPart&gt; completedParts = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; numParts; i++) {
+            completedParts.add(CompletedPart.builder()
+                    .partNumber(i + 1)
+                    .build());
+        }
+        s3.completeMultipartUpload(
+                CompleteMultipartUploadRequest.builder()
+                        .bucket(BUCKET)
+                        .key(key)
+                        .uploadId(uploadId)
+                        .multipartUpload(CompletedMultipartUpload.builder()
+                                .parts(completedParts)
+                                .build())
+                        .build()
+        );
+        log(&quot;[E2E] Multipart upload completed&quot;);
+
+        // Step 4: GET via S3 SDK — assert byte-for-byte concatenated content
+        ResponseBytes&lt;GetObjectResponse&gt; getResp = s3.getObject(
+                GetObjectRequest.builder().bucket(BUCKET).key(key).build(),
+                ResponseTransformer.toBytes()
+        );
+        byte[] got = getResp.asByteArray();
+
+        // Build expected: concatenation of all parts
+        byte[] expected = new byte[numParts * partSize];
+        for (int i = 0; i &lt; numParts; i++) {
+            System.arraycopy(partData[i], 0, expected, i * partSize, partSize);
+        }
+
+        log(&quot;[E2E] GET received &quot; + got.length + &quot; bytes (expected &quot; + expected.length + &quot;)&quot;);
+        assertArrayEquals(expected, got,
+                &quot;GET after multipart complete should return concatenated content of all parts&quot;);
+
+        log(&quot;[E2E] Multipart full lifecycle test PASSED&quot;);
+    }
+
+    // =====================================================================
+    // TEST 4: Multipart upload → abort → GET returns 404
+    // After aborting a multipart upload, the key was never committed
+    // as a multipart object. GET should return 404 NoSuchKey.
+    // =====================================================================
+    @Test
+    void e2e_multipartUpload_abort_thenGet_returns404() throws Exception {
+        log(&quot;[E2E] Multipart abort test&quot;);
+
+        String key = &quot;mpu-abort-test.bin&quot;;
+        int partSize = 256 * 1024;
+
+        byte[] partData = new byte[partSize];
+        new SecureRandom().nextBytes(partData);
+
+        // Initiate
+        CreateMultipartUploadResponse initResp = s3.createMultipartUpload(
+                CreateMultipartUploadRequest.builder()
+                        .bucket(BUCKET)
+                        .key(key)
+                        .build()
+        );
+        String uploadId = initResp.uploadId();
+        log(&quot;[E2E] Initiated multipart upload: &quot; + uploadId);
+
+        // Upload one part
+        s3.uploadPart(
+                UploadPartRequest.builder()
+                        .bucket(BUCKET)
+                        .key(key)
+                        .uploadId(uploadId)
+                        .partNumber(1)
+                        .contentLength((long) partData.length)
+                        .build(),
+                RequestBody.fromBytes(partData)
+        );
+        log(&quot;[E2E] Uploaded part 1&quot;);
+
+        // Abort via S3 SDK
+        s3.abortMultipartUpload(AbortMultipartUploadRequest.builder()
+                .bucket(BUCKET)
+                .key(key)
+                .uploadId(uploadId)
+                .build());
+        log(&quot;[E2E] Abort completed&quot;);
+
+        // GET the key — it was never completed, so no object exists at this key.
+        // Should return 404 NoSuchKey per the S3 API contract.
+        NoSuchKeyException ex = assertThrows(NoSuchKeyException.class, () -&gt;
+                s3.getObject(
+                        GetObjectRequest.builder().bucket(BUCKET).key(key).build(),
+                        ResponseTransformer.toBytes()
+                )
+        );
+        assertEquals(404, ex.statusCode(),
+                &quot;GET after abort should return 404 (object was never assembled)&quot;);
+        log(&quot;[E2E] GET after abort correctly returned 404&quot;);
+
+        log(&quot;[E2E] Multipart abort test PASSED&quot;);
+    }
+
+    // =====================================================================
+    // TEST 5: Large-file multipart upload round-trip
+    // =====================================================================
+    @Test
+    void e2e_multipartUpload_largeFile_roundTrip() throws Exception {
+        log(&quot;[E2E] Large multipart upload test&quot;);
+
+        String key = &quot;mpu-large-file.bin&quot;;
+        int partSize = 1024 * 1024; // 1 MB per part
+        int numParts = 3;
+
+        // Generate known data for each part
+        byte[][] partData = new byte[numParts][];
+        for (int i = 0; i &lt; numParts; i++) {
+            partData[i] = new byte[partSize];
+            new SecureRandom().nextBytes(partData[i]);
+        }
+        log(&quot;[E2E] Generated &quot; + numParts + &quot; parts of &quot; + partSize + &quot; bytes each&quot;);
+
+        // Initiate
+        CreateMultipartUploadResponse initResp = s3.createMultipartUpload(
+                CreateMultipartUploadRequest.builder()
+                        .bucket(BUCKET)
+                        .key(key)
+                        .build()
+        );
+        String uploadId = initResp.uploadId();
+        log(&quot;[E2E] Initiated multipart upload: &quot; + uploadId);
+
+        // Upload parts
+        for (int i = 0; i &lt; numParts; i++) {
+            int partNumber = i + 1;
+            s3.uploadPart(
+                    UploadPartRequest.builder()
+                            .bucket(BUCKET)
+                            .key(key)
+                            .uploadId(uploadId)
+                            .partNumber(partNumber)
+                            .contentLength((long) partData[i].length)
+                            .build(),
+                    RequestBody.fromBytes(partData[i])
+            );
+            log(&quot;[E2E] Uploaded part &quot; + partNumber + &quot; (&quot; + partData[i].length + &quot; bytes)&quot;);
+        }
+
+        // Complete
+        List&lt;CompletedPart&gt; completedParts = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; numParts; i++) {
+            completedParts.add(CompletedPart.builder()
+                    .partNumber(i + 1)
+                    .build());
+        }
+        s3.completeMultipartUpload(
+                CompleteMultipartUploadRequest.builder()
+                        .bucket(BUCKET)
+                        .key(key)
+                        .uploadId(uploadId)
+                        .multipartUpload(CompletedMultipartUpload.builder()
+                                .parts(completedParts)
+                                .build())
+                        .build()
+        );
+        log(&quot;[E2E] Multipart upload completed&quot;);
+
+        // GET and verify byte-for-byte
+        ResponseBytes&lt;GetObjectResponse&gt; getResp = s3.getObject(
+                GetObjectRequest.builder().bucket(BUCKET).key(key).build(),
+                ResponseTransformer.toBytes()
+        );
+        byte[] got = getResp.asByteArray();
+
+        // Build expected
+        int totalSize = numParts * partSize;
+        byte[] expected = new byte[totalSize];
+        for (int i = 0; i &lt; numParts; i++) {
+            System.arraycopy(partData[i], 0, expected, i * partSize, partSize);
+        }
+
+        log(&quot;[E2E] GET received &quot; + got.length + &quot; bytes (expected &quot; + totalSize + &quot;)&quot;);
+        assertArrayEquals(expected, got,
+                &quot;Large multipart GET should return concatenated content of all parts&quot;);
+
+        log(&quot;[E2E] Large multipart upload test PASSED&quot;);
+    }
+
+    // =====================================================================
+    // TEST: HeadBucket on existing bucket returns 200
+    // =====================================================================
+    @Test
+    void e2e_createBucket_thenHeadBucket_returns200() {
+        log(&quot;[E2E] CreateBucket → HeadBucket 200 test&quot;);
+
+        String bucket = &quot;head-exists-&quot; + System.nanoTime();
+        s3.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
+        log(&quot;[E2E] CreateBucket completed&quot;);
+
+        try {
+            assertDoesNotThrow(() -&gt;
+                    s3.headBucket(HeadBucketRequest.builder().bucket(bucket).build()),
+                    &quot;HeadBucket on existing bucket should not throw&quot;);
+            log(&quot;[E2E] HeadBucket → 200 PASSED&quot;);
+        } finally {
+            s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket).build());
+        }
+    }
+
+    // =====================================================================
+    // TEST: HeadBucket on missing bucket returns 404 NoSuchBucket
+    // =====================================================================
+    @Test
+    void e2e_headBucket_onMissingBucket_returns404() {
+        log(&quot;[E2E] HeadBucket missing → 404 test&quot;);
+
+        NoSuchBucketException ex = assertThrows(NoSuchBucketException.class, () -&gt;
+                s3.headBucket(HeadBucketRequest.builder()
+                        .bucket(&quot;never-created-&quot; + System.nanoTime())
+                        .build())
+        );
+        assertEquals(404, ex.statusCode(),
+                &quot;HeadBucket on missing bucket should return 404&quot;);
+        log(&quot;[E2E] HeadBucket missing → 404 PASSED&quot;);
+    }
+
+    // =====================================================================
+    // TEST: CreateBucket → DeleteBucket → HeadBucket returns 404
+    // =====================================================================
+    @Test
+    void e2e_createThenDeleteBucket_headReturns404() {
+        log(&quot;[E2E] Create → Delete → HeadBucket 404 test&quot;);
+
+        String bucket = &quot;lifecycle-&quot; + System.nanoTime();
+        s3.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
+        assertDoesNotThrow(() -&gt;
+                s3.headBucket(HeadBucketRequest.builder().bucket(bucket).build()),
+                &quot;HeadBucket should succeed after create&quot;);
+
+        s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket).build());
+        log(&quot;[E2E] DeleteBucket completed&quot;);
+
+        NoSuchBucketException ex = assertThrows(NoSuchBucketException.class, () -&gt;
+                s3.headBucket(HeadBucketRequest.builder().bucket(bucket).build())
+        );
+        assertEquals(404, ex.statusCode(),
+                &quot;HeadBucket after DeleteBucket should return 404&quot;);
+        log(&quot;[E2E] Bucket lifecycle PASSED&quot;);
+    }
+
+    // =====================================================================
+    // TEST: ListObjectsV2 on empty bucket returns 0 contents
+    // =====================================================================
+    @Test
+    void e2e_listObjects_emptyBucket_returnsZeroContents() {
+        log(&quot;[E2E] ListObjects empty bucket test&quot;);
+
+        String bucket = &quot;empty-list-&quot; + System.nanoTime();
+        s3.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
+
+        try {
+            ListObjectsV2Response resp = s3.listObjectsV2(
+                    ListObjectsV2Request.builder().bucket(bucket).build());
+
+            assertEquals(0, resp.keyCount(), &quot;empty bucket should have keyCount=0&quot;);
+            assertTrue(resp.contents().isEmpty(), &quot;empty bucket should have no Contents&quot;);
+            log(&quot;[E2E] Empty list PASSED&quot;);
+        } finally {
+            s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket).build());
+        }
+    }
+
+    // =====================================================================
+    // TEST: PUT objects → ListObjectsV2 returns their keys
+    // =====================================================================
+    @Test
+    void e2e_putObjects_thenListObjects_returnsKeys() {
+        log(&quot;[E2E] PUT → ListObjects returns keys test&quot;);
+
+        String bucket = &quot;list-keys-&quot; + System.nanoTime();
+        s3.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
+
+        byte[] data = &quot;list-test&quot;.getBytes(StandardCharsets.UTF_8);
+        List&lt;String&gt; keys = List.of(&quot;alpha.txt&quot;, &quot;beta.txt&quot;, &quot;gamma.txt&quot;);
+        try {
+            for (String k : keys) {
+                s3.putObject(
+                        PutObjectRequest.builder().bucket(bucket).key(k)
+                                .contentLength((long) data.length).build(),
+                        RequestBody.fromBytes(data));
+            }
+            log(&quot;[E2E] PUT &quot; + keys.size() + &quot; objects completed&quot;);
+
+            ListObjectsV2Response resp = s3.listObjectsV2(
+                    ListObjectsV2Request.builder().bucket(bucket).build());
+
+            assertEquals(keys.size(), resp.keyCount(),
+                    &quot;keyCount should match number of PUTs&quot;);
+            List&lt;String&gt; returnedKeys = new ArrayList&lt;&gt;(resp.contents().stream().map(S3Object::key).toList());
+            Collections.sort(returnedKeys);
+            // The storage layer stores keys as &quot;bucket/key&quot;; assert each user-visible key is in the returned list.
+            for (String k : keys) {
+                String storedKey = bucket + &quot;/&quot; + k;
+                assertTrue(returnedKeys.contains(storedKey) || returnedKeys.contains(k),
+                        &quot;ListObjects should return key &quot; + k + &quot; (looked for &#x27;&quot; + k
+                                + &quot;&#x27; or &#x27;&quot; + storedKey + &quot;&#x27; in &quot; + returnedKeys + &quot;)&quot;);
+            }
+            log(&quot;[E2E] ListObjects keys PASSED&quot;);
+        } finally {
+            for (String k : keys) {
+                try { s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(k).build()); } catch (Exception ignored) {}
+            }
+            s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket).build());
+        }
+    }
+
+    // =====================================================================
+    // TEST: ListObjectsV2 with prefix only returns matching keys
+    // =====================================================================
+    @Test
+    void e2e_listObjects_withPrefix_filtersResults() {
+        log(&quot;[E2E] ListObjects with prefix test&quot;);
+
+        String bucket = &quot;prefix-list-&quot; + System.nanoTime();
+        s3.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
+
+        byte[] data = &quot;x&quot;.getBytes(StandardCharsets.UTF_8);
+        List&lt;String&gt; allKeys = List.of(&quot;logs/jan.txt&quot;, &quot;logs/feb.txt&quot;, &quot;images/cat.png&quot;);
+        try {
+            for (String k : allKeys) {
+                s3.putObject(
+                        PutObjectRequest.builder().bucket(bucket).key(k)
+                                .contentLength((long) data.length).build(),
+                        RequestBody.fromBytes(data));
+            }
+
+            ListObjectsV2Response resp = s3.listObjectsV2(
+                    ListObjectsV2Request.builder().bucket(bucket).prefix(&quot;logs/&quot;).build());
+
+            assertEquals(2, resp.keyCount(),
+                    &quot;prefix=logs/ should match exactly 2 keys, got: &quot; + resp.contents());
+            for (S3Object o : resp.contents()) {
+                assertTrue(o.key().contains(&quot;logs/&quot;),
+                        &quot;every returned key should be under logs/ prefix, got: &quot; + o.key());
+            }
+            log(&quot;[E2E] ListObjects prefix PASSED&quot;);
+        } finally {
+            for (String k : allKeys) {
+                try { s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(k).build()); } catch (Exception ignored) {}
+            }
+            s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket).build());
+        }
+    }
+
+    // =====================================================================
+    // TEST: ListBuckets — no buckets returns empty list
+    // =====================================================================
+    @Test
+    void e2e_listBuckets_noCreatedBuckets_returnsEmptyList() {
+        log(&quot;[E2E] ListBuckets empty test&quot;);
+
+        ListBucketsResponse response = s3.listBuckets();
+
+        assertTrue(response.buckets().isEmpty(),
+                &quot;ListBuckets should return an empty list when no buckets have been created&quot;);
+        log(&quot;[E2E] ListBuckets empty test PASSED&quot;);
+    }
+
+    // =====================================================================
+    // TEST: CreateBucket → ListBuckets — bucket appears in list
+    // =====================================================================
+    @Test
+    void e2e_createBucket_thenListBuckets_bucketAppearsInList() {
+        log(&quot;[E2E] CreateBucket → ListBuckets test&quot;);
+
+        String bucket = &quot;list-test-&quot; + System.nanoTime();
+        s3.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
+        log(&quot;[E2E] CreateBucket completed: &quot; + bucket);
+
+        try {
+            ListBucketsResponse response = s3.listBuckets();
+
+            List&lt;String&gt; names = response.buckets().stream()
+                    .map(software.amazon.awssdk.services.s3.model.Bucket::name)
+                    .toList();
+            assertTrue(names.contains(bucket),
+                    &quot;ListBuckets should include the created bucket, got: &quot; + names);
+            log(&quot;[E2E] CreateBucket → ListBuckets PASSED&quot;);
+        } finally {
+            s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket).build());
+        }
+    }
+
+    // =====================================================================
+    // TEST: CreateBucket → DeleteBucket → ListBuckets — bucket absent
+    // =====================================================================
+    @Test
+    void e2e_createThenDeleteBucket_listBucketsDoesNotContainBucket() {
+        log(&quot;[E2E] CreateBucket → DeleteBucket → ListBuckets test&quot;);
+
+        String bucket = &quot;list-delete-&quot; + System.nanoTime();
+        s3.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
+        s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket).build());
+        log(&quot;[E2E] Create + Delete completed&quot;);
+
+        ListBucketsResponse response = s3.listBuckets();
+
+        List&lt;String&gt; names = response.buckets().stream()
+                .map(software.amazon.awssdk.services.s3.model.Bucket::name)
+                .toList();
+        assertFalse(names.contains(bucket),
+                &quot;ListBuckets should not include a deleted bucket, got: &quot; + names);
+        log(&quot;[E2E] CreateBucket → DeleteBucket → ListBuckets PASSED&quot;);
+    }
+
+    // =====================================================================
+    // TEST: Create multiple buckets → ListBuckets — all appear
+    // =====================================================================
+    @Test
+    void e2e_createMultipleBuckets_listBucketsReturnsAll() {
+        log(&quot;[E2E] Create multiple buckets → ListBuckets test&quot;);
+
+        long tag = System.nanoTime();
+        String bucket1 = &quot;multi-a-&quot; + tag;
+        String bucket2 = &quot;multi-b-&quot; + tag;
+        String bucket3 = &quot;multi-c-&quot; + tag;
+
+        s3.createBucket(CreateBucketRequest.builder().bucket(bucket1).build());
+        s3.createBucket(CreateBucketRequest.builder().bucket(bucket2).build());
+        s3.createBucket(CreateBucketRequest.builder().bucket(bucket3).build());
+        log(&quot;[E2E] All three buckets created&quot;);
+
+        try {
+            ListBucketsResponse response = s3.listBuckets();
+            List&lt;String&gt; names = response.buckets().stream()
+                    .map(software.amazon.awssdk.services.s3.model.Bucket::name)
+                    .toList();
+
+            assertTrue(names.contains(bucket1), &quot;Should contain &quot; + bucket1 + &quot;, got: &quot; + names);
+            assertTrue(names.contains(bucket2), &quot;Should contain &quot; + bucket2 + &quot;, got: &quot; + names);
+            assertTrue(names.contains(bucket3), &quot;Should contain &quot; + bucket3 + &quot;, got: &quot; + names);
+            log(&quot;[E2E] Create multiple buckets → ListBuckets PASSED&quot;);
+        } finally {
+            s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket1).build());
+            s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket2).build());
+            s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket3).build());
+        }
+    }
+
+    // -------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------
+
+    private static int freePort() throws IOException {
+        try (ServerSocket ss = new ServerSocket(0)) {
+            ss.setReuseAddress(true);
+            return ss.getLocalPort();
+        }
+    }
+
+    private static void deleteRecursive(Path root) throws IOException {
+        if (!Files.exists(root)) return;
+
+        try (var paths = Files.walk(root)) {
+            paths.sorted(Comparator.reverseOrder())
+                    .forEach(p -&gt; {
+                        try { Files.deleteIfExists(p); }
+                        catch (IOException ignored) {}
+                    });
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../main.js"></script>
+</body>
+
+</html>

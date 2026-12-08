@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">scripts</a> / <span>rebuild-rollout-verify.sh</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">168 lines · 5.3 KB · <a href="rebuild-rollout-verify.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env bash
+
+set -euo pipefail
+
+ROOT_DIR=&quot;$(cd &quot;$(dirname &quot;$0&quot;)/..&quot; &amp;&amp; pwd)&quot;
+CONTROL_PLANE=&quot;sack@192.168.8.11&quot;
+SSH_KEY=&quot;${SSH_KEY:-${HOME}/.ssh/cluster_key}&quot;
+REMOTE_K8S_DIR=&quot;/home/sack/videostreaming/k8s&quot;
+KUBECTL_PREFIX=&quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n video-streaming&quot;
+VALUES_FILE=&quot;${ROOT_DIR}/k8s/values.yaml&quot;
+RENDERED_FILE=&quot;${ROOT_DIR}/k8s/rendered.yaml&quot;
+IMAGE_REPO=&quot;tanigross/video-streaming-app&quot;
+AUTOSCALER_IMAGE=&quot;tanigross/video-streaming-autoscaler:1.4&quot;
+SSH_CONTROL_DIR=&quot;${SSH_CONTROL_DIR:-/tmp/vs-ssh}&quot;
+SSH_OPTS=(
+  -o StrictHostKeyChecking=accept-new
+  -o ControlMaster=auto
+  -o ControlPersist=10m
+  -o ControlPath=&quot;${SSH_CONTROL_DIR}/%C&quot;
+)
+
+if [[ -f &quot;$SSH_KEY&quot; ]]; then
+  SSH_OPTS=(-i &quot;$SSH_KEY&quot; &quot;${SSH_OPTS[@]}&quot;)
+fi
+
+require_cmd() {
+  command -v &quot;$1&quot; &gt;/dev/null 2&gt;&amp;1 || {
+    echo &quot;Missing required command: $1&quot; &gt;&amp;2
+    exit 1
+  }
+}
+
+ensure_passwordless_access() {
+  local ssh_error
+  mkdir -p &quot;$SSH_CONTROL_DIR&quot;
+
+  if ! ssh_error=&quot;$(ssh &quot;${SSH_OPTS[@]}&quot; -o BatchMode=yes &quot;$CONTROL_PLANE&quot; &quot;true&quot; 2&gt;&amp;1 &gt;/dev/null)&quot;; then
+    echo &quot;Passwordless SSH to ${CONTROL_PLANE} is not configured for this script.&quot; &gt;&amp;2
+    echo &quot;Expected key: ${SSH_KEY}&quot; &gt;&amp;2
+    [[ -n &quot;$ssh_error&quot; ]] &amp;&amp; echo &quot;SSH error: ${ssh_error}&quot; &gt;&amp;2
+    echo &quot;Run ./scripts/setup-keys.sh first (it now defaults to ${SSH_KEY}.pub when present).&quot; &gt;&amp;2
+    exit 1
+  fi
+
+  if ! ssh_error=&quot;$(ssh &quot;${SSH_OPTS[@]}&quot; -o BatchMode=yes &quot;$CONTROL_PLANE&quot; &quot;doas -n true&quot; 2&gt;&amp;1 &gt;/dev/null)&quot;; then
+    echo &quot;Passwordless doas is not configured on ${CONTROL_PLANE}.&quot; &gt;&amp;2
+    [[ -n &quot;$ssh_error&quot; ]] &amp;&amp; echo &quot;doas check error: ${ssh_error}&quot; &gt;&amp;2
+    echo &quot;Run ./scripts/setup-doas.sh before redeploying.&quot; &gt;&amp;2
+    exit 1
+  fi
+}
+
+current_tag() {
+  awk &#x27;
+    $1 == &quot;image:&quot; { in_image=1; next }
+    in_image &amp;&amp; $1 == &quot;tag:&quot; {
+      gsub(/&quot;/, &quot;&quot;, $2)
+      print $2
+      exit
+    }
+    in_image &amp;&amp; $1 !~ /^(repository:|tag:|pullPolicy:)$/ { in_image=0 }
+  &#x27; &quot;$VALUES_FILE&quot;
+}
+
+update_tag_files() {
+  local new_tag=&quot;$1&quot;
+  perl -0pi -e &#x27;s/(tag:\s*&quot;)[^&quot;]+(&quot;)/${1}&#x27;&quot;$new_tag&quot;&#x27;${2}/&#x27; &quot;$VALUES_FILE&quot;
+  perl -0pi -e &#x27;s|(image: &quot;tanigross/video-streaming-app:)[^&quot;]+(&quot;)|${1}&#x27;&quot;$new_tag&quot;&#x27;${2}|g&#x27; &quot;$RENDERED_FILE&quot;
+}
+
+remote_run() {
+  ssh &quot;${SSH_OPTS[@]}&quot; &quot;$CONTROL_PLANE&quot; &quot;$1&quot;
+}
+
+remote_kubectl() {
+  remote_run &quot;${KUBECTL_PREFIX} $*&quot;
+}
+
+first_external_ip() {
+  remote_kubectl &quot;get svc vs-upload -o jsonpath=&#x27;{.status.loadBalancer.ingress[0].ip}&#x27;&quot; | tr -d &#x27;\r&#x27;
+}
+
+require_cmd mvn
+require_cmd docker
+require_cmd ssh
+require_cmd scp
+require_cmd curl
+require_cmd perl
+require_cmd awk
+require_cmd grep
+
+ensure_passwordless_access
+
+TAG=&quot;${1:-$(current_tag)}&quot;
+IMAGE=&quot;${IMAGE_REPO}:${TAG}&quot;
+
+if [[ -z &quot;$TAG&quot; ]]; then
+  echo &quot;Could not determine image tag from k8s/values.yaml&quot; &gt;&amp;2
+  exit 1
+fi
+
+if [[ &quot;$TAG&quot; != &quot;$(current_tag)&quot; ]]; then
+  echo &quot;==&gt; Updating manifests to image tag ${TAG}&quot;
+  update_tag_files &quot;$TAG&quot;
+fi
+
+cd &quot;$ROOT_DIR&quot;
+
+echo &quot;==&gt; Building Maven artifacts&quot;
+mvn -pl upload-service,processing-service,streaming-service -am -DskipTests clean package
+
+echo &quot;==&gt; Building &amp; pushing amd64 image ${IMAGE}&quot;
+docker buildx build --platform linux/amd64 -f Dockerfile.prebuilt -t &quot;$IMAGE&quot; --push .
+
+echo &quot;==&gt; Building &amp; pushing autoscaler image ${AUTOSCALER_IMAGE}&quot;
+docker buildx build --platform linux/amd64 -f autoscaler/Dockerfile -t &quot;$AUTOSCALER_IMAGE&quot; --push autoscaler/
+
+echo &quot;==&gt; Syncing k8s manifests to control plane&quot;
+remote_run &quot;rm -rf ${REMOTE_K8S_DIR}&quot;
+scp &quot;${SSH_OPTS[@]}&quot; -r &quot;${ROOT_DIR}/k8s&quot; &quot;${CONTROL_PLANE}:${REMOTE_K8S_DIR}&quot;
+
+echo &quot;==&gt; Applying manifests&quot;
+remote_kubectl &quot;apply -k ${REMOTE_K8S_DIR}/&quot;
+
+echo &quot;==&gt; Restarting app workloads&quot;
+remote_kubectl &quot;rollout restart deployment/vs-upload deployment/vs-status deployment/vs-streaming deployment/vs-autoscaler&quot;
+# Note: vs-processing StatefulSet is managed by the autoscaler — do not force-restart it.
+
+echo &quot;==&gt; Waiting for rollouts&quot;
+remote_kubectl &quot;rollout status deployment/vs-upload --timeout=10m&quot;
+remote_kubectl &quot;rollout status deployment/vs-status --timeout=10m&quot;
+remote_kubectl &quot;rollout status deployment/vs-streaming --timeout=10m&quot;
+remote_kubectl &quot;rollout status deployment/vs-autoscaler --timeout=10m&quot;
+# StatefulSet rollout is autoscaler-driven — skipped here.
+
+echo &quot;==&gt; Current pod placement&quot;
+remote_kubectl &quot;get pods -o wide&quot;
+
+echo &quot;==&gt; Verifying running image IDs&quot;
+for selector in app=vs-upload app=vs-status app=vs-streaming app=vs-processing; do
+  echo &quot;-- ${selector}&quot;
+  remote_kubectl &quot;get pods -l ${selector} -o jsonpath=&#x27;{range .items[*]}{.metadata.name}{\&quot; \&quot;}{.status.containerStatuses[0].imageID}{\&quot;\\n\&quot;}{end}&#x27;&quot;
+done
+
+echo &quot;==&gt; Verifying live frontend markers&quot;
+UPLOAD_IP=&quot;$(first_external_ip)&quot;
+if [[ -z &quot;$UPLOAD_IP&quot; ]]; then
+  echo &quot;Could not determine vs-upload external IP&quot; &gt;&amp;2
+  exit 1
+fi
+echo &quot;Upload external IP: ${UPLOAD_IP}&quot;
+APP_JS=&quot;$(curl -fsS &quot;http://${UPLOAD_IP}:8080/app.js&quot;)&quot;
+if ! grep -Eq &#x27;applyLiveProgressEvent|applyLiveTranscodeEvent&#x27; &lt;&lt;&lt;&quot;$APP_JS&quot;; then
+  echo &quot;Live app.js does not contain expected websocket live-update markers&quot; &gt;&amp;2
+  exit 1
+fi
+if ! grep -Eq &#x27;completedSegments = Math.max|state.done = Math.max&#x27; &lt;&lt;&lt;&quot;$APP_JS&quot;; then
+  echo &quot;Live app.js does not contain expected monotonic snapshot guards&quot; &gt;&amp;2
+  exit 1
+fi
+
+echo
+echo &quot;Rollout complete.&quot;
+echo &quot;Verified:&quot;
+echo &quot;  - image pushed to Docker Hub as ${IMAGE}&quot;
+echo &quot;  - manifests applied from ${REMOTE_K8S_DIR}&quot;
+echo &quot;  - app workloads restarted&quot;
+echo &quot;  - live app.js includes the new status-update code&quot;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

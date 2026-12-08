@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../../../../index.html">intro-zookeeper</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">cs</a> / <a href="index.html">com3800</a> / <span>UDPMessageReceiver.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">213 lines · 8.9 KB · <a href="UDPMessageReceiver.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.cs.com3800;
+
+import java.io.*;
+import java.net.*;
+import java.util.logging.*;
+import java.util.concurrent.LinkedBlockingQueue;
+import static edu.yu.cs.com3800.Message.MessageType.*;
+import edu.yu.cs.com3800.stage5.ZooKeeperPeerServerImpl;
+import message.NodeMessage;
+import message.impl.NodeMessageImpl;
+
+public class UDPMessageReceiver extends Thread implements LoggingServer {
+
+    private static final int MAXLENGTH = 4096 * 10;
+    private final InetSocketAddress myAddress;
+    private final int myPort;
+    private ZooKeeperPeerServer peerServer;
+    private LinkedBlockingQueue&lt;Message&gt; incomingMessages, incomingGossipMessages;
+    private Logger logger;
+
+    public UDPMessageReceiver(LinkedBlockingQueue&lt;Message&gt; incomingMessages, InetSocketAddress myAddress, int myPort,
+            ZooKeeperPeerServer peerServer) throws IOException {
+        this.myAddress = myAddress;
+        this.myPort = myPort;
+        this.incomingMessages = incomingMessages;
+        this.peerServer = peerServer;
+        this.setDaemon(true);
+        setName(&quot;UDPMessageReceiver-udp-port-&quot; + this.myPort);
+        if (peerServer instanceof ZooKeeperPeerServerImpl) {
+            ZooKeeperPeerServerImpl server = (ZooKeeperPeerServerImpl) peerServer;
+            initLogging(server.getLogFileDir());
+        }
+    }
+
+    public UDPMessageReceiver(LinkedBlockingQueue&lt;Message&gt; incomingMessages,
+            LinkedBlockingQueue&lt;Message&gt; incomingGossipMessages, InetSocketAddress myAddress, int myPort,
+            ZooKeeperPeerServer peerServer, String logFilePath) throws IOException {
+        this.myAddress = myAddress;
+        this.myPort = myPort;
+        this.incomingMessages = incomingMessages;
+        this.incomingGossipMessages = incomingGossipMessages;
+        this.peerServer = peerServer;
+        this.setDaemon(true);
+        setName(&quot;UDPMessageReceiver-udp-port-&quot; + this.myPort);
+        initLogging(logFilePath);
+    }
+
+    public void shutdown() {
+        interrupt();
+    }
+
+    @Override
+    public void run() {
+        // create the socket
+        DatagramSocket socket = null;
+        try {
+            this.logger.fine(&quot;Creating receiving socket on &quot; + this.myPort);
+            socket = new DatagramSocket(this.myPort);
+            socket.setSoTimeout(120000);
+        } catch (Exception e) {
+            this.logger.log(Level.SEVERE, &quot;failed to create receiving socket&quot;, e);
+            return;
+        }
+        // loop
+        while (!this.isInterrupted()) {
+            try {
+                this.logger.fine(&quot;Waiting for packet&quot;);
+                DatagramPacket packet = new DatagramPacket(new byte[MAXLENGTH], MAXLENGTH);
+                socket.receive(packet); // Receive packet from a client
+                this.logger.fine(&quot;Received packet&quot;);
+
+                // Receive Node Msg from Proxy
+                NodeMessage nodeMessage = new NodeMessageImpl(packet.getData());
+
+                // Unwrap DT node msg
+                Message received = new Message(nodeMessage.getMessagePayload());
+                InetSocketAddress sender = new InetSocketAddress(received.getSenderHost(), received.getSenderPort());
+
+                // ignore messages from peers marked as dead
+                if (this.peerServer != null &amp;&amp; this.peerServer.isPeerDead(sender)) {
+                    this.logger.fine(&quot;UDP packet received from dead peer: &quot; + sender.toString() + &quot;; ignoring it.&quot;);
+                    continue;
+                }
+                this.logger.fine(&quot;UDP packet received:\n&quot; + received.toString());
+
+                if (received.getMessageType() == ELECTION) {
+                    // this is logic required for stage 5...
+                    if (sendLeader(received)) {
+                        Vote leader = this.peerServer.getCurrentLeader();
+                        // might&#x27;ve entered election between the two previous lines of code, which would
+                        // make leader null, hence must test
+                        if (leader != null) {
+                            ElectionNotification notification = new ElectionNotification(leader.getProposedLeaderID(),
+                                    this.peerServer.getPeerState(), this.peerServer.getServerId(),
+                                    this.peerServer.getPeerEpoch());
+                            byte[] msgContent = ZooKeeperLeaderElection.buildMsgContent(notification);
+                            sendElectionReply(msgContent, sender);
+                        }
+                        // end stage 5 logic
+                    } else if (!this.strayElectionMessage(received)) {
+                        // use interrupt-safe version, i.e. offer
+                        boolean done = false;
+                        while (!done) {
+                            done = this.incomingMessages.offer(received);
+                        }
+                    }
+                }
+                if (received.getMessageType() == GOSSIP) {
+                    boolean done = false;
+                    while (!done) {
+                        done = this.incomingGossipMessages.offer(received);
+                    }
+                }
+            } catch (SocketTimeoutException ste) {
+
+            } catch (Exception e) {
+                if (!this.isInterrupted()) {
+                    this.logger.log(Level.WARNING, &quot;Exception caught while trying to receive UDP packet&quot;, e);
+                } else if (this.isInterrupted()) {
+                    this.logger.log(Level.WARNING, &quot;Shutting down...&quot;);
+                }
+            }
+        }
+        // cleanup
+        if (socket != null) {
+            socket.close();
+        }
+        this.logger.log(Level.SEVERE, &quot;Exiting UDPMessageReceiver.run()&quot;);
+    }
+
+    private void sendElectionReply(byte[] msgContent, InetSocketAddress target) {
+        Message msg = new Message(Message.MessageType.ELECTION, msgContent, this.myAddress.getHostString(), this.myPort,
+                target.getHostString(), target.getPort());
+
+        // Wrap msg for DT interception
+        NodeMessage nodeMessage = new NodeMessageImpl()
+                .addSourceHost(this.myAddress.getHostString())
+                .addSourcePort(this.myPort)
+                .addDestinationHost(target.getHostString())
+                .addDestinationPort(target.getPort())
+                .addState(peerServer.getPeerStateInt())
+                .addPayload(msg.getNetworkPayload())
+                .addMessageType(msg.getMessageType().ordinal());
+                
+
+        try (DatagramSocket socket = new DatagramSocket()) {
+            byte[] payload = nodeMessage.getNetworkPayload();
+            DatagramPacket sendPacket = new DatagramPacket(payload, payload.length, target);
+            socket.send(sendPacket);
+            this.logger.fine(&quot;Election reply sent:\n&quot; + msg.toString());
+        } catch (IOException e) {
+            this.logger.warning(&quot;Failed to send election reply:\n&quot; + msg.toString());
+        }
+    }
+
+    /**
+     * see if we got an Election LOOKING message while we are in FOLLOWING or
+     * LEADING
+     * 
+     * @param received
+     * @return
+     */
+    private boolean sendLeader(Message received) {
+        if (received.getMessageType() != Message.MessageType.ELECTION)
+            return false;
+
+        ElectionNotification receivedNotification = ZooKeeperLeaderElection.getNotificationFromMessage(received);
+        ZooKeeperPeerServer.ServerState receivedState = receivedNotification.getState();
+
+        if ((receivedState == ZooKeeperPeerServer.ServerState.LOOKING
+                || receivedState == ZooKeeperPeerServer.ServerState.OBSERVER)
+                &amp;&amp; (this.peerServer.getPeerState() == ZooKeeperPeerServer.ServerState.FOLLOWING
+                        || this.peerServer.getPeerState() == ZooKeeperPeerServer.ServerState.LEADING)) {
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    /**
+     * if neither sender nor I am looking, and this is an election message, let it
+     * disappear
+     * 
+     * @param received
+     * @return
+     */
+    private boolean strayElectionMessage(Message received) {
+        if (received.getMessageType() != Message.MessageType.ELECTION) {
+            return false;
+        }
+        ElectionNotification receivedNotification = ZooKeeperLeaderElection.getNotificationFromMessage(received);
+        if (receivedNotification.getState() != ZooKeeperPeerServer.ServerState.LOOKING
+                &amp;&amp; this.peerServer.getCurrentLeader() != null) {
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    /**
+     * initialize Logger
+     */
+    private void initLogging(String path) throws IOException {
+        if (this.logger == null)
+            this.logger = initializeLogging(path, getClass().getSimpleName() + &quot;-on-udp-port-&quot; + this.myPort);
+    }
+
+    @Override
+    public Logger getLogger() {
+        return this.logger;
+    }
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2026 archive</a> / <a href="../../../index.html">Velocity-Trading</a> / <a href="../../index.html">src</a> / <a href="../index.html">test</a> / <a href="index.html">resources</a> / <span>dashboard.html</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">130 lines · 4.6 KB · <a href="dashboard.html">View raw file</a></p>
+            <pre class="code-view"><code>&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+  &lt;meta charset=&quot;UTF-8&quot;&gt;
+  &lt;title&gt;MarketMaker Test Dashboard&lt;/title&gt;
+  &lt;style&gt;
+    body { font-family: Arial, sans-serif; margin: 20px; background: #0f172a; color: #e2e8f0; }
+    h1 { margin-bottom: 4px; }
+    .muted { color: #94a3b8; margin-bottom: 16px; }
+    .row { display: flex; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+    .card { background: #1e293b; border-radius: 8px; padding: 12px 16px; min-width: 180px; }
+    .label { color: #94a3b8; font-size: 12px; text-transform: uppercase; }
+    .value { font-size: 24px; margin-top: 4px; }
+    .status-pass { color: #22c55e; }
+    .status-fail { color: #ef4444; }
+    .status-running { color: #f59e0b; }
+    table { width: 100%; border-collapse: collapse; background: #1e293b; border-radius: 8px; overflow: hidden; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid #334155; font-size: 14px; }
+    th { color: #94a3b8; font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+  &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;h1&gt;MarketMaker Integration Test&lt;/h1&gt;
+  &lt;div class=&quot;muted&quot;&gt;Live view of MarketMakerTest&lt;/div&gt;
+
+  &lt;div class=&quot;row&quot;&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;label&quot;&gt;Overall Status&lt;/div&gt;
+      &lt;div id=&quot;overallStatus&quot; class=&quot;value&quot;&gt;IDLE&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;label&quot;&gt;Current Step&lt;/div&gt;
+      &lt;div id=&quot;currentStep&quot; class=&quot;value&quot; style=&quot;font-size:18px;&quot;&gt;Not started&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;label&quot;&gt;Bid Usage&lt;/div&gt;
+      &lt;div id=&quot;bidUsage&quot; class=&quot;value&quot;&gt;0&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;label&quot;&gt;Ask Usage&lt;/div&gt;
+      &lt;div id=&quot;askUsage&quot; class=&quot;value&quot;&gt;0&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;label&quot;&gt;Active Reservations&lt;/div&gt;
+      &lt;div id=&quot;activeReservations&quot; class=&quot;value&quot;&gt;0&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;label&quot;&gt;Total Reservation Available&lt;/div&gt;
+      &lt;div id=&quot;totalReservationAvailable&quot; class=&quot;value&quot;&gt;0&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;card&quot;&gt;
+      &lt;div class=&quot;label&quot;&gt;Bid/Ask Available&lt;/div&gt;
+      &lt;div id=&quot;sideAvailability&quot; class=&quot;value&quot; style=&quot;font-size:18px;&quot;&gt;0 / 0&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+
+  &lt;div class=&quot;card&quot; style=&quot;margin-bottom: 12px;&quot;&gt;
+    &lt;div class=&quot;label&quot;&gt;Message&lt;/div&gt;
+    &lt;div id=&quot;message&quot; style=&quot;margin-top: 8px;&quot;&gt;Waiting...&lt;/div&gt;
+  &lt;/div&gt;
+
+  &lt;table&gt;
+    &lt;thead&gt;
+      &lt;tr&gt;
+        &lt;th&gt;Time&lt;/th&gt;
+        &lt;th&gt;Step&lt;/th&gt;
+        &lt;th&gt;Status&lt;/th&gt;
+        &lt;th&gt;Message&lt;/th&gt;
+        &lt;th&gt;Exposure&lt;/th&gt;
+      &lt;/tr&gt;
+    &lt;/thead&gt;
+    &lt;tbody id=&quot;events&quot;&gt;&lt;/tbody&gt;
+  &lt;/table&gt;
+
+  &lt;script&gt;
+    function statusClass(status) {
+      const s = (status || &quot;&quot;).toUpperCase();
+      if (s === &quot;PASS&quot;) return &quot;status-pass&quot;;
+      if (s === &quot;FAIL&quot;) return &quot;status-fail&quot;;
+      return &quot;status-running&quot;;
+    }
+
+    function render(state) {
+      const overall = document.getElementById(&quot;overallStatus&quot;);
+      overall.textContent = state.overallStatus;
+      overall.className = &quot;value &quot; + statusClass(state.overallStatus);
+
+      document.getElementById(&quot;currentStep&quot;).textContent = state.currentStep;
+      document.getElementById(&quot;message&quot;).textContent = state.message;
+      document.getElementById(&quot;bidUsage&quot;).textContent = state.bidUsage ?? &quot;-&quot;;
+      document.getElementById(&quot;askUsage&quot;).textContent = state.askUsage ?? &quot;-&quot;;
+      document.getElementById(&quot;activeReservations&quot;).textContent = state.activeReservations ?? &quot;-&quot;;
+      document.getElementById(&quot;totalReservationAvailable&quot;).textContent = state.totalReservationAvailable ?? &quot;-&quot;;
+      document.getElementById(&quot;sideAvailability&quot;).textContent =
+        (state.bidAvailable ?? &quot;-&quot;) + &quot; / &quot; + (state.askAvailable ?? &quot;-&quot;);
+
+      const tbody = document.getElementById(&quot;events&quot;);
+      tbody.innerHTML = &quot;&quot;;
+      const events = (state.events || []);
+      for (const e of events) {
+        const tr = document.createElement(&quot;tr&quot;);
+        tr.innerHTML =
+          &quot;&lt;td&gt;&quot; + new Date(e.timestamp).toLocaleTimeString() + &quot;&lt;/td&gt;&quot; +
+          &quot;&lt;td&gt;&quot; + e.step + &quot;&lt;/td&gt;&quot; +
+          &quot;&lt;td class=&#x27;&quot; + statusClass(e.status) + &quot;&#x27;&gt;&quot; + e.status + &quot;&lt;/td&gt;&quot; +
+          &quot;&lt;td&gt;&quot; + e.message + &quot;&lt;/td&gt;&quot; +
+          &quot;&lt;td&gt;B:&quot; + e.bidUsage + &quot; A:&quot; + e.askUsage + &quot; R:&quot; + e.activeReservations +
+          &quot; Avail:&quot; + ((e.totalCapacity * 2) - e.bidUsage - e.askUsage) + &quot;&lt;/td&gt;&quot;;
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function refresh() {
+      try {
+        const res = await fetch(&quot;/state&quot;, { cache: &quot;no-store&quot; });
+        if (!res.ok) return;
+        const state = await res.json();
+        render(state);
+      } catch (e) {
+        // Keep dashboard alive while test process starts/stops.
+      }
+    }
+
+    setInterval(refresh, 750);
+    refresh();
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">Video-Streaming</a> / <a href="../index.html">k8s</a> / <a href="index.html">templates</a> / <span>rabbitmq.yaml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">191 lines · 5.8 KB · <a href="rabbitmq.yaml">View raw file</a></p>
+            <pre class="code-view"><code>apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-rabbitmq
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-rabbitmq
+rules:
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;endpoints&quot;, &quot;pods&quot;]
+    verbs: [&quot;get&quot;, &quot;list&quot;, &quot;watch&quot;]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-rabbitmq
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Release.Name }}-rabbitmq
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Release.Name }}-rabbitmq
+---
+# ── RabbitMQ config ──────────────────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-rabbitmq-config
+data:
+  enabled_plugins: |
+    [rabbitmq_management,rabbitmq_peer_discovery_k8s].
+  rabbitmq.conf: |
+    ## Clustering via K8s API
+    cluster_formation.peer_discovery_backend = rabbit_peer_discovery_k8s
+    cluster_formation.k8s.host = kubernetes.default.svc.cluster.local
+    cluster_formation.k8s.address_type = hostname
+    cluster_formation.k8s.service_name = {{ .Release.Name }}-rabbitmq-headless
+    cluster_formation.k8s.hostname_suffix = .{{ .Release.Name }}-rabbitmq-headless.{{ .Release.Namespace }}.svc.cluster.local
+    cluster_formation.node_cleanup.interval = 30
+    cluster_formation.node_cleanup.only_log_warning = true
+
+    ## HA: mirror all queues to all nodes
+    queue_master_locator = min-masters
+
+    ## Networking
+    loopback_users.guest = false
+
+    ## Allow deprecated feature to avoid startup failure
+    deprecated_features.permit.management_metrics_collection = true
+---
+# ── Headless Service: peer discovery + StatefulSet DNS ──
+# publishNotReadyAddresses: true is CRITICAL — without it, new nodes can&#x27;t
+# discover the seed node because they aren&#x27;t &quot;ready&quot; yet during boot.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-rabbitmq-headless
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: {{ .Release.Name }}-rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+    - name: epmd
+      port: 4369
+    - name: cluster
+      port: 25672
+---
+# ── Client Service: what your app services connect to ──
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-rabbitmq
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app: {{ .Release.Name }}-rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: 5672
+    - name: management
+      port: 15672
+      targetPort: 15672
+---
+# ── StatefulSet: 3-node RabbitMQ cluster ──
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-rabbitmq
+spec:
+  serviceName: {{ .Release.Name }}-rabbitmq-headless
+  replicas: {{ .Values.rabbitmq.replicas }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-rabbitmq
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-rabbitmq
+    spec:
+      serviceAccountName: {{ .Release.Name }}-rabbitmq
+      terminationGracePeriodSeconds: 120
+      {{- include &quot;video-streaming.pod-scheduling&quot; .Values.scheduling.infra | nindent 6 }}
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:3-management
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5672
+              name: amqp
+            - containerPort: 15672
+              name: management
+            - containerPort: 4369
+              name: epmd
+            - containerPort: 25672
+              name: cluster
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom:
+                secretKeyRef:
+                  REDACTED {{ .Release.Name }}-secrets
+                  key: RABBITMQ_USER
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef:
+                  REDACTED {{ .Release.Name }}-secrets
+                  key: RABBITMQ_PASS
+            - name: RABBITMQ_ERLANG_COOKIE
+              valueFrom:
+                secretKeyRef:
+                  REDACTED {{ .Release.Name }}-secrets
+                  key: RABBITMQ_ERLANG_COOKIE
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: RABBITMQ_NODENAME
+              value: &quot;rabbit@$(POD_NAME).{{ .Release.Name }}-rabbitmq-headless.{{ .Release.Namespace }}.svc.cluster.local&quot;
+            - name: RABBITMQ_USE_LONGNAME
+              value: &quot;true&quot;
+          volumeMounts:
+            - name: rabbitmq-data
+              mountPath: /var/lib/rabbitmq/mnesia
+            - name: config
+              mountPath: /etc/rabbitmq/rabbitmq.conf
+              subPath: rabbitmq.conf
+            - name: plugins
+              mountPath: /etc/rabbitmq/enabled_plugins
+              subPath: enabled_plugins
+          readinessProbe:
+            exec:
+              command: [&quot;rabbitmq-diagnostics&quot;, &quot;ping&quot;]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 10
+          livenessProbe:
+            exec:
+              command: [&quot;rabbitmq-diagnostics&quot;, &quot;status&quot;]
+            initialDelaySeconds: 90
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 5
+          resources:
+            requests:
+              memory: &quot;512Mi&quot;
+              cpu: &quot;250m&quot;
+            limits:
+              memory: &quot;1Gi&quot;
+              cpu: &quot;500m&quot;
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Release.Name }}-rabbitmq-config
+        - name: plugins
+          configMap:
+            name: {{ .Release.Name }}-rabbitmq-config
+  volumeClaimTemplates:
+    - metadata:
+        name: rabbitmq-data
+      spec:
+        accessModes: [&quot;ReadWriteOnce&quot;]
+        resources:
+          requests:
+            storage: {{ .Values.rabbitmq.storageSize }}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

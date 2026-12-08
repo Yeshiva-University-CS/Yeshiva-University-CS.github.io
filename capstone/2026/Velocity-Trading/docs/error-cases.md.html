@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+    <script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs"; mermaid.initialize({ startOnLoad: true, securityLevel: "strict" });</script>
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Velocity-Trading</a> / <a href="index.html">docs</a> / <span>error-cases.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="error-cases.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="error-cases">Error Cases</h1>
+<p>Error cases are scenarios where a service or component goes down or fails unexpectedly. Client-side behavior (expired quotes, bad prices, partial fills, denied reservations) is documented in the workflow cases.</p>
+<hr>
+<h2 id="submitting-external-orders">Submitting External Orders</h2>
+<h3 id="error-case-1-exchange-goes-down-before-handling-the-order">Error Case 1: Exchange goes down before handling the order</h3>
+<pre class="mermaid">sequenceDiagram
+  participant user as External Order Publisher
+  participant exchange as Exchange Service
+  user-&gt;&gt;exchange: Submit order (POST /orders)
+  exchange--xexchange: Crashes before processing
+  Note over user: Connection error / timeout
+  Note over user: Order is lost — no fill was generated
+  Note over user: Publisher retries with new order
+  Note over user: No state corruption since nothing was written
+</pre>
+<p><strong>Outcome:</strong> The order is simply lost. No fill was created, no position changed, and no exposure was affected. The external order publisher can retry by submitting a new order. Since the order never reached the matching engine, there is no risk of duplicate fills or inconsistent state.</p>
+<hr>
+<h3 id="error-case-2-exchange-goes-down-after-sending-the-fill-but-before-confirming-to-the-publisher">Error Case 2: Exchange goes down after sending the fill but before confirming to the publisher</h3>
+<pre class="mermaid">sequenceDiagram
+  participant user as External Order Publisher
+  participant exchange as Exchange Service
+  participant state as Trading State Service
+  user-&gt;&gt;exchange: Submit order (POST /orders)
+  exchange-&gt;&gt;exchange: Match and generate fill
+  exchange-&gt;&gt;state: Send fill (RSocket state.fills)
+  state-&gt;&gt;state: Record fill durably
+  state-&gt;&gt;state: Update position
+  exchange--xexchange: Crashes before responding
+  Note over user: Connection error / timeout
+  Note over user: Publisher does not know if order succeeded
+  Note over user: Fill was already recorded — position is correct
+  Note over user: Publisher may retry, but new order gets a new UUID
+  Note over user: so it cannot cause a duplicate fill
+</pre>
+<p><strong>Outcome:</strong> The fill was already sent to and recorded by the trading state service, so the position is correct. The publisher sees a timeout and doesn't know if the order succeeded. If it retries, the new order has a new UUID and is treated as a separate order — no duplication. The quote's remaining quantity was already decremented before the crash.</p>
+<hr>
+<h3 id="error-case-3-trading-state-service-goes-down-before-handling-the-fill">Error Case 3: Trading state service goes down before handling the fill</h3>
+<pre class="mermaid">sequenceDiagram
+  participant user as External Order Publisher
+  participant exchange as Exchange Service
+  participant state as Trading State Service
+  user-&gt;&gt;exchange: Submit order (POST /orders)
+  exchange-&gt;&gt;exchange: Match and generate fill
+  exchange-&gt;&gt;state: Send fill (RSocket state.fills)
+  state--xstate: Crashes before recording fill
+  Note over exchange: RSocket send is fire-and-forget
+  Note over exchange: Exchange does not know fill was lost
+  exchange-&gt;&gt;user: Report success
+  Note over state: Fill is lost — position NOT updated
+  Note over state: Quote quantity was already decremented
+  Note over state: Position and quote are now inconsistent
+  Note over state: On restart, trading state has no record of fill
+</pre>
+<p><strong>Outcome:</strong> This is a critical inconsistency. The exchange already decremented the quote's remaining quantity, but the fill was never recorded. The position does not reflect the trade. Since RSocket fire-and-forget provides no delivery guarantee, the fill is lost. The quote will eventually expire (30s TTL), releasing its exposure, and the market maker will publish a new quote based on the (stale) position. This represents a known gap — a more robust design would use at-least-once delivery with idempotent fill recording.</p>
+<hr>
+<h2 id="updating-quote">Updating Quote</h2>
+<h3 id="error-case-4-market-maker-goes-down-before-handling-the-position-update">Error Case 4: Market maker goes down before handling the position update</h3>
+<pre class="mermaid">sequenceDiagram
+  participant state as Trading State Service
+  participant maker as Market Maker Node
+  state-&gt;&gt;maker: Position update (RSocket state.stream)
+  maker--xmaker: Crashes before processing
+  Note over maker: Position update is lost for this node
+  Note over maker: Existing quote for symbol remains active
+  Note over maker: Quote will eventually expire (30s TTL)
+  Note over maker: On restart, market maker reconnects to state.stream
+  Note over maker: Receives current positions as initial snapshot
+  Note over maker: Generates and publishes fresh quotes
+</pre>
+<p><strong>Outcome:</strong> The position update is lost for this market maker instance. The currently active quote (if any) continues until its TTL expires. When the market maker restarts, it reconnects to <code>state.stream</code>, receives the full current position snapshot, and resumes publishing quotes based on the latest committed state.</p>
+<hr>
+<h3 id="error-case-5-market-maker-goes-down-after-sending-reservation-but-before-sending-new-quote">Error Case 5: Market maker goes down after sending reservation but before sending new quote</h3>
+<pre class="mermaid">sequenceDiagram
+  participant state as Trading State Service
+  participant maker as Market Maker Node
+  participant reservation as Exposure Reservation Service
+  participant exchange as Exchange Service
+  state-&gt;&gt;maker: Position update
+  maker-&gt;&gt;maker: Generate new quote
+  maker-&gt;&gt;reservation: Request reservation (RSocket &quot;reservations&quot;)
+  reservation-&gt;&gt;reservation: Grant reservation (exposure reserved)
+  reservation-&gt;&gt;maker: Reservation granted (keyed by symbol)
+  maker--xmaker: Crashes before publishing quote
+  Note over reservation: Exposure is reserved but no quote is active
+  Note over reservation: Orphan counts against the global budget
+  Note over reservation: Reservations are keyed by symbol (one per symbol)
+  Note over reservation: Next createReservation for this symbol
+  Note over reservation: atomically releases the orphan before regranting
+  Note over exchange: Old quote remains (or expires via TTL)
+</pre>
+<p><strong>Outcome:</strong> Exposure is reserved but no quote is live, so capacity is briefly leaked — and because usage is summed globally across all symbols, the orphan reduces the budget available to other symbols until it is reclaimed. The leak is <strong>bounded and self-healing</strong>, not permanent. Reservations are keyed by symbol (a reservation's <code>id</code> <em>is</em> its symbol), so there is at most one per symbol, and <code>ExposureReservationService.createReservation</code> releases any existing reservation for that symbol before granting a new one; the whole method is <code>synchronized</code>, so the release-and-regrant is atomic. The next quote cycle for the symbol therefore reclaims the orphan automatically: on restart the market maker reconnects to <code>state.stream</code>, receives the position snapshot, and regenerates quotes (the Error Case 4 path); even without a restart, <code>QuoteFreshnessKeeper</code> periodically refreshes every MM-owned symbol — including symbols whose quote is missing or expired — issuing a fresh reservation that supersedes the orphan. There is no reservation TTL: recovery is purely supersede-driven, so the leak window is bounded by the next quote refresh rather than by an expiry timer.</p>
+<hr>
+<h3 id="error-case-6-reservation-service-goes-down-before-updating-reservation">Error Case 6: Reservation service goes down before updating reservation</h3>
+<pre class="mermaid">sequenceDiagram
+  participant state as Trading State Service
+  participant maker as Market Maker Node
+  participant reservation as Exposure Reservation Service
+  state-&gt;&gt;maker: Position update
+  maker-&gt;&gt;maker: Generate new quote
+  maker-&gt;&gt;reservation: Request reservation (RSocket &quot;reservations&quot;)
+  reservation--xreservation: Crashes before processing
+  Note over maker: Connection error / timeout
+  Note over maker: No reservation was granted
+  Note over maker: Market maker must NOT publish quote
+  Note over maker: Old quote remains until TTL expires
+  Note over maker: Market maker retries on next position update
+</pre>
+<p><strong>Outcome:</strong> The market maker receives an error when trying to reserve exposure. Per the authority boundaries, a quote must not become active without a granted reservation. The market maker does not publish the quote. The old quote (if any) remains until it expires. On the next position update or refresh cycle, the market maker retries.</p>
+<hr>
+<h3 id="error-case-7-exchange-service-goes-down-before-updating-quote">Error Case 7: Exchange service goes down before updating quote</h3>
+<pre class="mermaid">sequenceDiagram
+  participant state as Trading State Service
+  participant maker as Market Maker Node
+  participant reservation as Exposure Reservation Service
+  participant grid as Shared Hazelcast quotes map
+  participant exchange as Exchange Service
+  state-&gt;&gt;maker: Position update
+  maker-&gt;&gt;maker: Generate new quote
+  maker-&gt;&gt;reservation: Request reservation (RSocket &quot;reservations&quot;)
+  reservation-&gt;&gt;maker: Reservation granted (keyed by symbol)
+  maker-&gt;&gt;grid: Publish quote (quoteRepository.put → IMap + write-through MapStore)
+  exchange--xexchange: Exchange pod is down
+  Note over grid: Quote is committed to the grid + postgres
+  Note over grid: independent of exchange liveness
+  Note over reservation: Reservation is backed by a live quote — no leak
+  Note over exchange: While down it matches no orders
+  Note over exchange: On restart it reads the durable quote from the grid
+</pre>
+<p><strong>Outcome:</strong> In production the market maker does <strong>not</strong> publish quotes by calling the exchange over HTTP. It writes the reserved quote to the shared Hazelcast <code>quotes</code> map (<code>ProductionQuoteGenerator</code> → <code>quoteRepository.put</code>), which is replicated across the cluster and write-through-persisted to PostgreSQL. The exchange reads quotes from that same grid. So an exchange pod going down does not lose the quote or orphan the reservation — both the quote and its reservation are committed. While the exchange leader is down no new orders are matched (clients fail over to the ZooKeeper-re-elected leader), and when the exchange returns it serves the already-durable quote. The <code>PUT /quotes/{symbol}</code> endpoint on the exchange (<code>ExchangeService.putQuote</code>) exists only for initial bootstrap — it no-ops when a quote already exists — not for steady-state publication.</p>
+<hr>
+<h2 id="streaming-position-data-updates">Streaming Position Data Updates</h2>
+<h3 id="error-case-8-connected-trading-state-service-goes-down">Error Case 8: Connected trading state service goes down</h3>
+<pre class="mermaid">sequenceDiagram
+  participant frontend as Position Display UI (browser)
+  participant state as Trading State Service
+  frontend-&gt;&gt;state: Connect (STOMP over SockJS WebSocket /ws)
+  state-&gt;&gt;frontend: Live position deltas (/topic/positions)
+  state--xstate: Crashes
+  Note over frontend: WebSocket connection broken
+  Note over frontend: UI shows last known positions (stale)
+  Note over frontend: UI should display disconnected indicator
+  Note over frontend: UI retries connection with backoff
+  state-&gt;&gt;state: Restarts, rebuilds positions from DB
+  frontend-&gt;&gt;state: Reconnect (SockJS /ws), SUBSCRIBE /topic/positions
+  state-&gt;&gt;frontend: Initial snapshot via /app/positions.snapshot
+  Note over frontend: UI now shows current positions again
+</pre>
+<p><strong>Outcome:</strong> The browser UI talks to trading-state over <strong>STOMP on a SockJS WebSocket</strong> (<code>/ws</code>), not RSocket. When the connection breaks it shows stale data, should surface a disconnected indicator, and retries with backoff. When the trading state service restarts, it rebuilds positions from PostgreSQL via the Hazelcast MapStore; the UI reconnects, fetches an initial snapshot via <code>/app/positions.snapshot</code>, and resumes live deltas on <code>/topic/positions</code>. (Market-maker pods consume the same multicast <code>StateSnapshot</code> stream over a separate RSocket <code>state.stream</code> request-stream — that transport is covered by Error Cases 4–5.)</p>
+<hr>
+<h2 id="exposure-lifecycle-errors">Exposure Lifecycle Errors</h2>
+<h3 id="error-case-9-fill-arrives-but-reservation-apply-fill-fails">Error Case 9: Fill arrives but reservation apply-fill fails</h3>
+<pre class="mermaid">sequenceDiagram
+  participant user as External Order Publisher
+  participant exchange as Exchange Service
+  participant reservation as Exposure Reservation Service
+  participant state as Trading State Service
+  user-&gt;&gt;exchange: Submit order (POST /orders)
+  exchange-&gt;&gt;exchange: Validate quote, compute fill quantity
+  exchange-&gt;&gt;reservation: apply-fill (RSocket &quot;reservations.{symbol}.apply-fill&quot;)
+  reservation--xreservation: Fails or times out
+  Note over exchange: apply-fill is the FIRST mutating step
+  Note over exchange: Quote not decremented, no fill generated
+  exchange-&gt;&gt;user: Reject order (OrderValidationException → HTTP 400)
+  Note over state: No fill sent — position unchanged
+  Note over reservation: Capacity unchanged — nothing was applied
+</pre>
+<p><strong>Outcome:</strong> In production the <strong>exchange</strong>, not the market maker, applies fills to reservations. <code>FillOrderDispatcher.dispatchOrder</code> calls <code>reservations.{symbol}.apply-fill</code> (RSocket request-response, keyed by symbol) as the <strong>first</strong> mutating step — before it decrements the quote or sends the fill to trading-state. If that call fails or returns no response, it throws <code>OrderValidationException</code> (mapped to HTTP 400 for the publisher): the quote is left untouched, no fill is generated, and trading-state never sees a fill. So there is no over-reservation and no position/quote drift — the order simply fails and the publisher may retry. (The market maker plays no part in apply-fill.)</p>
+<hr>
+<h3 id="error-case-10-market-maker-crashes-during-quote-replacement-cycle">Error Case 10: Market maker crashes during quote replacement cycle</h3>
+<pre class="mermaid">sequenceDiagram
+  participant state as Trading State Service
+  participant maker as Market Maker Node
+  participant reservation as Exposure Reservation Service
+  state-&gt;&gt;maker: Position update (new fill processed)
+  Note over maker: Production does NOT release first —
+  Note over maker: createReservation atomically supersedes the
+  Note over maker: symbol's prior reservation (one per symbol)
+  maker-&gt;&gt;reservation: Request new reservation (RSocket &quot;reservations&quot;)
+  reservation-&gt;&gt;reservation: Release prior grant + regrant (synchronized)
+  reservation-&gt;&gt;maker: New reservation granted
+  maker-&gt;&gt;maker: Publish reserved quote to shared Hazelcast map
+  Note over maker: A mid-cycle crash collapses to Error Case 4 or 5 —
+  Note over maker: never &quot;active quote with no reservation&quot;
+</pre>
+<p><strong>Outcome:</strong> The "release the old reservation, then request a new one" sequence does not exist in production. <code>ProductionQuoteGenerator</code> requests the new reservation over the RSocket <code>reservations</code> route, and <code>ExposureReservationService.createReservation</code> releases the symbol's prior reservation and regrants in a single <code>synchronized</code> call (there is exactly one reservation per symbol, keyed by symbol). A crash during the replacement cycle therefore collapses into an already-covered case: before the reservation call → <strong>Error Case 4</strong> (old quote and reservation intact); after the grant but before the quote is published → <strong>Error Case 5</strong> (self-healing orphan). The "active quote with no backing reservation" window is only reachable through the fault-injection harness (<code>ProductionQuoteGenerator.maybeTriggerError10Crash</code>), which deliberately calls <code>reservations.{symbol}.release</code> and then <code>Runtime.halt</code> to reproduce the scenario for <code>ClusterError10…Test</code>; even then it is bounded by the quote's 30s TTL.</p>
+<hr>
+<h2 id="full-system-restart">Full System Restart</h2>
+<h3 id="error-case-11-recovery-after-full-system-restart">Error Case 11: Recovery after full system restart</h3>
+<pre class="mermaid">sequenceDiagram
+  participant pg as PostgreSQL
+  participant state as Trading State Service
+  participant reservation as Exposure Reservation Service
+  participant exchange as Exchange Service
+  participant maker as Market Maker Node
+  Note over pg: PostgreSQL starts (data is durable)
+  state-&gt;&gt;pg: Start — Hazelcast MapStore eager-loads positions, fills
+  reservation-&gt;&gt;pg: Start — Hazelcast MapStore eager-loads reservations
+  exchange-&gt;&gt;pg: Start — Hazelcast MapStore eager-loads quotes (TTL may have lapsed during downtime)
+  maker-&gt;&gt;state: Connect to state.stream
+  state-&gt;&gt;maker: Initial snapshot (current Position + lastFill per symbol)
+  Note over maker: AssignmentListener.bootstrapQuoteForNewlyAssigned: skip if a non-expired durable quote already exists, otherwise regen.
+  maker-&gt;&gt;maker: ProductionQuoteGenerator: expired survivor → treated as null → cold-start defaults (defaultQuantity, referencePrice=100)
+  maker-&gt;&gt;reservation: Request fresh reservation (atomically supersedes any pre-restart entry for this symbol)
+  reservation-&gt;&gt;maker: Grant / partial / deny
+  maker-&gt;&gt;exchange: Publish new quote (write-through to postgres)
+  Note over maker: System resumes accepting orders against the refreshed quotes
+</pre>
+<p><strong>Outcome:</strong> Each service rebuilds from durable storage via <code>MapStoreConfig.InitialLoadMode.EAGER</code>. There is no separate startup pass to "scan and expire" stale entries — quote expiry is handled lazily on read (the exchange's <code>FillOrderDispatcher</code> rejects orders against expired quotes, and <code>ProductionQuoteGenerator</code> treats an expired survivor as if no quote existed when it regenerates). Reservation exposure totals are derived on every <code>createReservation</code> call by summing <code>Reservation.grantedBid/grantedAsk</code> across the loaded <code>reservations</code> IMap, so the global capacity is correct as soon as the MapStore finishes its eager load. Market makers reconnect to <code>state.stream</code>, receive the position snapshot (with <code>lastFill</code>, enabling inventory-aware skew on the first regen), and resume quoting. End-to-end coverage lives in <code>ClusterError11RecoveryAfterFullSystemRestartTest</code> / <code>LocalError11RecoveryAfterFullSystemRestartTest</code>; the cluster variant intentionally does <strong>not</strong> restart <code>sts/zk</code> or <code>sts/postgres</code> because those are the durable layer being relied on.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

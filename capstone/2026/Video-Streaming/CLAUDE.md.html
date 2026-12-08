@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2026 archive</a> / <a href="index.html">Video-Streaming</a> / <span>CLAUDE.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="CLAUDE.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="claudemd-video-streaming-system-reference">CLAUDE.md — Video Streaming System Reference</h1>
+<p>Quick-reference guide for AI agents working in this codebase. See <code>AGENTS.md</code> for the full project overview.</p>
+<hr>
+<h2 id="project-layout">Project Layout</h2>
+<pre><code>shared/                  — interfaces, domain types, RabbitMQ implementations (used by all services)
+upload-service/          — HTTP ingest, segmentation, task dispatch (port 8080; status mode port 8081)
+processing-service/      — FFmpeg transcoding workers (port 8082)
+streaming-service/       — HLS manifest + presigned URL serving (port 8083)
+autoscaler/              — Python Kubernetes autoscaler (port 8084)
+node-watcher/            — Python Docker crash detector (publishes failure events)
+frontend/                — Static HTML/JS UI
+helm/video-streaming/    — Helm chart for Kubernetes
+</code></pre>
+<p>No DI framework — services wire everything by hand in <code>main()</code>. Config via env vars → <code>.env</code> file → hardcoded defaults.</p>
+<hr>
+<h2 id="rabbitmq-architecture">RabbitMQ Architecture</h2>
+<h3 id="single-exchange">Single Exchange</h3>
+<p>All messaging uses one <strong>topic exchange</strong>: <code>upload.events</code></p>
+<p>Three logical channels (queues/routing-key groups) live within it:</p>
+<hr>
+<h3 id="1-transcodetaskbus-work-queue">1. TranscodeTaskBus — Work Queue</h3>
+<p><strong>Purpose:</strong> Distribute one <code>(chunk × profile)</code> transcode job to exactly one processing worker.</p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Queue</td>
+<td><code>upload.task.queue</code> (type: <strong>quorum</strong>, durable)</td>
+</tr>
+<tr>
+<td>Routing key</td>
+<td><code>upload.task.transcode</code> (exact)</td>
+</tr>
+<tr>
+<td>Publisher</td>
+<td><code>upload-service</code> — <code>SegmentUploadCoordinator.publishTranscodeTasks()</code></td>
+</tr>
+<tr>
+<td>Consumer</td>
+<td><code>processing-service</code> only (when <code>SERVICE_MODE=processing</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>How exactly-once-per-worker delivery works:</strong>
+- <code>autoAck=false</code> — message stays in-flight until explicitly acked.
+- <code>channel.basicQos(prefetch)</code> — each processing container limits concurrent in-flight tasks to <code>max(1, CPUs * 3/4)</code> (override with <code>RABBITMQ_TASK_PREFETCH</code> or <code>WORKER_POOL_SIZE</code>).
+- On success → <code>basicAck(deliveryTag)</code>.
+- On failure → <code>basicNack(deliveryTag, requeue=true)</code> — message goes back to the queue for another worker.
+- Tasks are <strong>idempotent</strong>: <code>TranscodingTask.execute()</code> calls <code>storageClient.fileExists(outputKey)</code> before transcoding, so redeliveries are safe.</p>
+<p><strong>Message: <code>TranscodeTaskEvent</code></strong> (type=<code>transcode_task</code>)</p>
+<pre><code class="language-json">{
+  &quot;type&quot;: &quot;transcode_task&quot;,
+  &quot;jobId&quot;: &quot;&lt;videoId&gt;&quot;,
+  &quot;taskId&quot;: &quot;transcode:&lt;profile&gt;:&lt;segmentNumber&gt;&quot;,
+  &quot;chunkKey&quot;: &quot;uploads/&lt;videoId&gt;/chunks/&lt;n&gt;.ts&quot;,
+  &quot;profile&quot;: &quot;LOW|MEDIUM|HIGH&quot;,
+  &quot;segmentNumber&quot;: 3,
+  &quot;outputTsOffsetSeconds&quot;: 18.0
+}
+</code></pre>
+<hr>
+<h3 id="2-statuseventbus-fan-out-progress-events">2. StatusEventBus — Fan-out / Progress Events</h3>
+<p><strong>Purpose:</strong> Broadcast progress and state changes to all interested parties (UI, processing coordinator, failure handler).</p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Exchange</td>
+<td><code>upload.events</code> (same topic exchange)</td>
+</tr>
+<tr>
+<td>Routing key</td>
+<td><code>upload.status.&lt;jobId&gt;</code> (per-video), ALSO <code>upload.failure</code> for <code>UploadFailedEvent</code></td>
+</tr>
+<tr>
+<td>Status binding</td>
+<td><code>upload.status.*</code> (wildcard matches all jobs)</td>
+</tr>
+<tr>
+<td>Failure binding</td>
+<td><code>upload.failure</code> (exact)</td>
+</tr>
+<tr>
+<td><code>autoAck</code></td>
+<td><strong>true</strong> — fire-and-forget, no manual ack</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Queue declarations depend on <code>SERVICE_MODE</code>:</strong>
+- <code>status</code> or <code>upload</code> mode → <strong>exclusive auto-delete temporary queue</strong> per replica. Each replica gets every event independently (true fan-out).
+- <code>processing</code> mode → same exclusive queue for <code>upload.status.*</code>, PLUS a separate exclusive queue bound to <code>upload.failure</code> (to catch <code>UploadFailedEvent</code> for failed-video short-circuit logic).</p>
+<p><strong>Publishers:</strong>
+| Publisher | What it sends |
+|---|---|
+| <code>upload-service</code> | <code>UploadProgressEvent</code>, <code>UploadMetaEvent</code>, <code>UploadStorageStatusEvent</code> |
+| <code>processing-service</code> | <code>TranscodeProgressEvent</code>, <code>UploadStorageStatusEvent</code> |
+| <code>node-watcher</code> (Python) | <code>UploadFailedEvent</code> (also marks DB <code>FAILED</code>) |</p>
+<p><strong>Consumers:</strong>
+| Consumer | What it does |
+|---|---|
+| <code>status-service</code> (<code>SERVICE_MODE=status</code>) | Forwards all events to browser WebSocket clients |
+| <code>upload-service</code> (<code>SERVICE_MODE=upload</code>) | Updates DB, feeds <code>UploadStatusWebSocket</code> |
+| <code>processing-service</code> | Listens for <code>UploadMetaEvent</code> (learns total segment count) and <code>UploadFailedEvent</code> (adds video to <code>FailedVideoRegistry</code> to skip work) |</p>
+<hr>
+<h3 id="3-devlog-bus-operational-logs">3. DevLog Bus — Operational Logs</h3>
+<p><strong>Purpose:</strong> Human-readable service lifecycle messages surfaced in the dev-logs UI page.</p>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Queue</td>
+<td><code>dev.logs.queue</code> (durable)</td>
+</tr>
+<tr>
+<td>Routing key</td>
+<td><code>dev.log</code> (exact)</td>
+</tr>
+<tr>
+<td>Publisher</td>
+<td>Any service via <code>RabbitMQDevLogPublisher</code></td>
+</tr>
+<tr>
+<td>Consumer</td>
+<td><code>status-service</code> via <code>RabbitMQDevLogReader</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Message: <code>DevLogMessage</code></strong> (type=<code>dev_log</code>)</p>
+<pre><code class="language-json">{
+  &quot;type&quot;: &quot;dev_log&quot;,
+  &quot;level&quot;: &quot;INFO|WARN|ERROR&quot;,
+  &quot;service&quot;: &quot;upload-service&quot;,
+  &quot;message&quot;: &quot;Upload service started&quot;,
+  &quot;formattedMessage&quot;: &quot;[upload-service]: Upload service started&quot;,
+  &quot;emittedAt&quot;: &quot;2024-01-01T00:00:00Z&quot;
+}
+</code></pre>
+<hr>
+<h2 id="all-message-types-canonical-reference">All Message Types (Canonical Reference)</h2>
+<h3 id="statuseventbus-messages-all-extend-jobevent">StatusEventBus messages (all extend <code>JobEvent</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>Type string</th>
+<th>Java class</th>
+<th>Publisher</th>
+<th>Payload highlights</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>progress</code></td>
+<td><code>UploadProgressEvent</code></td>
+<td>upload-service</td>
+<td><code>completedSegments</code></td>
+</tr>
+<tr>
+<td><code>meta</code></td>
+<td><code>UploadMetaEvent</code></td>
+<td>upload-service</td>
+<td><code>totalSegments</code></td>
+</tr>
+<tr>
+<td><code>storage_status</code></td>
+<td><code>UploadStorageStatusEvent</code></td>
+<td>upload-service, processing-service</td>
+<td><code>state</code>, <code>reason</code></td>
+</tr>
+<tr>
+<td><code>transcode_progress</code></td>
+<td><code>TranscodeProgressEvent</code></td>
+<td>processing-service</td>
+<td><code>profile</code>, <code>segmentNumber</code>, <code>state</code> (DONE/FAILED), <code>doneSegments</code>, <code>totalSegments</code></td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td><code>UploadFailedEvent</code></td>
+<td>node-watcher</td>
+<td><code>reason</code>, <code>machineId</code>, <code>containerId</code> — also published to <code>upload.failure</code> routing key</td>
+</tr>
+</tbody>
+</table>
+<h3 id="transcodetaskbus-message">TranscodeTaskBus message</h3>
+<table>
+<thead>
+<tr>
+<th>Type string</th>
+<th>Java class</th>
+<th>From → To</th>
+<th>Payload highlights</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>transcode_task</code></td>
+<td><code>TranscodeTaskEvent</code></td>
+<td>upload-service → processing-service</td>
+<td><code>chunkKey</code>, <code>profile</code>, <code>segmentNumber</code>, <code>outputTsOffsetSeconds</code></td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="rabbitmq-config-env-vars">RabbitMQ Config (env vars)</h2>
+<table>
+<thead>
+<tr>
+<th>Env var</th>
+<th>Default</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>RABBITMQ_HOST</code></td>
+<td><code>localhost</code></td>
+<td>Broker host</td>
+</tr>
+<tr>
+<td><code>RABBITMQ_PORT</code></td>
+<td><code>5672</code></td>
+<td>Broker port</td>
+</tr>
+<tr>
+<td><code>RABBITMQ_USER</code></td>
+<td><code>guest</code></td>
+<td>Username</td>
+</tr>
+<tr>
+<td><code>RABBITMQ_PASS</code></td>
+<td><code>guest</code></td>
+<td>Password</td>
+</tr>
+<tr>
+<td><code>RABBITMQ_VHOST</code></td>
+<td><code>/</code></td>
+<td>Virtual host</td>
+</tr>
+<tr>
+<td><code>RABBITMQ_EXCHANGE</code></td>
+<td><code>upload.events</code></td>
+<td>Topic exchange name</td>
+</tr>
+<tr>
+<td><code>RABBITMQ_TASK_QUEUE</code></td>
+<td><code>processing.tasks.queue</code></td>
+<td>Work queue name</td>
+</tr>
+<tr>
+<td><code>RABBITMQ_TASK_BINDING</code></td>
+<td><code>upload.task.transcode</code></td>
+<td>Task routing key</td>
+</tr>
+<tr>
+<td><code>RABBITMQ_STATUS_QUEUE</code></td>
+<td><code>upload.status.queue</code></td>
+<td>Status queue name (only used in shared-queue modes)</td>
+</tr>
+<tr>
+<td><code>RABBITMQ_STATUS_BINDING</code></td>
+<td><code>upload.status.*</code></td>
+<td>Status wildcard binding</td>
+</tr>
+<tr>
+<td><code>RABBITMQ_FAILURE_BINDING</code></td>
+<td><code>upload.failure</code></td>
+<td>Failure-event routing key</td>
+</tr>
+<tr>
+<td><code>RABBITMQ_DEV_LOG_QUEUE</code></td>
+<td><code>dev.logs.queue</code></td>
+<td>Dev log queue name</td>
+</tr>
+<tr>
+<td><code>RABBITMQ_DEV_LOG_BINDING</code></td>
+<td><code>dev.log</code></td>
+<td>Dev log routing key</td>
+</tr>
+<tr>
+<td><code>RABBITMQ_TASK_PREFETCH</code></td>
+<td><code>CPUs * 3/4</code></td>
+<td>Max in-flight tasks per processing container</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="data-flow-summary">Data Flow Summary</h2>
+<pre><code>Client video upload
+    ↓
+upload-service (port 8080)
+  • segments video into 6s .ts chunks → MinIO uploads/{id}/chunks/
+  • publishes UploadProgressEvent + UploadMetaEvent → StatusEventBus
+  • publishes TranscodeTaskEvent (per chunk × 3 profiles) → TranscodeTaskBus
+
+TranscodeTaskBus (quorum queue, manual ack, prefetch-controlled)
+    ↓ exactly one processing container per message
+processing-service (port 8082)
+  • downloads chunk from MinIO
+  • runs FFmpeg → local spool dir
+  • uploads to MinIO uploads/{id}/processed/{profile}/
+  • generates HLS manifests (playlist.m3u8 + master.m3u8)
+  • publishes TranscodeProgressEvent → StatusEventBus
+  • acks message
+
+StatusEventBus (fan-out, autoAck)
+    ↓ to all subscribers
+status-service (port 8081) → WebSocket → browser UI
+upload-service            → DB updates
+processing-service        → FailedVideoRegistry, segment count tracking
+
+node-watcher (Python, Docker socket)
+  • detects container die/stop events
+  • marks video FAILED in Postgres
+  • publishes UploadFailedEvent → StatusEventBus → all services stop work on that video
+
+streaming-service (port 8083)
+  • does NOT use RabbitMQ
+  • serves HLS manifests and presigned MinIO URLs directly to browsers
+</code></pre>
+<hr>
+<h2 id="key-source-files">Key Source Files</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>shared/.../RabbitMQTranscodeTaskBus.java</code></td>
+<td>Work queue impl (manual ack, prefetch, nack+requeue on failure)</td>
+</tr>
+<tr>
+<td><code>shared/.../RabbitMQStatusEventBus.java</code></td>
+<td>Fan-out status bus (autoAck, replica-local queues)</td>
+</tr>
+<tr>
+<td><code>shared/.../RabbitMQBusConfig.java</code></td>
+<td>All RabbitMQ config loaded from env/.env</td>
+</tr>
+<tr>
+<td><code>shared/.../RabbitMQDevLogPublisher.java</code></td>
+<td>Dev-log structured message publisher</td>
+</tr>
+<tr>
+<td><code>shared/.../events/</code></td>
+<td>All message POJOs</td>
+</tr>
+<tr>
+<td><code>upload-service/.../SegmentUploadCoordinator.java</code></td>
+<td>Publishes <code>TranscodeTaskEvent</code> after chunk upload</td>
+</tr>
+<tr>
+<td><code>processing-service/.../ProcessingRuntime.java</code></td>
+<td>Consumes tasks, publishes progress events</td>
+</tr>
+<tr>
+<td><code>processing-service/.../ProcessingServiceApplication.java</code></td>
+<td>Wires all processing-service dependencies</td>
+</tr>
+<tr>
+<td><code>upload-service/.../UploadStatusWebSocket.java</code></td>
+<td>Bridges status events to browser WebSocket</td>
+</tr>
+<tr>
+<td><code>node-watcher/watcher.py</code></td>
+<td>Python crash detector, publishes <code>UploadFailedEvent</code> via pika</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="processing-service-internals">Processing Service Internals</h2>
+<ul>
+<li><code>ProcessingRuntime</code> — central orchestrator, holds mutable state, dispatches tasks.</li>
+<li><code>TranscodingProfile</code> — <code>LOW</code> (480p/800kbps), <code>MEDIUM</code> (720p/2.5Mbps), <code>HIGH</code> (1080p/5Mbps). Every chunk gets all 3 profiles.</li>
+<li>Local spool pattern: FFmpeg writes to <code>PROCESSING_SPOOL_ROOT</code> first, then <code>LocalSpoolUploadWorkerPool</code> uploads to MinIO.</li>
+<li><code>StartupRecoveryService</code> — on restart: resets stuck <code>UPLOADING→PENDING</code> tasks, scans spool for orphans, re-queues incomplete segments.</li>
+<li><code>FailedVideoRegistry</code> — in-memory set; populated via <code>UploadFailedEvent</code>; all services skip work for listed video IDs.</li>
+</ul>
+<hr>
+<h2 id="database-tables">Database Tables</h2>
+<table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>video_upload</code></td>
+<td>Per-video status (<code>PROCESSING</code>, <code>READY</code>, <code>FAILED</code>), container tracking</td>
+</tr>
+<tr>
+<td><code>segment_upload</code></td>
+<td>Source segment upload state</td>
+</tr>
+<tr>
+<td><code>transcoded_segment_status</code></td>
+<td>Per <code>(video, profile, segment)</code> transcode tracking</td>
+</tr>
+<tr>
+<td><code>processing_upload_task</code></td>
+<td>Spool→MinIO upload queue (<code>PENDING</code>, <code>UPLOADING</code>, <code>DONE</code>)</td>
+</tr>
+<tr>
+<td><code>processing_task_claim</code></td>
+<td>Which processing instance owns a task (used by node-watcher + autoscaler)</td>
+</tr>
+<tr>
+<td><code>autoscaler_event</code></td>
+<td>Autoscaler scale events (cooldown survives leader failover)</td>
+</tr>
+</tbody>
+</table>
+<p>Schema: <code>upload-service/docs/db/schema.sql</code></p>
+<hr>
+<h2 id="build-run-cheatsheet">Build &amp; Run Cheatsheet</h2>
+<pre><code class="language-bash"># Build all service JARs
+mvn -pl upload-service,processing-service,streaming-service -am -DskipTests install
+
+# Run everything via Docker Compose
+docker compose up -d --build
+
+# Run tests for one module
+mvn -pl processing-service test
+
+# Run a service locally (needs RabbitMQ + MinIO + Postgres)
+mvn -pl upload-service -DskipTests exec:java -Dexec.mainClass=com.distributed26.videostreaming.upload.upload.UploadServiceApplication
+</code></pre>
+<p><code>SERVICE_MODE</code> env var controls <code>UploadServiceApplication</code> behaviour: <code>upload</code> (port 8080) or <code>status</code> (port 8081).</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

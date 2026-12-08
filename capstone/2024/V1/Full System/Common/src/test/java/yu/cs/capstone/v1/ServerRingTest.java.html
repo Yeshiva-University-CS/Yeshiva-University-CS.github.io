@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V1 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V1 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../../index.html">V1</a> / <a href="../../../../../../../../index.html">Full System</a> / <a href="../../../../../../../index.html">Common</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">cs</a> / <a href="../index.html">capstone</a> / <a href="index.html">v1</a> / <span>ServerRingTest.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V1</code>, commit <code>ae239434c9a9</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">46 lines · 1.5 KB · <a href="ServerRingTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package yu.cs.capstone.v1;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ServerRingTest {
+
+    @Test
+    void testAddRemove() {
+        ServerRing serverRing = new ServerRing();
+        Server server = new Server(&quot;localhost&quot;,8080, 1);
+        serverRing.addServer(server);
+        assertEquals(serverRing.getNumServers(), 1);
+        serverRing.removeServer(server);
+        assertEquals(serverRing.getNumServers(), 0);
+    }
+
+    @Test
+    void testServerRing() {
+        ServerRing serverRing = new ServerRing();
+        Server server1 = new Server(&quot;localhost&quot;,8081, 1);
+        Server server2 = new Server(&quot;localhost&quot;,8082, 2);
+
+        serverRing.addServer(server1);
+        assertEquals(serverRing.getNumServers(), 1);
+        List&lt;Server&gt; servers = serverRing.getNextKServers(1, 1);
+        assertEquals(servers.size(), 1);
+        assertEquals(servers.get(0), server1);
+
+        servers = serverRing.getNextKServers(ServerRing.RANGE - 1, 1);
+        assertEquals(servers.size(), 1);
+        assertEquals(servers.get(0), server1);
+
+        serverRing.addServer(server2);
+        assertEquals(serverRing.getNumServers(), 2);
+        servers = serverRing.getNextKServers(1, 2);
+        assertEquals(servers.size(), 2);
+        assertTrue(servers.get(0).equals(server1) &amp;&amp; servers.get(1).equals(server2) ||
+                servers.get(0).equals(server2) &amp;&amp; servers.get(1).equals(server1));
+    }
+
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

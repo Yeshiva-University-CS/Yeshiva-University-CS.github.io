@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Ubarber · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-B/Ubarber from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="Ubarber · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-B/Ubarber from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../index.html">
+                    <img src="../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../index.html">2023 archive</a> / <a href="../../../../../index.html">Ubarber</a> / <a href="../../../../index.html">backend</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">main</a> / <a href="../index.html">java</a> / <a href="index.html">services</a> / <span>BookingService.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/YCCS-DS-Capstone-Group-B/Ubarber" target="_blank" rel="noopener">YCCS-DS-Capstone-Group-B/Ubarber</a>, commit <code>f6c4396d0b90</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">112 lines · 5.5 KB · <a href="BookingService.java">View raw file</a></p>
+            <pre class="code-view"><code>package services;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.reflect.TypeToken;
+import org.springframework.hateoas.CollectionModel;
+import org.springframework.hateoas.EntityModel;
+import org.springframework.http.ResponseEntity;
+import pojos.*;
+import utils.Http;
+
+import java.lang.reflect.Type;
+import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.HashMap;
+
+public class BookingService {
+
+    static Gson gson = new Gson();
+
+
+    public static ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; allAppointmentsByClient(String uri, long clientId) {
+        HttpResponse&lt;String&gt; response = Http.get(uri + &quot;/clients/&quot;+ clientId + &quot;/appointments&quot;);
+        Type appointmentListType = new TypeToken&lt;ArrayList&lt;Appointment&gt;&gt;(){}.getType();
+        ArrayList&lt;Appointment&gt; list = null;
+        try {
+            JsonObject jsonObject = JsonParser.parseString(response.body()).getAsJsonObject();
+            JsonArray jsonArray = jsonObject.getAsJsonObject(&quot;_embedded&quot;).getAsJsonArray(&quot;appointmentList&quot;);
+            list = gson.fromJson(jsonArray, appointmentListType);
+        } catch (NullPointerException ignored) {}
+
+        CollectionModel&lt;Appointment&gt; collectionModel = CollectionModel.of(new ArrayList&lt;&gt;());
+        if(list != null) {
+            collectionModel = CollectionModel.of(list);
+        }
+        return ResponseEntity.ok(collectionModel);
+    }
+
+    public static ResponseEntity&lt;CollectionModel&lt;AppointmentSlot&gt;&gt; getBarberSchedule(String uri, long barberId) {
+        HttpResponse&lt;String&gt; response = Http.get(uri + &quot;/barbers/&quot; + barberId + &quot;/appointmentSlots&quot;);
+        Gson gson = new Gson();
+        Type listType = new TypeToken&lt;ArrayList&lt;AppointmentSlot&gt;&gt;(){}.getType();
+
+        ArrayList&lt;AppointmentSlot&gt; list = null;
+        try {
+            JsonObject jsonObject = JsonParser.parseString(response.body()).getAsJsonObject();
+            JsonArray jsonArray = jsonObject.getAsJsonObject(&quot;_embedded&quot;).getAsJsonArray(&quot;appointmentSlotList&quot;);
+            list = gson.fromJson(jsonArray, listType);
+        } catch (NullPointerException ignored) {}
+
+        CollectionModel&lt;AppointmentSlot&gt; collectionModel = CollectionModel.of(new ArrayList&lt;&gt;());
+        if(list != null) {
+            HttpResponse&lt;String&gt; response2 = Http.get(uri + &quot;/barbers/&quot; + barberId + &quot;/appointments&quot;);
+            Type appointmentListType = new TypeToken&lt;ArrayList&lt;Appointment&gt;&gt;(){}.getType();
+            try {
+                JsonObject jsonObject2 = JsonParser.parseString(response2.body()).getAsJsonObject();
+                JsonArray jsonArray2 = jsonObject2.getAsJsonObject(&quot;_embedded&quot;).getAsJsonArray(&quot;appointmentList&quot;);
+                ArrayList&lt;Appointment&gt; appointmentList = gson.fromJson(jsonArray2, appointmentListType);
+                if (appointmentList != null) {
+                    HashMap&lt;Long, AppointmentSlot&gt; map = new HashMap&lt;&gt;(list.size());
+                    for (AppointmentSlot slot : list) {
+                        map.put(slot.getAppointmentSlotId(), slot);
+                    }
+                    for (Appointment appointment : appointmentList) {
+                        if (map.containsKey(appointment.getAppointmentSlotId()))
+                            list.remove(map.get(appointment.getAppointmentSlotId()));
+                    }
+                }
+            } catch (NullPointerException ignored) {}
+            collectionModel = CollectionModel.of(list);
+        }
+        return ResponseEntity.ok(collectionModel);
+    }
+
+    public static ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; newAppointment(String uri, long barberId, long clientId, long slotId, long appointmentId) {
+        //TODO some how figure out how to populate the appointmentID. Currently there is only a dummy var: -1
+        Appointment appointment = new Appointment(1L, barberId, clientId, slotId);
+        Gson gson = new Gson();
+        String json=gson.toJson(appointment);
+        HttpResponse&lt;String&gt; response = Http.post(uri + &quot;/appointments&quot;, json);
+        if(response.statusCode() != 200) return ResponseEntity.status(response.statusCode()).build();
+        Appointment responseAppointment = gson.fromJson(response.body(), Appointment.class);
+        return ResponseEntity.ok(EntityModel.of(responseAppointment));
+    }
+
+    public static ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; cancelAppointment(String uri, long appointmentId) {
+        HttpResponse&lt;String&gt; response = Http.delete(uri + &quot;/appointments/&quot; + appointmentId);
+        if (response.statusCode() == 204) {
+            return ResponseEntity.noContent().build();
+        } else if (response.statusCode() == 200) {
+            Gson gson = new Gson();
+            Appointment responseAppointment = gson.fromJson(response.body(), Appointment.class);
+            return ResponseEntity.ok(EntityModel.of(responseAppointment));
+        } else {
+            throw new RuntimeException(&quot;Failed to cancel appointment. Status code: &quot; + response.statusCode());
+        }
+    }
+
+
+    public static ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; updateAppointment(String uri, long appointmentId, Appointment appointment) {
+        Gson gson = new Gson();
+        HttpResponse&lt;String&gt; response = Http.put(uri + &quot;/appointments/&quot; + appointmentId, gson.toJson(appointment));
+        Appointment responseAppointment = gson.fromJson(response.body(), Appointment.class);
+        return ResponseEntity.ok(EntityModel.of(responseAppointment));
+    }
+
+    private int notifyBarber() {
+        return 0;
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../main.js"></script>
+</body>
+
+</html>

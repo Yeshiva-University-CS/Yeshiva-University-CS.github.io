@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../index.html">storage-node</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">github</a> / <a href="../index.html">koop</a> / <a href="index.html">storagenode</a> / <span>StorageNodeV2.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">386 lines · 16.7 KB · <a href="StorageNodeV2.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.storagenode;
+
+import java.io.EOFException;
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.ReadableByteChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
+
+import com.github.koop.storagenode.db.*;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+/**
+ * StorageNodeV2 is an enhanced version of StorageNode that integrates with a
+ * Database for metadata management and supports multipart uploads.
+ * It provides methods for storing, retrieving, and deleting objects, as well as
+ * managing buckets. The storage layout on disk is organized by sharding object
+ * files into subdirectories based on the first three characters of their
+ * request IDs to improve filesystem performance.
+ * 
+ * Key features:
+ * - store(): Writes data to disk using a robust method that handles partial
+ * writes and ensures data integrity. The file path is determined by the request
+ * ID.
+ * - commit(): Records the metadata for a stored object in the database,
+ * associating it with a key, partition, sequence number, and request ID.
+ * - delete(): Marks an object as deleted in the database by creating a
+ * tombstone entry. The actual file on disk can be cleaned up asynchronously.
+ * - retrieve(): Fetches the latest version of an object based on its key. It
+ * returns a GetObjectResponse which can be a FileObject (for regular files),
+ * MultipartData (for multipart uploads), or Tombstone (if the object has been
+ * deleted).
+ * - multipartCommit(): Records metadata for multipart uploads, allowing
+ * retrieval of individual chunks later.
+ * - Bucket management: Methods to create and delete buckets, check bucket
+ * existence, and list items within a bucket.
+ * 
+ * The class uses Java NIO for efficient file operations and includes error
+ * handling to ensure that partially written files are cleaned up in case of
+ * failures. Logging is integrated for better observability of operations and
+ * errors.
+ */
+public class StorageNodeV2 {
+    private final Database db;
+    private final Path storageDir;
+    private final WriteTracker writeTracker;
+    private final static Logger logger = LogManager.getLogger(StorageNodeV2.class);
+
+    public StorageNodeV2(Database db, Path dir) {
+        this(db, dir, new WriteTracker());
+    }
+
+    public StorageNodeV2(Database db, Path dir, WriteTracker writeTracker) {
+        this.db = db;
+        this.storageDir = dir;
+        this.writeTracker = writeTracker;
+    }
+
+    private Path getObjectPath(String id) {
+        // Use the first three characters of the ID to create a sharded subdirectory
+        // structure.
+        // Fallback to &quot;000&quot; if the ID is unexpectedly short.
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException(&quot;id must not be null or blank&quot;);
+        }
+        // Reject obvious path traversal and separator characters.
+        if (id.contains(&quot;..&quot;) || id.contains(&quot;/&quot;) || id.contains(&quot;\\&quot;)) {
+            throw new IllegalArgumentException(&quot;id contains invalid path characters&quot;);
+        }
+        // Use the first three characters of the ID to create a sharded subdirectory
+        // structure.
+        // Fallback to &quot;000&quot; if the ID is unexpectedly short.
+        String prefixDir = (id.length() &gt;= 3) ? id.substring(0, 3) : &quot;000&quot;;
+        Path base = storageDir.normalize();
+        Path objectPath = base.resolve(&quot;blobs&quot;).resolve(prefixDir).resolve(id).normalize();
+        return objectPath;
+    }
+
+    /**
+     * GetObjectResponse is a sealed interface representing the possible responses
+     * from a retrieve operation. It can be one of:
+     * - FileObject: Represents a regular file object with its data and version
+     * metadata.
+     * - MultipartData: Represents metadata for a multipart upload, including the
+     * list of chunk versions.
+     * - Tombstone: Represents a deleted object, containing the tombstone version
+     * metadata.
+     */
+    static sealed interface GetObjectResponse permits FileObject, MultipartData, Tombstone {
+    }
+
+    static record MultipartData(MultipartFileVersion version) implements GetObjectResponse {
+    }
+
+    static record FileObject(FileChannel data, FileVersion version) implements AutoCloseable, GetObjectResponse {
+        @Override
+        public void close() throws Exception {
+            data.close();
+        }
+
+    }
+
+    static record Tombstone(TombstoneFileVersion version) implements GetObjectResponse {
+
+    }
+
+    /**
+     * Stores the given data for the specified ID &amp; partition. The data is
+     * written to disk using a robust method that handles partial writes and ensures
+     * data integrity. The file path is determined by the request ID, which allows
+     * for sharding files into subdirectories based on their prefixes.
+     *
+     * @param partition the partition number for this store operation
+     * @param key the object key (bucket/object) identifying what is being stored
+     * @param requestID the unique request ID used to derive the file path
+     * @param data the data to write
+     * @throws IOException if the file cannot be written or the write intent cannot be recorded
+     */
+    protected void store(
+            int partition,
+            String key,
+            String requestID,
+            ReadableByteChannel data) throws IOException {
+
+        logger.trace(&quot;store begin: partition={} key={} requestId={}&quot;, partition, key, requestID);
+        Path path = getObjectPath(requestID);
+        Files.createDirectories(path.getParent());
+
+        writeTracker.begin(key);
+        try {
+            write(path, data);
+            try {
+                db.registerBlobArrival(key, requestID, System.currentTimeMillis());
+            } catch (Exception e) {
+                logger.error(&quot;Failed to record blob arrival: key={} requestId={} path={}&quot;, key, requestID, path, e);
+                throw new IOException(&quot;Failed to record uncommitted write intent for requestID: &quot; + requestID, e);
+            }
+        } finally {
+            writeTracker.end(key);
+        }
+        logger.trace(&quot;store complete: partition={} key={} requestId={} path={}&quot;, partition, key, requestID, path);
+    }
+
+    /**
+     * Commits the metadata for a stored object in the database, associating it with
+     * the given key, partition, sequence number, and request ID. This method should
+     * be called after successfully storing the data on disk to ensure that the
+     * metadata is consistent with the stored file.
+     * 
+     * @param partition
+     * @param key
+     * @param requestID
+     * @param seqNumber
+     * @throws Exception
+     */
+    protected boolean commit(int partition, String key, String requestID, long seqNumber, long size) throws Exception {
+        logger.trace(&quot;commit begin: partition={} key={} requestId={} seqNumber={} size={}&quot;, partition, key, requestID, seqNumber, size);
+        boolean materialized = db.putItem(key, partition, seqNumber, requestID, size);
+        logger.trace(&quot;commit complete: partition={} key={} requestId={} seqNumber={} materialized={}&quot;, partition, key, requestID, seqNumber, materialized);
+        return materialized;
+    }
+
+    /**
+     * Deletes the object associated with the given key and partition by creating a
+     * tombstone entry in the database. The actual file on disk can be cleaned up
+     * asynchronously by a background process that scans for tombstone entries and
+     * deletes the corresponding files.
+     * 
+     * @param partition
+     * @param key
+     * @param seqNumber
+     * @throws Exception
+     */
+    protected void delete(int partition, String key, long seqNumber) throws Exception {
+        logger.trace(&quot;delete: partition={} key={} seqNumber={}&quot;, partition, key, seqNumber);
+        db.deleteItem(key, partition, seqNumber);
+    }
+
+    /**
+     * Returns the latest version of the object associated with the given key. If
+     * the object has been deleted, it returns a Tombstone response. If the object
+     * is a regular file, it returns a FileObject response containing a FileChannel
+     * to read the data and its version metadata. If the object is a multipart
+     * upload, it returns a MultipartData response containing the multipart version
+     * metadata. If no version is found for the key, it returns Optional.empty().
+     * 
+     * @param key
+     * @return
+     * @throws Exception
+     * @see #retrieve(String, long) for retrieving specific versions or handling
+     *      multipart uploads
+     */
+    protected Optional&lt;GetObjectResponse&gt; retrieve(String key) throws Exception {
+        return retrieve(key, -1);
+    }
+
+    /**
+     * Retrieves the given version of the object associated with the given key. If
+     * seqNumber is -1, it retrieves the latest version; otherwise, it retrieves the
+     * specific version corresponding to the provided sequence number. The method
+     * returns an Optional containing a GetObjectResponse, which can be a FileObject
+     * (for regular files), MultipartData (for multipart uploads), or Tombstone (if
+     * the object has been deleted). If no version is found for the key, it returns
+     * Optional.empty().
+     * 
+     * @param key
+     * @param seqNumber
+     * @return
+     * @throws Exception
+     */
+    protected Optional&lt;GetObjectResponse&gt; retrieve(String key, long seqNumber) throws Exception {
+        logger.trace(&quot;retrieve begin: key={} seqNumber={}&quot;, key, seqNumber);
+        var latestOpt = seqNumber == -1 ? db.getLatestFileVersion(key) : db.getFileVersion(key, seqNumber);
+        if (latestOpt.isEmpty()) {
+            logger.trace(&quot;retrieve not found: key={} seqNumber={}&quot;, key, seqNumber);
+            return Optional.empty();
+        }
+        var latest = latestOpt.get();
+        if (latest instanceof TombstoneFileVersion t) {
+            logger.trace(&quot;retrieve tombstone: key={} seqNumber={}&quot;, key, t.sequenceNumber());
+            return Optional.of(new Tombstone(t));
+        } else if (latest instanceof RegularFileVersion r) {
+            Path path = getObjectPath(r.location());
+            if (!Files.exists(path)) {
+                // File metadata exists but physical file is missing.
+                // Repair will be triggered by the commit path, not on GET.
+                logger.warn(&quot;retrieve missing blob: key={} seqNumber={} path={}&quot;, key, r.sequenceNumber(), path);
+                return Optional.empty();
+            }
+            logger.trace(&quot;retrieve blob: key={} seqNumber={} path={}&quot;, key, r.sequenceNumber(), path);
+            return Optional.of(new FileObject(FileChannel.open(path, StandardOpenOption.READ), latest));
+        } else if (latest instanceof MultipartFileVersion m) {
+            if (m.chunks().isEmpty())
+                return Optional.empty();
+            logger.trace(&quot;retrieve multipart: key={} seqNumber={} chunks={}&quot;, key, m.sequenceNumber(), m.chunks().size());
+            return Optional.of(new MultipartData(m));
+        }
+
+        return Optional.empty();
+    }
+
+    /**
+     * Commits the metadata for a multipart upload, associating it with the given
+     * key, partition, sequence number, request ID, and list of chunk versions. This
+     * method should be called after successfully storing all the chunks on disk to
+     * ensure that the multipart metadata is consistent with the stored files.
+     * 
+     * @param partition
+     * @param key
+     * @param seqNumber
+     * @param chunks
+     * @throws Exception
+     */
+    protected void multipartCommit(int partition, String key, long seqNumber, List&lt;String&gt; chunks, long size)
+            throws Exception {
+        logger.trace(&quot;multipartCommit: partition={} key={} seqNumber={} chunks={} size={}&quot;, partition, key, seqNumber, chunks.size(), size);
+        db.putMultipartItem(key, partition, seqNumber, chunks, size);
+    }
+
+    /**
+     * Creates a new bucket with the specified key and partition, associating it
+     * with the given sequence number. This method should be called before storing
+     * any objects in the bucket to ensure that the bucket metadata is properly
+     * initialized in the database.
+     * 
+     * @param partition
+     * @param bucketKey
+     * @param seqNumber
+     * @throws Exception
+     */
+    protected void createBucket(int partition, String bucketKey, long seqNumber) throws Exception {
+        logger.trace(&quot;createBucket: partition={} bucket={} seqNumber={}&quot;, partition, bucketKey, seqNumber);
+        db.createBucket(bucketKey, partition, seqNumber);
+    }
+
+    /**
+     * Deletes the bucket associated with the given key and partition by creating a
+     * tombstone entry in the database. The actual files on disk can be cleaned up
+     * asynchronously by a background process that scans for tombstone entries and
+     * deletes the corresponding files. This method should be called when a bucket
+     * is no longer needed to ensure that its metadata is properly marked as deleted
+     * in the database.
+     * 
+     * @param partition
+     * @param bucketKey
+     * @param seqNumber
+     * @throws Exception
+     */
+    protected void deleteBucket(int partition, String bucketKey, long seqNumber) throws Exception {
+        logger.trace(&quot;deleteBucket: partition={} bucket={} seqNumber={}&quot;, partition, bucketKey, seqNumber);
+        db.deleteBucket(bucketKey, partition, seqNumber);
+    }
+
+    /**
+     * Checks if a bucket with the specified key exists in the given partition. This
+     * method queries the database for the existence of the bucket metadata and
+     * returns true if the bucket exists and is not marked as deleted, or false
+     * otherwise. This can be used to verify that a bucket has been successfully
+     * created before attempting to store objects in it.
+     * 
+     * @param bucketKey
+     * @return
+     * @throws Exception
+     */
+    protected boolean bucketExists(String bucketKey) throws Exception {
+        return db.bucketExists(bucketKey);
+    }
+
+    /**
+     * Retrieves the raw Bucket metadata, which includes its sequence number
+     * and whether it has been tombstoned (deleted).
+     */
+    protected Optional&lt;Bucket&gt; getBucket(String bucketKey) throws Exception {
+        return db.getBucket(bucketKey);
+    }
+
+    /**
+     * Lists the items in the bucket with the specified prefix. This method queries
+     * the database for all items that belong to the bucket identified by the given
+     * prefix and returns a Stream of Metadata objects representing each item. This
+     * can be used to retrieve a list of all objects stored in a bucket or to filter
+     * objects based on certain criteria.
+     * 
+     * @param bucketPrefix
+     * @return
+     * @throws Exception
+     */
+    protected Stream&lt;Metadata&gt; listItemsInBucket(String bucketPrefix) throws Exception {
+        return db.listItemsInBucket(bucketPrefix);
+    }
+
+   private void write(Path path, ReadableByteChannel data) throws IOException {
+        try (FileChannel fc = FileChannel.open(path,
+                StandardOpenOption.CREATE,
+                StandardOpenOption.TRUNCATE_EXISTING,
+                StandardOpenOption.WRITE)) {
+
+            long written = 0;
+            // Define a chunk size (e.g., 8MB) to request in each transfer block
+            final long CHUNK_SIZE = 8 * 1024 * 1024; 
+            
+            // A tiny 1-byte buffer exclusively used to test for EOF
+            java.nio.ByteBuffer eofBuffer = java.nio.ByteBuffer.allocateDirect(1);
+
+            while (true) {
+                long transferred = fc.transferFrom(data, written, CHUNK_SIZE);
+                
+                if (transferred &gt; 0) {
+                    written += transferred;
+                } else {
+                    // transferFrom returned 0. This means either:
+                    // 1. The stream is at EOF.
+                    // 2. The source channel has no bytes immediately available.
+                    
+                    // To definitively check for EOF without dropping data, attempt a 1-byte read.
+                    eofBuffer.clear();
+                    int readBytes = data.read(eofBuffer);
+                    
+                    if (readBytes == -1) {
+                        break; // EOF confirmed, exit the loop
+                    } else if (readBytes &gt; 0) {
+                        // The stream wasn&#x27;t at EOF, so write that 1 byte and continue
+                        eofBuffer.flip();
+                        while (eofBuffer.hasRemaining()) {
+                            written += fc.write(eofBuffer, written);
+                        }
+                    }
+                }
+            }
+            fc.force(true);
+        } catch (IOException e) {
+            logger.error(&quot;Write failed: path={} error={}&quot;, path, e.getMessage(), e);
+            try {
+                Files.deleteIfExists(path);
+            } catch (IOException ex) {
+                logger.error(&quot;Failed to delete file after write error: {}&quot;, path, ex);
+            }
+            throw e;
+        }
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

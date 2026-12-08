@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Quorum · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/Quorum from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="Quorum · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/Quorum from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">Quorum</a> / <span>technologies.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S25-Captone-Distributed/Quorum" target="_blank" rel="noopener">S25-Captone-Distributed/Quorum</a>, commit <code>e0280db63964</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="technologies.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="tools-technologies">Tools &amp; Technologies</h1>
+<hr>
+<h2 id="1-programming-languages">1. Programming Languages</h2>
+<ul>
+<li><strong>Python</strong>  </li>
+<li><strong>Use Cases:</strong> Backend services (logging, cluster API, scheduler), scripting, rapid prototyping  </li>
+<li><strong>Strengths:</strong> Concise syntax, rich standard library (file I/O, JSON, async), large community and docs  </li>
+<li>
+<p><strong>Alternatives Considered:</strong> Java (rejected due to heavier boilerplate and weaker support for FastAPI/Streamlit)  </p>
+</li>
+<li>
+<p><strong>TypeScript</strong>  </p>
+</li>
+<li><strong>Use Cases:</strong> Frontend &amp; client‑side services  </li>
+<li><strong>Strengths:</strong> Compile‑time type safety, superior IDE support, seamless integration with React  </li>
+<li><strong>Alternatives Considered:</strong> Plain JavaScript (higher error risk)  </li>
+</ul>
+<hr>
+<h2 id="2-backend-frameworks-apis">2. Backend Frameworks &amp; APIs</h2>
+<ul>
+<li><strong>FastAPI</strong>  </li>
+<li><strong>Use Cases:</strong> Cluster Core Web API  </li>
+<li><strong>Strengths:</strong> High performance, Python type hints, automatic Swagger UI &amp; validation  </li>
+<li><strong>Alternatives Considered:</strong> Flask (slower under concurrency, no built‑in docs)  </li>
+</ul>
+<hr>
+<h2 id="3-datastores-persistence">3. Datastores &amp; Persistence</h2>
+<ul>
+<li><strong>etcd</strong>  </li>
+<li><strong>Use Cases:</strong> Cluster state storage, worker heartbeats, service assignments, watch notifications  </li>
+<li><strong>Strengths:</strong> Key‑value store with built‑in watch functionality, Kubernetes‑aligned  </li>
+<li>
+<p><strong>Alternatives Considered:</strong> Redis (strong cache but lacked native watches, less “cloud‑native” for this use case)  </p>
+</li>
+<li>
+<p><strong>SQLite / Local File System</strong>  </p>
+</li>
+<li><strong>Use Cases:</strong> Job assignment persistence, log storage (initial phase)  </li>
+<li><strong>Strengths:</strong> Zero‑configuration, lightweight, direct file access  </li>
+<li>
+<p><strong>Log Rotation:</strong> Managed via <code>logrotate</code> to archive old logs and control disk usage  </p>
+</li>
+<li>
+<p><strong>Redis (Future / Caching)</strong>  </p>
+</li>
+<li><strong>Use Cases:</strong> Hot‑path caching of frequently accessed node/Pod metadata  </li>
+<li><strong>Planned Use:</strong> Reduce etcd load with short‑term lookups  </li>
+</ul>
+<hr>
+<h2 id="4-containerization-orchestration">4. Containerization &amp; Orchestration</h2>
+<ul>
+<li><strong>Docker</strong>  </li>
+<li><strong>Use Cases:</strong> Packaging and running containers across pods and nodes  </li>
+<li><strong>Strengths:</strong> Industry standard, rich ecosystem, cross‑platform consistency  </li>
+<li><strong>Alternatives Considered:</strong> containerd (more lightweight but less familiar to team)  </li>
+</ul>
+<hr>
+<h2 id="5-communication-messaging">5. Communication &amp; Messaging</h2>
+<ul>
+<li><strong>ZeroMQ</strong>  </li>
+<li><strong>Use Cases:</strong> Queueing and event notifications between Cluster Manager ↔ Pod Managers  </li>
+<li>
+<p><strong>Strengths:</strong> Low-latency, brokerless, scalable for dynamic workloads  </p>
+</li>
+<li>
+<p><strong>gRPC</strong>  </p>
+</li>
+<li><strong>Use Cases:</strong> Language‑agnostic, high‑performance RPC between services  </li>
+<li>
+<p><strong>Strengths:</strong> Protobuf serialization, built‑in codegen  </p>
+</li>
+<li>
+<p><strong>TCP</strong>  </p>
+</li>
+<li><strong>Use Cases:</strong> Heartbeats and low‑latency runtime request routing directly to Pods  </li>
+</ul>
+<hr>
+<h2 id="6-logging-data-forwarding">6. Logging &amp; Data Forwarding</h2>
+<ul>
+<li><strong>Direct Log Shipping</strong>  </li>
+<li><strong>Use Cases:</strong> Immediate write of container logs to local disk  </li>
+<li><strong>Strengths:</strong> Simplicity, low latency, minimal overhead  </li>
+<li><strong>Future Enhancements:</strong> Centralized aggregation (e.g., ELK, Fluentd) in later phases  </li>
+</ul>
+<hr>
+<h2 id="7-frontend-visualization">7. Frontend &amp; Visualization</h2>
+<ul>
+<li><strong>React</strong>  </li>
+<li><strong>Use Cases:</strong> Dashboard UI for cluster state and logs  </li>
+<li>
+<p><strong>Strengths:</strong> Component‑based, vast ecosystem  </p>
+</li>
+<li>
+<p><strong>Streamlit</strong>  </p>
+</li>
+<li><strong>Use Cases:</strong> Rapid‑development data dashboards for real‑time cluster monitoring  </li>
+<li><strong>Strengths:</strong> Minimal boilerplate, auto‑refresh on data changes  </li>
+<li><strong>Alternatives Considered:</strong> Dash/Plotly (more setup overhead)  </li>
+</ul>
+<hr>
+<h2 id="8-build-tools-styling">8. Build Tools &amp; Styling</h2>
+<ul>
+<li><strong>Vite</strong>  </li>
+<li><strong>Use Cases:</strong> Frontend build and development server  </li>
+<li>
+<p><strong>Strengths:</strong> Fast cold starts, hot module reloading  </p>
+</li>
+<li>
+<p><strong>Tailwind CSS</strong>  </p>
+</li>
+<li><strong>Use Cases:</strong> Utility‑first styling of web dashboard  </li>
+<li><strong>Strengths:</strong> Rapid prototyping, ready‑made admin templates  </li>
+<li><strong>Alternatives Considered:</strong> Emotion, CSS‑in‑JS (rejected due to runtime overhead)  </li>
+</ul>
+<hr>
+<h2 id="summary">Summary</h2>
+<p>This integrated stack ensures:</p>
+<ul>
+<li><strong>Rapid iteration</strong> on both backend (Python + FastAPI) and frontend (TypeScript + React/Streamlit)  </li>
+<li><strong>Reliable persistence</strong> with etcd (cluster state) and SQLite/logrotate (jobs &amp; logs)  </li>
+<li><strong>Efficient container management</strong> via Docker  </li>
+<li><strong>Scalable communication</strong> through ZeroMQ, gRPC, and TCP  </li>
+<li><strong>Flexible logging</strong> with direct file shipping and planned aggregation  </li>
+<li><strong>Modern developer experience</strong> using Vite and Tailwind CSS  </li>
+</ul>
+<p>Together, these technologies provide a robust, maintainable platform for distributed container orchestration, logging, and real‑time cluster management, with clear paths for future enhancements.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

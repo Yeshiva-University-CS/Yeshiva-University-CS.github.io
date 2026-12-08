@@ -1,0 +1,1345 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">query-processor</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">queryprocessor</a> / <a href="index.html">processor</a> / <span>StorageWorker.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">1287 lines · 56.6 KB · <a href="StorageWorker.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.queryprocessor.processor;
+
+import com.github.koop.common.erasure.ErasureCoder;
+import com.github.koop.common.messages.Message;
+import com.github.koop.common.metadata.ErasureRouting;
+import com.github.koop.common.metadata.ErasureSetConfiguration;
+import com.github.koop.common.metadata.MetadataClient;
+import com.github.koop.common.metadata.PartitionSpreadConfiguration;
+import com.github.koop.common.pubsub.MemoryPubSub;
+import com.github.koop.common.pubsub.PubSubClient;
+import com.google.protobuf.ByteString.Output;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.io.*;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+/**
+ * Distributes erasure-coded shards to storage nodes via HTTP.
+ * Each storage node runs a Javalin server with endpoints:
+ * PUT /store/{partition}/{key}?requestId=...
+ * GET /store/{partition}/{key}
+ * DELETE /store/{partition}/{key}
+ */
+public final class StorageWorker {
+
+    private static final Logger logger = LogManager.getLogger(StorageWorker.class);
+
+    /**
+     * Polling interval (ms) for the health watcher that cancels in-flight transfers
+     * to DOWN nodes.
+     */
+    private static final long HEALTH_WATCH_INTERVAL_MS = 250;
+
+    private final ExecutorService executor;
+    private final HttpClient httpClient;
+    private final MetadataClient metadataClient;
+    private final CommitCoordinator commitCoordinator;
+    private final NodeHealthTracker healthTracker;
+    private final ErasureCoder erasureCoder;
+    private final AtomicReference&lt;ErasureRouting&gt; routing = new AtomicReference&lt;&gt;();
+
+    // Wrapper record to return both the stream and its exact byte size
+    public record RetrievedObject(InputStream stream, long size) {
+    }
+
+    // Result of a HEAD: object exists with a known logical size. Returning null
+    // from head() signals &quot;not found&quot; (missing key or latest version is tombstone).
+    public record HeadResult(long size) {
+    }
+
+    // Convenience constructor — creates a MemoryPubSub-backed CommitCoordinator
+    // on an OS-assigned port. Useful when only a MetadataClient is available.
+    public StorageWorker(MetadataClient metadataClient) {
+        this(metadataClient, buildDefaultCommitCoordinator(), new NodeHealthTracker());
+    }
+
+    public StorageWorker(MetadataClient metadataClient, CommitCoordinator commitCoordinator) {
+        this(metadataClient, commitCoordinator, new NodeHealthTracker());
+    }
+
+    public StorageWorker(MetadataClient metadataClient,
+            CommitCoordinator commitCoordinator,
+            NodeHealthTracker healthTracker) {
+        this.executor = Executors.newVirtualThreadPerTaskExecutor();
+        this.httpClient = HttpClient.newBuilder()
+                .executor(Executors.newVirtualThreadPerTaskExecutor())
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
+        this.metadataClient = metadataClient;
+        this.commitCoordinator = commitCoordinator;
+        this.healthTracker = healthTracker != null ? healthTracker : new NodeHealthTracker();
+        this.erasureCoder = new ErasureCoder();
+        registerListeners();
+        tryRebuildRouting();
+    }
+
+    private static CommitCoordinator buildDefaultCommitCoordinator() {
+        try {
+            PubSubClient pubSubClient = new PubSubClient(new MemoryPubSub());
+            pubSubClient.start();
+            return new CommitCoordinator(pubSubClient, 0);
+        } catch (Exception e) {
+            throw new RuntimeException(&quot;Failed to start CommitCoordinator ACK server&quot;, e);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Public API
+    // -------------------------------------------------------------------------
+
+    public boolean put(UUID requestID, String bucket, String key, long length, InputStream data) throws IOException {
+        if (requestID == null)
+            throw new IllegalArgumentException(&quot;requestID is null&quot;);
+        if (bucket == null)
+            throw new IllegalArgumentException(&quot;bucket is null&quot;);
+        if (key == null)
+            throw new IllegalArgumentException(&quot;key is null&quot;);
+        if (data == null)
+            throw new IllegalArgumentException(&quot;data is null&quot;);
+        if (length &lt; 0)
+            throw new IllegalArgumentException(&quot;length &lt; 0&quot;);
+
+        String storageKey = bucket + &quot;/&quot; + key;
+        logger.debug(&quot;PUT begin: bucket={} key={} length={} requestId={}&quot;, bucket, key, length, requestID);
+        ErasureRouting r = getRouting();
+        OptionalInt partition = r.getPartition(storageKey);
+        Optional&lt;ErasureSetConfiguration.ErasureSet&gt; erasureSetOpt = partition.isPresent()
+                ? r.getErasureSet(partition.getAsInt())
+                : Optional.empty();
+
+        if (partition.isEmpty() || erasureSetOpt.isEmpty()) {
+            logger.error(&quot;PUT error: routing failed for key {}, aborting&quot;, storageKey);
+            return false;
+        }
+
+        int resolvedPartition = partition.getAsInt();
+        ErasureSetConfiguration.ErasureSet es = erasureSetOpt.get();
+        List&lt;InetSocketAddress&gt; resolvedNodes = es.getMachines().stream()
+                .map(m -&gt; new InetSocketAddress(m.getIp(), m.getPort())).toList();
+
+        int n = es.getN();
+        int m = es.getM();
+        int writeQuorum = es.getWriteQuorum();
+
+        // DOWN nodes are skipped unconditionally. If the healthy set can&#x27;t meet
+        // write quorum, fail fast — no point starting the erasure-coding producer.
+        Set&lt;InetSocketAddress&gt; healthyForWrite = healthTracker.getHealthyNodes(resolvedNodes);
+        if (healthyForWrite.size() &lt; writeQuorum) {
+            logger.error(&quot;PUT error: aborting key={}, only {} healthy nodes available, writeQuorum={}&quot;,
+                    storageKey, healthyForWrite.size(), writeQuorum);
+            return false;
+        }
+
+        // Phase 1 – stream erasure-coded shards to all storage nodes concurrently.
+        InputStream[] shardStreams = erasureCoder.shard(data, length, m, n);
+
+        List&lt;InflightTransfer&gt; inflight = new ArrayList&lt;&gt;();
+        List&lt;CompletableFuture&lt;Boolean&gt;&gt; results = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; n; i++) {
+            final int index = i;
+            InetSocketAddress node = resolvedNodes.get(index);
+            if (!healthyForWrite.contains(node)) {
+                logger.trace(&quot;PUT shard {} → node {} skipped (marked DOWN)&quot;, index, node);
+                // Drain-and-discard the unread shard stream. ErasureCoder.shard() feeds
+                // every pipe regardless of consumer; if we leave this one unread, its
+                // bounded queue fills up and the producer stalls (~10s) on enqueue,
+                // starving the healthy pipes too. Closing instead is racy: the producer&#x27;s
+                // prefix-write loop has no per-pipe try/catch, so a close that lands
+                // before pos[i].write(lenBytes) triggers fail() on every pipe.
+                executor.execute(() -&gt; drainAndClose(shardStreams[index]));
+                results.add(CompletableFuture.completedFuture(false));
+                continue;
+            }
+            URI uri;
+            try {
+                uri = new URI(&quot;http&quot;, null, node.getHostString(), node.getPort(),
+                        &quot;/store/&quot; + resolvedPartition + &quot;/&quot; + storageKey,
+                        &quot;requestId=&quot; + requestID, null);
+            } catch (URISyntaxException e) {
+                logger.error(&quot;Failed to build URI for node {}: {}&quot;, node, e.getMessage());
+                return false;
+            }
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(uri)
+                    .PUT(HttpRequest.BodyPublishers.ofInputStream(() -&gt; shardStreams[index]))
+                    .header(&quot;Content-Type&quot;, &quot;application/octet-stream&quot;)
+                    .build();
+
+            CompletableFuture&lt;HttpResponse&lt;String&gt;&gt; raw = httpClient.sendAsync(request,
+                    HttpResponse.BodyHandlers.ofString());
+            CompletableFuture&lt;Boolean&gt; result = raw.handle((response, ex) -&gt; {
+                if (ex != null) {
+                    Throwable cause = unwrap(ex);
+                    if (cause instanceof CancellationException) {
+                        logger.trace(&quot;PUT shard {} → node {} cancelled (health watcher)&quot;, index, node);
+                    } else {
+                        healthTracker.recordFailure(node);
+                        logger.trace(&quot;PUT shard {} → node {} exception: {}&quot;, index, node, cause.getMessage());
+                    }
+                    return false;
+                }
+                if (response.statusCode() == 200) {
+                    healthTracker.recordSuccess(node);
+                    logger.trace(&quot;PUT shard {} → node {} succeeded&quot;, index, node);
+                    return true;
+                }
+                healthTracker.recordFailure(node);
+                logger.trace(&quot;PUT shard {} → node {} HTTP {}&quot;, index, node, response.statusCode());
+                return false;
+            });
+
+            inflight.add(new InflightTransfer(node, raw, index));
+            results.add(result);
+        }
+
+        startHealthWatcher(inflight);
+
+        long uploaded = 0;
+        for (CompletableFuture&lt;Boolean&gt; f : results) {
+            try {
+                if (Boolean.TRUE.equals(f.get())) {
+                    uploaded++;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            } catch (CancellationException | ExecutionException e) {
+                logger.trace(&quot;Shard upload task error: {}&quot;, e.getMessage());
+            }
+        }
+
+        if (uploaded &lt; writeQuorum) {
+            logger.error(&quot;PUT error: phase 1 failed for bucket={} key={}, only {}/{} shards uploaded. Aborting commit.&quot;,
+                    bucket, key, uploaded, n);
+            return false;
+        }
+
+        logger.debug(&quot;Phase 1 complete: {}/{} shards uploaded for requestId {}&quot;, uploaded, n, requestID);
+
+        // Phase 2 – commit. (Pass the exact length to the database metadata)
+        boolean committed = commitCoordinator.beginCommit(requestID, resolvedPartition, bucket, key, length,
+                writeQuorum);
+        if (!committed) {
+            logger.error(&quot;PUT error: commit phase failed for bucket={} key={} requestId={} (quorum ACKs not received)&quot;,
+                    bucket, key, requestID);
+        } else {
+            logger.debug(&quot;PUT complete: bucket={} key={} requestId={}&quot;, bucket, key, requestID);
+        }
+        return committed;
+    }
+
+    public RetrievedObject get(UUID requestID, String bucket, String key) throws IOException {
+        if (requestID == null)
+            throw new IllegalArgumentException(&quot;requestID is null&quot;);
+        if (bucket == null)
+            throw new IllegalArgumentException(&quot;bucket is null&quot;);
+        if (key == null)
+            throw new IllegalArgumentException(&quot;key is null&quot;);
+
+        String storageKey = bucket + &quot;/&quot; + key;
+        logger.debug(&quot;GET begin: bucket={} key={} requestId={}&quot;, bucket, key, requestID);
+        ErasureRouting r = getRouting();
+        OptionalInt partition = r.getPartition(storageKey);
+        Optional&lt;ErasureSetConfiguration.ErasureSet&gt; erasureSetOpt = partition.isPresent()
+                ? r.getErasureSet(partition.getAsInt())
+                : Optional.empty();
+
+        if (partition.isEmpty() || erasureSetOpt.isEmpty()) {
+            logger.error(&quot;GET error: routing failed for bucket={} key={}, aborting&quot;, bucket, key);
+            return null;
+        }
+
+        int resolvedPartition = partition.getAsInt();
+        ErasureSetConfiguration.ErasureSet es = erasureSetOpt.get();
+        var resolvedNodes = es.getMachines().stream()
+                .map(m -&gt; new InetSocketAddress(m.getIp(), m.getPort())).toList();
+
+        int m = es.getM();
+        int n = es.getN();
+
+        // Synchronous probe: fetch shard metadata to detect tombstones/type
+        // BEFORE creating the piped stream. This lets the caller (gateway)
+        // distinguish &quot;deleted&quot; (404) from real errors (500).
+        List&lt;ShardResponse&gt; responses = fetchShards(resolvedPartition, storageKey, resolvedNodes, OptionalLong.empty());
+
+        if (responses.isEmpty()) {
+            logger.debug(&quot;GET not found: no shards for bucket={} key={}&quot;, bucket, key);
+            return null;
+        }
+
+        long maxVersion = responses.stream().mapToLong(ShardResponse::version).max().orElse(-1);
+        List&lt;ShardResponse&gt; maxVersionResponses = responses.stream().filter(sr -&gt; sr.version() == maxVersion).toList();
+        ShardResponse representative = maxVersionResponses.get(0);
+
+        if (representative.type() == ShardType.TOMBSTONE) {
+            logger.debug(&quot;GET not found: bucket={} key={} latest version {} is a tombstone&quot;, bucket, key, maxVersion);
+            return null;
+        }
+
+        // Object exists — set up piped stream and reconstruct asynchronously
+        PipedOutputStream pos = new PipedOutputStream();
+        PipedInputStream pis = new PipedInputStream(pos, 256 * 1024);
+
+        if (representative.type() == ShardType.MULTIPART) {
+            logger.debug(&quot;Latest version {} for key {} is multipart. Streaming chunks sequentially.&quot;, maxVersion,
+                    storageKey);
+            executor.execute(() -&gt; {
+                try (pos) {
+                    handleMultipartGet(representative.chunks(), m, pos);
+                } catch (Exception e) {
+                    logger.error(&quot;GET error: failed to stream multipart data bucket={} key={}&quot;, bucket, key, e);
+                }
+            });
+        } else {
+            // BLOB — reconstruct from erasure-coded shards
+            executor.execute(() -&gt; {
+                try (pos) {
+                    if (maxVersionResponses.size() &gt;= m) {
+                        reconstructFromResponses(maxVersionResponses, resolvedNodes, m, n, pos);
+                    } else {
+                        reconstructFromOlderVersion(resolvedPartition, storageKey, resolvedNodes, m, n, pos,
+                                maxVersion, maxVersionResponses.size(), responses);
+                    }
+                } catch (Exception e) {
+                    logger.error(&quot;GET error: failed to reconstruct stream bucket={} key={}&quot;, bucket, key, e);
+                }
+            });
+        }
+
+        // Return both the stream and the logical size extracted from the storage node
+        // headers
+        logger.debug(&quot;GET complete: bucket={} key={} version={} size={} requestId={}&quot;,
+                bucket, key, maxVersion, representative.logicalSize(), requestID);
+        return new RetrievedObject(pis, representative.logicalSize());
+    }
+
+    /**
+     * Cheap metadata-only existence check. Routes the request to the single
+     * erasure set that owns this key (same as {@link #get}) and issues HTTP
+     * HEAD against the node replicas. Returns null when the key is missing
+     * or the latest version is a tombstone.
+     */
+    public HeadResult head(String bucket, String key) {
+        if (bucket == null) throw new IllegalArgumentException(&quot;bucket is null&quot;);
+        if (key == null) throw new IllegalArgumentException(&quot;key is null&quot;);
+
+        String storageKey = bucket + &quot;/&quot; + key;
+        logger.debug(&quot;HEAD begin: bucket={} key={}&quot;, bucket, key);
+        ErasureRouting r = getRouting();
+        OptionalInt partition = r.getPartition(storageKey);
+        Optional&lt;ErasureSetConfiguration.ErasureSet&gt; esOpt = partition.isPresent()
+                ? r.getErasureSet(partition.getAsInt())
+                : Optional.empty();
+
+        if (partition.isEmpty() || esOpt.isEmpty()) {
+            logger.error(&quot;HEAD error: routing failed for bucket={} key={}, aborting&quot;, bucket, key);
+            return null;
+        }
+
+        int resolvedPartition = partition.getAsInt();
+        List&lt;InetSocketAddress&gt; nodes = esOpt.get().getMachines().stream()
+                .map(m -&gt; new InetSocketAddress(m.getIp(), m.getPort())).toList();
+
+        Set&lt;InetSocketAddress&gt; healthy = healthTracker.getHealthyNodes(nodes);
+
+        List&lt;CompletableFuture&lt;HeadShardResponse&gt;&gt; futures = new ArrayList&lt;&gt;();
+        for (InetSocketAddress node : nodes) {
+            if (!healthy.contains(node)) {
+                futures.add(CompletableFuture.completedFuture(null));
+                continue;
+            }
+            URI uri;
+            try {
+                uri = new URI(&quot;http&quot;, null, node.getHostString(), node.getPort(),
+                        &quot;/store/&quot; + resolvedPartition + &quot;/&quot; + storageKey, null, null);
+            } catch (URISyntaxException e) {
+                logger.error(&quot;Failed to build HEAD URI for node {}: {}&quot;, node, e.getMessage());
+                futures.add(CompletableFuture.completedFuture(null));
+                continue;
+            }
+            HttpRequest request = HttpRequest.newBuilder().uri(uri)
+                    .method(&quot;HEAD&quot;, HttpRequest.BodyPublishers.noBody())
+                    .build();
+            futures.add(httpClient.sendAsync(request, HttpResponse.BodyHandlers.discarding())
+                    .handle((resp, ex) -&gt; {
+                        if (ex != null) {
+                            healthTracker.recordFailure(node);
+                            return null;
+                        }
+                        if (resp.statusCode() == 200) {
+                            healthTracker.recordSuccess(node);
+                            long version = resp.headers().firstValueAsLong(&quot;X-Koop-Version&quot;).orElse(-1L);
+                            ShardType type = ShardType.fromHeader(resp.headers().firstValue(&quot;X-Koop-Type&quot;).orElse(&quot;BLOB&quot;));
+                            long size = resp.headers().firstValueAsLong(&quot;X-Koop-Size&quot;).orElse(-1L);
+                            return new HeadShardResponse(version, type, size);
+                        }
+                        if (resp.statusCode() &gt;= 500) {
+                            healthTracker.recordFailure(node);
+                        }
+                        return null;
+                    }));
+        }
+
+        List&lt;HeadShardResponse&gt; responses = new ArrayList&lt;&gt;();
+        for (CompletableFuture&lt;HeadShardResponse&gt; f : futures) {
+            try {
+                HeadShardResponse hr = f.get();
+                if (hr != null) responses.add(hr);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (ExecutionException e) {
+                logger.trace(&quot;HEAD shard fetch failed: {}&quot;, e.getMessage());
+            }
+        }
+
+        if (responses.isEmpty()) {
+            logger.debug(&quot;HEAD not found: no shards for bucket={} key={}&quot;, bucket, key);
+            return null;
+        }
+
+        HeadShardResponse representative = responses.stream()
+                .max(Comparator.comparingLong(HeadShardResponse::version))
+                .orElseThrow();
+
+        if (representative.type() == ShardType.TOMBSTONE) {
+            logger.debug(&quot;HEAD not found: bucket={} key={} latest version {} is a tombstone&quot;,
+                    bucket, key, representative.version());
+            return null;
+        }
+        logger.debug(&quot;HEAD complete: bucket={} key={} version={} size={}&quot;,
+                bucket, key, representative.version(), representative.size());
+        return new HeadResult(representative.size());
+    }
+
+    private record HeadShardResponse(long version, ShardType type, long size) {
+    }
+
+    private void processGetConsensus(int partition, String storageKey, List&lt;InetSocketAddress&gt; nodes, int m, int n,
+            OutputStream out) throws IOException {
+        // Initial fetch: gets data + metadata in one pass without specifying a version
+        List&lt;ShardResponse&gt; responses = fetchShards(partition, storageKey, nodes, OptionalLong.empty());
+
+        if (responses.isEmpty()) {
+            throw new IOException(&quot;No reachable nodes for key &quot; + storageKey);
+        }
+
+        // Determine highest version reported
+        long maxVersion = responses.stream().mapToLong(ShardResponse::version).max().orElse(-1);
+        List&lt;ShardResponse&gt; maxVersionResponses = responses.stream().filter(r -&gt; r.version() == maxVersion).toList();
+        ShardResponse representative = maxVersionResponses.get(0);
+
+        if (representative.type() == ShardType.TOMBSTONE) {
+            // Reachable only via handleMultipartGet — a multipart chunk should never be
+            // independently tombstoned. The top-level get() handles tombstones at the
+            // object level and returns null before reaching here.
+            logger.error(&quot;Multipart chunk {} (version {}) is tombstoned — multipart object is corrupted.&quot;,
+                    storageKey, maxVersion);
+            throw new IOException(&quot;Multipart chunk &quot; + storageKey + &quot; is missing (tombstoned)&quot;);
+        }
+
+        if (representative.type() == ShardType.MULTIPART) {
+            logger.debug(&quot;Latest version {} for key {} is multipart. Streaming chunks sequentially.&quot;, maxVersion,
+                    storageKey);
+            handleMultipartGet(representative.chunks(), m, out);
+            return;
+        }
+
+        // Type is BLOB
+        if (maxVersionResponses.size() &gt;= m) {
+            reconstructFromResponses(maxVersionResponses, nodes, m, n, out);
+            return;
+        }
+
+        reconstructFromOlderVersion(partition, storageKey, nodes, m, n, out, maxVersion, maxVersionResponses.size(),
+                responses);
+    }
+
+    private void reconstructFromOlderVersion(int partition, String storageKey, List&lt;InetSocketAddress&gt; nodes, int m,
+            int n,
+            OutputStream out, long maxVersion, int maxVersionShardCount, List&lt;ShardResponse&gt; responses)
+            throws IOException {
+        logger.warn(&quot;Latest version {} for key {} has insufficient shards ({}/{}). Searching older versions.&quot;,
+                maxVersion, storageKey, maxVersionShardCount, m);
+
+        List&lt;Long&gt; availableVersions = responses.stream()
+                .map(ShardResponse::version)
+                .distinct()
+                .sorted(Comparator.reverseOrder())
+                .toList();
+
+        if (availableVersions.size() &lt; 2) {
+            throw new IOException(&quot;Only one version available for key &quot; + storageKey
+                    + &quot; and it has insufficient shards (&quot; + maxVersionShardCount + &quot;/&quot; + m + &quot;)&quot;);
+        }
+
+        long oldVersion = availableVersions.get(1); // second-highest version
+        List&lt;ShardResponse&gt; oldResponses = fetchShards(partition, storageKey, nodes, OptionalLong.of(oldVersion));
+        List&lt;ShardResponse&gt; validOldResponses = oldResponses.stream().filter(r -&gt; r.version() == oldVersion).toList();
+        if (validOldResponses.size() &gt;= m) {
+            logger.debug(&quot;Found sufficient shards for version {} ({}/{}). Reconstructing.&quot;, oldVersion,
+                    validOldResponses.size(), m);
+            reconstructFromResponses(validOldResponses, nodes, m, n, out);
+            return;
+        }
+
+        throw new IOException(&quot;Could not find any version with sufficient shards for key &quot; + storageKey);
+    }
+
+    private void handleMultipartGet(List&lt;String&gt; chunks, int m, OutputStream out) throws IOException {
+        for (String chunkId : chunks) {
+            var partition = getRouting().getPartition(chunkId)
+                    .orElseThrow(() -&gt; new IOException(&quot;No partition for chunk &quot; + chunkId));
+            List&lt;InetSocketAddress&gt; nodes = getNodesForPartition(partition);
+            processGetConsensus(partition, chunkId, nodes, m, nodes.size(), out);
+        }
+    }
+
+    private List&lt;ShardResponse&gt; fetchShards(int partition, String storageKey, List&lt;InetSocketAddress&gt; nodes,
+            OptionalLong targetVersion) {
+        // DOWN nodes are skipped unconditionally. If too few shards come back, the
+        // caller surfaces the failure to the client — no fallback to DOWN nodes.
+        Set&lt;InetSocketAddress&gt; healthyForRead = healthTracker.getHealthyNodes(nodes);
+
+        List&lt;InflightTransfer&gt; inflight = new ArrayList&lt;&gt;();
+        List&lt;CompletableFuture&lt;ShardResponse&gt;&gt; results = new ArrayList&lt;&gt;();
+
+        for (int i = 0; i &lt; nodes.size(); i++) {
+            final int index = i;
+            InetSocketAddress node = nodes.get(index);
+            if (!healthyForRead.contains(node)) {
+                logger.trace(&quot;GET shard {} → node {} skipped (marked DOWN)&quot;, index, node);
+                results.add(CompletableFuture.completedFuture(null));
+                continue;
+            }
+            String query = targetVersion.isPresent() ? &quot;version=&quot; + targetVersion.getAsLong() : null;
+            URI uri;
+            try {
+                uri = new URI(&quot;http&quot;, null, node.getHostString(), node.getPort(),
+                        &quot;/store/&quot; + partition + &quot;/&quot; + storageKey,
+                        query, null);
+            } catch (URISyntaxException e) {
+                logger.error(&quot;Failed to build URI for node {}: {}&quot;, node, e.getMessage());
+                return List.of();
+            }
+
+            HttpRequest request = HttpRequest.newBuilder().uri(uri).GET().build();
+
+            CompletableFuture&lt;HttpResponse&lt;InputStream&gt;&gt; raw = httpClient.sendAsync(request,
+                    HttpResponse.BodyHandlers.ofInputStream());
+            CompletableFuture&lt;ShardResponse&gt; result = raw.handle((response, ex) -&gt; {
+                if (ex != null) {
+                    Throwable cause = unwrap(ex);
+                    if (cause instanceof CancellationException) {
+                        logger.trace(&quot;GET shard {} → node {} cancelled (health watcher)&quot;, index, node);
+                    } else {
+                        healthTracker.recordFailure(node);
+                        logger.trace(&quot;GET shard {} → node {} exception: {}&quot;, index, node, cause.getMessage());
+                    }
+                    return null;
+                }
+
+                if (response.statusCode() == 200) {
+                    healthTracker.recordSuccess(node);
+                    long version = response.headers().firstValueAsLong(&quot;X-Koop-Version&quot;).orElse(-1L);
+                    ShardType type = ShardType.fromHeader(response.headers().firstValue(&quot;X-Koop-Type&quot;).orElse(&quot;BLOB&quot;));
+                    long logicalSize = response.headers().firstValueAsLong(&quot;X-Koop-Size&quot;).orElse(-1L);
+
+                    List&lt;String&gt; chunks = new ArrayList&lt;&gt;();
+                    if (type == ShardType.MULTIPART) {
+                        try {
+                            byte[] payload = response.body().readAllBytes();
+                            String json = new String(payload, java.nio.charset.StandardCharsets.UTF_8).trim();
+                            // Parse simple JSON array: [&quot;chunk1&quot;,&quot;chunk2&quot;]
+                            if (json.startsWith(&quot;[&quot;) &amp;&amp; json.endsWith(&quot;]&quot;)) {
+                                String content = json.substring(1, json.length() - 1);
+                                if (!content.isEmpty()) {
+                                    for (String token : content.split(&quot;,&quot;)) {
+                                        chunks.add(token.trim().replace(&quot;\&quot;&quot;, &quot;&quot;));
+                                    }
+                                }
+                            }
+                        } catch (IOException ioe) {
+                            healthTracker.recordFailure(node);
+                            logger.trace(&quot;GET shard {} → node {} multipart payload read failed: {}&quot;,
+                                    index, node, ioe.getMessage());
+                            return null;
+                        }
+                        return new ShardResponse(index, version, type, logicalSize, chunks,
+                                InputStream.nullInputStream());
+                    }
+
+                    return new ShardResponse(index, version, type, logicalSize, List.of(), response.body());
+                }
+                if (response.statusCode() &gt;= 500) {
+                    healthTracker.recordFailure(node);
+                }
+                // 4xx (e.g. 404 missing shard) is not a health signal — leave tracker
+                // untouched.
+                return null;
+            });
+
+            inflight.add(new InflightTransfer(node, raw, index));
+            results.add(result);
+        }
+
+        startHealthWatcher(inflight);
+
+        List&lt;ShardResponse&gt; out = new ArrayList&lt;&gt;();
+        for (CompletableFuture&lt;ShardResponse&gt; f : results) {
+            try {
+                ShardResponse sr = f.get();
+                if (sr != null)
+                    out.add(sr);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return List.of();
+            } catch (CancellationException | ExecutionException e) {
+                logger.trace(&quot;Shard fetch task error: {}&quot;, e.getMessage());
+            }
+        }
+        return out;
+    }
+
+    private void reconstructFromResponses(List&lt;ShardResponse&gt; payloadResponses, List&lt;InetSocketAddress&gt; nodes, int m,
+            int n, OutputStream out) throws IOException {
+        InputStream[] ins = new InputStream[n];
+        boolean[] present = new boolean[n];
+
+        for (ShardResponse res : payloadResponses) {
+            if (res.nodeIndex() &lt; n) {
+                ins[res.nodeIndex()] = res.payload();
+                present[res.nodeIndex()] = true;
+            }
+        }
+
+        try (InputStream reconstructed = erasureCoder.reconstruct(ins, present, m, n)) {
+            byte[] buf = new byte[64 * 1024];
+            int bytesRead;
+            while ((bytesRead = reconstructed.read(buf)) != -1) {
+                out.write(buf, 0, bytesRead);
+            }
+            out.flush();
+        }
+    }
+
+    private enum ShardType {
+        BLOB,
+        MULTIPART,
+        TOMBSTONE;
+
+        static ShardType fromHeader(String value) {
+            if (value == null) {
+                return BLOB;
+            }
+            try {
+                return ShardType.valueOf(value.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                return BLOB;
+            }
+        }
+    }
+
+    private record ShardResponse(int nodeIndex, long version, ShardType type, long logicalSize, List&lt;String&gt; chunks,
+            InputStream payload) {
+    }
+
+    /**
+     * Publishes a delete command via pub/sub and waits for {@code k + 1} SNs
+     * (where k = parity shards = n - m) to acknowledge the tombstone.
+     */
+    public boolean delete(UUID requestID, String bucket, String key) {
+        if (requestID == null)
+            throw new IllegalArgumentException(&quot;requestID is null&quot;);
+        if (bucket == null)
+            throw new IllegalArgumentException(&quot;bucket is null&quot;);
+        if (key == null)
+            throw new IllegalArgumentException(&quot;key is null&quot;);
+
+        String storageKey = toStorageKey(bucket, key);
+        logger.debug(&quot;DELETE begin: bucket={} key={} requestId={}&quot;, bucket, key, requestID);
+        Optional&lt;PartitionAndSet&gt; resolved = resolveErasureSet(storageKey);
+        if (resolved.isEmpty()) {
+            logger.error(&quot;DELETE error: routing failed for bucket={} key={}, aborting&quot;, bucket, key);
+            return false;
+        }
+
+        int deleteQuorum = resolved.get().erasureSet().getK() + 1;
+        boolean deleted = commitCoordinator.beginDelete(
+                requestID, resolved.get().partition(), bucket, key, deleteQuorum);
+        if (!deleted) {
+            logger.error(&quot;DELETE error: commit failed for bucket={} key={} requestId={} (quorum ACKs not received)&quot;,
+                    bucket, key, requestID);
+        } else {
+            logger.debug(&quot;DELETE complete: bucket={} key={} requestId={}&quot;, bucket, key, requestID);
+        }
+        return deleted;
+    }
+
+    /**
+     * Creates a bucket by hashing the bucket name to a partition, then publishing
+     * a {@link Message.CreateBucketMessage} to that partition&#x27;s Kafka topic and
+     * waiting for {@code k + 1} SNs (the delete quorum) to acknowledge.
+     *
+     * @return {@code true} iff the required quorum of SNs ACKed within the timeout.
+     */
+    public boolean createBucket(UUID requestID, String bucket) {
+        if (requestID == null)
+            throw new IllegalArgumentException(&quot;requestID is null&quot;);
+        if (bucket == null)
+            throw new IllegalArgumentException(&quot;bucket is null&quot;);
+
+        logger.debug(&quot;CREATE_BUCKET begin: bucket={} requestId={}&quot;, bucket, requestID);
+        Optional&lt;PartitionAndSet&gt; resolved = resolveErasureSet(bucket);
+        if (resolved.isEmpty()) {
+            logger.error(&quot;CREATE_BUCKET error: routing failed for bucket={}, aborting&quot;, bucket);
+            return false;
+        }
+
+        int deleteQuorum = resolved.get().erasureSet().getK() + 1;
+        boolean created = commitCoordinator.beginCreateBucket(
+                requestID, resolved.get().partition(), bucket, deleteQuorum);
+        if (!created) {
+            logger.error(&quot;CREATE_BUCKET error: commit failed for bucket={} requestId={} (quorum ACKs not received)&quot;,
+                    bucket, requestID);
+        } else {
+            logger.debug(&quot;CREATE_BUCKET complete: bucket={} requestId={}&quot;, bucket, requestID);
+        }
+        return created;
+    }
+
+    /**
+     * Deletes a bucket by hashing the bucket name to a partition, then publishing
+     * a {@link Message.DeleteBucketMessage} to that partition&#x27;s Kafka topic and
+     * waiting for {@code k + 1} SNs (the delete quorum) to acknowledge.
+     *
+     * &lt;p&gt;
+     * The bucket record is logically deleted (tombstoned in RocksDB). Objects
+     * inside the bucket are not immediately purged; they are cleaned up
+     * asynchronously by background compaction on each SN.
+     *
+     * @return {@code true} iff the required quorum of SNs ACKed within the timeout.
+     */
+    public boolean deleteBucket(UUID requestID, String bucket) {
+        if (requestID == null)
+            throw new IllegalArgumentException(&quot;requestID is null&quot;);
+        if (bucket == null)
+            throw new IllegalArgumentException(&quot;bucket is null&quot;);
+
+        logger.debug(&quot;DELETE_BUCKET begin: bucket={} requestId={}&quot;, bucket, requestID);
+        Optional&lt;PartitionAndSet&gt; resolved = resolveErasureSet(bucket);
+        if (resolved.isEmpty()) {
+            logger.error(&quot;DELETE_BUCKET error: routing failed for bucket={}, aborting&quot;, bucket);
+            return false;
+        }
+
+        int deleteQuorum = resolved.get().erasureSet().getK() + 1;
+        boolean deleted = commitCoordinator.beginDeleteBucket(
+                requestID, resolved.get().partition(), bucket, deleteQuorum);
+        if (!deleted) {
+            logger.error(&quot;DELETE_BUCKET error: commit failed for bucket={} requestId={} (quorum ACKs not received)&quot;,
+                    bucket, requestID);
+        } else {
+            logger.debug(&quot;DELETE_BUCKET complete: bucket={} requestId={}&quot;, bucket, requestID);
+        }
+        return deleted;
+    }
+
+    /**
+     * Checks whether a bucket exists by querying all nodes in the partition&#x27;s
+     * erasure set concurrently. Uses a version-based tie-breaker (highest version wins)
+     * to resolve read-after-write consistency issues when nodes process deletes asynchronously.
+     */
+    // Helper record to hold the parsed HEAD response
+    private record NodeResponse(int status, long version) {}
+    public boolean bucketExists(String bucket) {
+        if (bucket == null)
+            throw new IllegalArgumentException(&quot;bucket is null&quot;);
+
+        logger.debug(&quot;BUCKET_EXISTS begin: bucket={}&quot;, bucket);
+        Optional&lt;PartitionAndSet&gt; resolved = resolveErasureSet(bucket);
+        if (resolved.isEmpty()) {
+            logger.error(&quot;BUCKET_EXISTS error: routing failed for bucket={}, aborting&quot;, bucket);
+            return false;
+        }
+
+        List&lt;InetSocketAddress&gt; nodes = resolved.get().erasureSet().getMachines().stream()
+                .map(m -&gt; new InetSocketAddress(m.getIp(), m.getPort())).toList();
+
+        // DOWN nodes are skipped unconditionally. If every node is DOWN, return false.
+        Set&lt;InetSocketAddress&gt; healthyForHead = healthTracker.getHealthyNodes(nodes);
+
+        List&lt;Callable&lt;NodeResponse&gt;&gt; tasks = new ArrayList&lt;&gt;();
+        for (InetSocketAddress node : nodes) {
+            tasks.add(() -&gt; {
+                if (!healthyForHead.contains(node)) {
+                    logger.trace(&quot;HEAD bucket {} → node {} skipped (marked DOWN)&quot;, bucket, node);
+                    return new NodeResponse(-1, -1);
+                }
+
+                URI uri = URI.create(String.format(&quot;http://%s:%d/bucket/%s&quot;,
+                        node.getHostString(), node.getPort(),
+                        URLEncoder.encode(bucket, java.nio.charset.StandardCharsets.UTF_8)));
+
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(uri)
+                        .method(&quot;HEAD&quot;, HttpRequest.BodyPublishers.noBody())
+                        .build();
+
+                try {
+                    HttpResponse&lt;Void&gt; resp = httpClient.send(req, HttpResponse.BodyHandlers.discarding());
+                    healthTracker.recordSuccess(node);
+
+                    int status = resp.statusCode();
+                    long version = 0;
+
+                    // Parse the version header populated by StorageNodeServerV2
+                    var versionHeader = resp.headers().firstValue(&quot;X-Bucket-Version&quot;);
+                    if (versionHeader.isPresent()) {
+                        try {
+                            version = Long.parseLong(versionHeader.get());
+                        } catch (NumberFormatException e) {
+                            logger.warn(&quot;Invalid version header from node {}&quot;, node);
+                        }
+                    }
+
+                    logger.trace(&quot;HEAD bucket {} → node {} HTTP {} version {}&quot;, bucket, node, status, version);
+                    return new NodeResponse(status, version);
+
+                } catch (Exception e) {
+                    healthTracker.recordFailure(node);
+                    logger.trace(&quot;HEAD bucket {} → node {} failed: {}&quot;, bucket, node, e.getMessage());
+                    return new NodeResponse(-1, -1);
+                }
+            });
+        }
+
+        try {
+            long highestVersion = -1;
+            int statusAtHighestVersion = 404; // Default to not found
+
+            for (var f : executor.invokeAll(tasks)) {
+                try {
+                    NodeResponse response = f.get();
+                    if (response.status() == -1) continue; // Skip failed requests
+
+                    // The highest version represents the most recent state
+                    if (response.version() &gt; highestVersion) {
+                        highestVersion = response.version();
+                        statusAtHighestVersion = response.status();
+                    }
+                    // Tie-breaker: if versions match exactly, prefer 200 (Active) over 410 (Tombstone)
+                    else if (response.version() == highestVersion &amp;&amp; response.status() == 200) {
+                        statusAtHighestVersion = 200;
+                    }
+
+                } catch (ExecutionException e) {
+                    logger.trace(&quot;bucketExists task error: {}&quot;, e.getMessage());
+                }
+            }
+
+            // The bucket logically exists ONLY if the highest known version is HTTP 200
+            boolean exists = statusAtHighestVersion == 200;
+            logger.debug(&quot;BUCKET_EXISTS complete: bucket={} exists={} highestVersion={}&quot;,
+                    bucket, exists, highestVersion);
+            return exists;
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /**
+     * Lists all buckets by fanning out GET /buckets to one healthy node per
+     * partition, then deduplicating and sorting the merged names.
+     */
+    public List&lt;String&gt; listBuckets() {
+        ErasureRouting r = getRouting();
+        var spreads = metadataClient.get(PartitionSpreadConfiguration.class).getPartitionSpread();
+        if (spreads == null || spreads.isEmpty()) {
+            logger.error(&quot;LIST_BUCKETS error: no partition spread&quot;);
+            return List.of();
+        }
+
+        List&lt;Integer&gt; partitions = spreads.stream()
+                .flatMap(s -&gt; s.getPartitions().stream())
+                .distinct()
+                .toList();
+
+        List&lt;Callable&lt;List&lt;String&gt;&gt;&gt; tasks = new ArrayList&lt;&gt;();
+        for (int partition : partitions) {
+            Optional&lt;ErasureSetConfiguration.ErasureSet&gt; esOpt = r.getErasureSet(partition);
+            if (esOpt.isEmpty()) {
+                logger.error(&quot;listBuckets: no erasure set for partition {}&quot;, partition);
+                continue;
+            }
+            List&lt;InetSocketAddress&gt; nodes = esOpt.get().getMachines().stream()
+                    .map(m -&gt; new InetSocketAddress(m.getIp(), m.getPort())).toList();
+            if (nodes.isEmpty()) {
+                logger.error(&quot;listBuckets: no nodes for partition {}&quot;, partition);
+                continue;
+            }
+            tasks.add(() -&gt; fetchBucketsFromAnyNode(nodes));
+        }
+
+        List&lt;String&gt; merged = new ArrayList&lt;&gt;();
+        try {
+            for (var future : executor.invokeAll(tasks)) {
+                try {
+                    merged.addAll(future.get());
+                } catch (ExecutionException e) {
+                    logger.warn(&quot;listBuckets partition fetch failed: {}&quot;, e.getMessage());
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return List.of();
+        }
+
+        return merged.stream().distinct().sorted().toList();
+    }
+
+    private List&lt;String&gt; fetchBucketsFromAnyNode(List&lt;InetSocketAddress&gt; nodes) {
+        List&lt;InetSocketAddress&gt; healthy = nodes.stream()
+                .filter(healthTracker::isHealthy)
+                .toList();
+
+        for (InetSocketAddress node : healthy) {
+            URI uri = URI.create(String.format(&quot;http://%s:%d/buckets&quot;,
+                    node.getHostString(), node.getPort()));
+            HttpRequest req = HttpRequest.newBuilder().uri(uri).GET().build();
+            try {
+                HttpResponse&lt;String&gt; resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() == 200) {
+                    healthTracker.recordSuccess(node);
+                    return OBJECT_MAPPER.readValue(resp.body(), new TypeReference&lt;List&lt;String&gt;&gt;() {});
+                }
+                logger.trace(&quot;GET /buckets → node {} HTTP {}&quot;, node, resp.statusCode());
+            } catch (Exception e) {
+                healthTracker.recordFailure(node);
+                logger.trace(&quot;GET /buckets → node {} failed: {}&quot;, node, e.getMessage());
+            }
+        }
+        return List.of();
+    }
+
+    /**
+     * Lists objects in a bucket by fanning out a GET to one node per partition,
+     * merging results, deduping by key, sorting, and applying maxKeys.
+     */
+    public List&lt;ObjectInfo&gt; listObjects(String bucket, String prefix, int maxKeys) {
+        if (bucket == null)
+            throw new IllegalArgumentException(&quot;bucket is null&quot;);
+        if (maxKeys &lt; 0)
+            throw new IllegalArgumentException(&quot;maxKeys &lt; 0&quot;);
+
+        logger.debug(&quot;LIST begin: bucket={} prefix={} maxKeys={}&quot;, bucket, prefix, maxKeys);
+        ErasureRouting r = getRouting();
+        var spreads = metadataClient.get(PartitionSpreadConfiguration.class).getPartitionSpread();
+        if (spreads == null || spreads.isEmpty()) {
+            logger.error(&quot;LIST error: no partition spread for bucket={}&quot;, bucket);
+            return List.of();
+        }
+
+        List&lt;Integer&gt; partitions = spreads.stream()
+                .flatMap(s -&gt; s.getPartitions().stream())
+                .distinct()
+                .toList();
+
+        String safePrefix = prefix == null ? &quot;&quot; : prefix;
+
+        // Encode the prefix and manually construct the query string
+        String encodedPrefix = URLEncoder.encode(safePrefix, java.nio.charset.StandardCharsets.UTF_8);
+        String query = &quot;?maxKeys=&quot; + maxKeys + (safePrefix.isEmpty() ? &quot;&quot; : &quot;&amp;prefix=&quot; + encodedPrefix);
+
+        List&lt;Callable&lt;List&lt;ObjectInfo&gt;&gt;&gt; tasks = new ArrayList&lt;&gt;();
+        for (int partition : partitions) {
+            Optional&lt;ErasureSetConfiguration.ErasureSet&gt; esOpt = r.getErasureSet(partition);
+            if (esOpt.isEmpty()){
+                logger.error(&quot;listObjects: no erasure set for partition {}&quot;, partition);
+                continue;
+            }
+            List&lt;InetSocketAddress&gt; nodes = esOpt.get().getMachines().stream()
+                    .map(m -&gt; new InetSocketAddress(m.getIp(), m.getPort())).toList();
+            if (nodes.isEmpty()){
+                logger.error(&quot;listObjects: no nodes for partition {}&quot;, partition);
+                continue;
+            }
+            tasks.add(() -&gt; fetchListFromAnyNode(bucket, query, nodes));
+        }
+
+        List&lt;ObjectInfo&gt; merged = new ArrayList&lt;&gt;();
+        try {
+            for (var future : executor.invokeAll(tasks)) {
+                try {
+                    merged.addAll(future.get());
+                } catch (ExecutionException e) {
+                    logger.warn(&quot;listObjects partition fetch failed: {}&quot;, e.getMessage());
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return List.of();
+        }
+
+        List&lt;ObjectInfo&gt; result = merged.stream()
+                .collect(java.util.stream.Collectors.toMap(ObjectInfo::key, o -&gt; o, (a, b) -&gt; a))
+                .values().stream()
+                .sorted(Comparator.comparing(ObjectInfo::key))
+                .limit(maxKeys)
+                .toList();
+        logger.debug(&quot;LIST complete: bucket={} prefix={} returned={}&quot;, bucket, prefix, result.size());
+        return result;
+    }
+
+    private List&lt;ObjectInfo&gt; fetchListFromAnyNode(String bucket, String query, List&lt;InetSocketAddress&gt; nodes) {
+        // DOWN nodes are skipped entirely. If none are healthy, return an empty list
+        // — no fallback retries against nodes the tracker has written off.
+        List&lt;InetSocketAddress&gt; healthy = nodes.stream()
+                .filter(healthTracker::isHealthy)
+                .toList();
+
+        for (InetSocketAddress node : healthy) {
+            URI uri = URI.create(String.format(&quot;http://%s:%d/bucket/%s%s&quot;,
+                    node.getHostString(), node.getPort(),
+                    URLEncoder.encode(bucket, java.nio.charset.StandardCharsets.UTF_8), query));
+            HttpRequest req = HttpRequest.newBuilder().uri(uri).GET().build();
+            try {
+                HttpResponse&lt;String&gt; resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() == 200) {
+                    healthTracker.recordSuccess(node);
+                    return parseObjectListJson(resp.body());
+                }
+                logger.trace(&quot;GET list {} → node {} HTTP {}&quot;, bucket, node, resp.statusCode());
+            } catch (Exception e) {
+                healthTracker.recordFailure(node);
+                logger.trace(&quot;GET list {} → node {} failed: {}&quot;, bucket, node, e.getMessage());
+            }
+        }
+        return List.of();
+    }
+
+    /**
+     * Parses the storage node&#x27;s list response: [{&quot;key&quot;:&quot;...&quot;},...] using Jackson.
+     */
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+    // Package-private for testing.
+    static List&lt;ObjectInfo&gt; parseObjectListJson(String body) {
+        if (body == null || body.isBlank())
+            return List.of();
+        try {
+            List&lt;ObjectInfo&gt; result = OBJECT_MAPPER.readValue(body, new TypeReference&lt;List&lt;ObjectInfo&gt;&gt;() {
+            });
+            return result != null ? result : List.of();
+        } catch (Exception e) {
+            logger.warn(&quot;Failed to parse object list JSON (body length={}): {}&quot;,
+                    body != null ? body.length() : 0, e.getMessage());
+            return List.of();
+        }
+    }
+
+    public record ObjectInfo(String key, long size, String lastModified) {
+    }
+
+    public boolean beginMultipartCommit(String bucket, String key, String uploadId, List&lt;String&gt; chunks,
+            long totalSize) {
+        if (bucket == null)
+            throw new IllegalArgumentException(&quot;bucket is null&quot;);
+        if (key == null)
+            throw new IllegalArgumentException(&quot;key is null&quot;);
+        if (uploadId == null)
+            throw new IllegalArgumentException(&quot;uploadId is null&quot;);
+        if (chunks == null)
+            throw new IllegalArgumentException(&quot;chunks is null&quot;);
+
+        logger.debug(&quot;MULTIPART_COMMIT begin: bucket={} key={} uploadId={} chunks={} totalSize={}&quot;,
+                bucket, key, uploadId, chunks.size(), totalSize);
+        UUID requestId;
+        try {
+            requestId = UUID.fromString(uploadId);
+        } catch (IllegalArgumentException e) {
+            logger.error(&quot;MULTIPART_COMMIT error: invalid uploadId {} for bucket={} key={}&quot;, uploadId, bucket, key);
+            return false;
+        }
+
+        String storageKey = toStorageKey(bucket, key);
+        ErasureRouting r = getRouting();
+        OptionalInt partition = r.getPartition(storageKey);
+        if (partition.isEmpty()) {
+            logger.error(&quot;MULTIPART_COMMIT error: routing failed for bucket={} key={}, aborting&quot;, bucket, key);
+            return false;
+        }
+
+        Optional&lt;ErasureSetConfiguration.ErasureSet&gt; erasureSetOpt = r.getErasureSet(partition.getAsInt());
+        if (erasureSetOpt.isEmpty()) {
+            logger.error(&quot;MULTIPART_COMMIT error: routing failed for bucket={} key={}, aborting&quot;, bucket, key);
+            return false;
+        }
+
+        int multipartQuorum = erasureSetOpt.get().getK() + 1;
+        boolean committed = commitCoordinator.beginMultipartCommit(requestId, partition.getAsInt(), bucket, key, chunks,
+                totalSize, multipartQuorum);
+        if (!committed) {
+            logger.error(&quot;MULTIPART_COMMIT error: commit failed for bucket={} key={} uploadId={}&quot;, bucket, key,
+                    uploadId);
+        } else {
+            logger.debug(&quot;MULTIPART_COMMIT complete: bucket={} key={} uploadId={}&quot;, bucket, key, uploadId);
+        }
+        return committed;
+    }
+
+    public void shutdown() {
+        executor.shutdownNow();
+        erasureCoder.shutdown();
+        commitCoordinator.close();
+    }
+
+    // -------------------------------------------------------------------------
+    // Private helpers
+    // -------------------------------------------------------------------------
+
+    /**
+     * Resolves the partition and {@link ErasureSetConfiguration.ErasureSet} for
+     * the given routing key, returning an empty Optional if routing fails.
+     * Used by delete/bucket operations to avoid repeating the same lookup logic.
+     */
+    private record PartitionAndSet(int partition, ErasureSetConfiguration.ErasureSet erasureSet) {
+    }
+
+    private Optional&lt;PartitionAndSet&gt; resolveErasureSet(String routingKey) {
+        ErasureRouting r = getRouting();
+        OptionalInt partition = r.getPartition(routingKey);
+        if (partition.isEmpty())
+            return Optional.empty();
+        return r.getErasureSet(partition.getAsInt())
+                .map(es -&gt; new PartitionAndSet(partition.getAsInt(), es));
+    }
+
+    private void registerListeners() {
+        this.metadataClient.listen(ErasureSetConfiguration.class, (prev, current) -&gt; {
+            logger.info(&quot;ErasureSetConfiguration updated: {} erasure sets&quot;,
+                    current.getErasureSets() == null ? 0 : current.getErasureSets().size());
+            tryRebuildRouting();
+        });
+        this.metadataClient.listen(PartitionSpreadConfiguration.class, (prev, current) -&gt; {
+            logger.info(&quot;PartitionSpreadConfiguration updated: {} spread entries&quot;,
+                    current.getPartitionSpread() == null ? 0 : current.getPartitionSpread().size());
+            tryRebuildRouting();
+        });
+    }
+
+    private void tryRebuildRouting() {
+        PartitionSpreadConfiguration ps = metadataClient.get(PartitionSpreadConfiguration.class);
+        ErasureSetConfiguration es = metadataClient.get(ErasureSetConfiguration.class);
+        if (ps != null &amp;&amp; es != null) {
+            routing.set(new ErasureRouting(ps, es));
+            logger.info(&quot;ErasureRouting rebuilt&quot;);
+        } else {
+            logger.info(&quot;Cannot rebuild ErasureRouting yet (waiting for both configs): &quot;
+                    + &quot;PartitionSpreadConfiguration is {}, ErasureSetConfiguration is {}&quot;,
+                    ps == null ? &quot;null&quot; : &quot;present&quot;, es == null ? &quot;null&quot; : &quot;present&quot;);
+        }
+    }
+
+    private ErasureRouting getRouting() {
+        ErasureRouting r = routing.get();
+        if (r == null)
+            throw new IllegalStateException(
+                    &quot;ErasureRouting is not ready — waiting for PartitionSpreadConfiguration and ErasureSetConfiguration&quot;);
+        return r;
+    }
+
+    private static String toStorageKey(String bucket, String key) {
+        return bucket + &quot;/&quot; + key;
+    }
+
+    /**
+     * Holds a raw {@link CompletableFuture} returned by
+     * {@link HttpClient#sendAsync} along
+     * with the target node it addresses. The raw future (not a {@code thenApply}
+     * derivative)
+     * must be the cancellation target so that the underlying HTTP exchange is torn
+     * down.
+     */
+    private record InflightTransfer(InetSocketAddress node, CompletableFuture&lt;?&gt; future, int shardIndex) {
+    }
+
+    /**
+     * Spawns a watcher on the shared virtual-thread executor that periodically
+     * checks the
+     * health of each in-flight transfer&#x27;s target node. If the
+     * {@link NodeHealthTracker} marks
+     * a target as unhealthy, {@code cancel(true)} is invoked on the corresponding
+     * raw future,
+     * tearing down the connection so a stalled transfer cannot block the parent
+     * commit.
+     *
+     * &lt;p&gt;
+     * The watcher exits as soon as every transfer is done (success, failure, or
+     * cancelled).
+     */
+    private void startHealthWatcher(List&lt;InflightTransfer&gt; inflight) {
+        if (inflight.isEmpty())
+            return;
+        executor.execute(() -&gt; {
+            try {
+                while (true) {
+                    boolean anyPending = false;
+                    for (InflightTransfer t : inflight) {
+                        if (t.future().isDone())
+                            continue;
+                        anyPending = true;
+                        if (!healthTracker.isHealthy(t.node())) {
+                            logger.trace(&quot;Cancelling in-flight shard {} transfer to {} (marked DOWN)&quot;,
+                                    t.shardIndex(), t.node());
+                            t.future().cancel(true);
+                        }
+                    }
+                    if (!anyPending)
+                        return;
+                    Thread.sleep(HEALTH_WATCH_INTERVAL_MS);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    /**
+     * Reads and discards every byte from {@code stream}, then closes it. Used to
+     * keep
+     * {@link ErasureCoder#shard} producer pipes draining for shards we deliberately
+     * skip
+     * (DOWN nodes) so the producer never stalls on a full queue.
+     */
+    private static void drainAndClose(InputStream stream) {
+        try (InputStream s = stream) {
+            byte[] buf = new byte[64 * 1024];
+            while (s.read(buf) &gt;= 0) {
+                // discard
+            }
+        } catch (IOException ignored) {
+            // The producer side will surface its own error to the healthy pipes if any.
+        }
+    }
+
+    /**
+     * Unwraps a {@link CompletionException} (used by {@link CompletableFuture}&#x27;s
+     * {@code handle})
+     * to expose the underlying cause — typically a {@link CancellationException}
+     * when the
+     * health watcher tore down the request.
+     */
+    private static Throwable unwrap(Throwable ex) {
+        if (ex instanceof CompletionException &amp;&amp; ex.getCause() != null) {
+            return ex.getCause();
+        }
+        return ex;
+    }
+
+    private List&lt;InetSocketAddress&gt; getNodesForPartition(int partition) {
+        ErasureRouting r = getRouting();
+        Optional&lt;ErasureSetConfiguration.ErasureSet&gt; esOpt = r.getErasureSet(partition);
+        if (esOpt.isEmpty()) {
+            logger.error(&quot;No erasure set found for partition {}&quot;, partition);
+            return List.of();
+        }
+        return esOpt.get().getMachines().stream()
+                .map(m -&gt; new InetSocketAddress(m.getIp(), m.getPort()))
+                .toList();
+    }
+
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

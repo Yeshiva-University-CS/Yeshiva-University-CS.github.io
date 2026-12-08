@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2026 archive</a> / <a href="../../../index.html">Koop</a> / <a href="../../index.html">docs</a> / <a href="../index.html">diagrams</a> / <a href="index.html">docs</a> / <span>09-testing.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="09-testing.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="testing-conventions">Testing Conventions</h1>
+<p>This page is the contract for how tests are written, named, and run in this
+repo. Keep it short. If you want to deviate, update this doc first.</p>
+<h2 id="test-tiers">Test tiers</h2>
+<p>We have two tiers, distinguished by file suffix:</p>
+<table>
+<thead>
+<tr>
+<th>Suffix</th>
+<th>Plugin</th>
+<th>Allowed dependencies</th>
+<th>Speed budget</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>*Test</code></td>
+<td>Surefire</td>
+<td>JUnit 5, Mockito, in-memory fakes, <code>@TempDir</code>, embedded HTTP</td>
+<td>&lt; 2 s / test</td>
+</tr>
+<tr>
+<td><code>*IT</code></td>
+<td>Failsafe</td>
+<td>Above + Testcontainers, multi-process / multi-node setups</td>
+<td>&lt; 60 s / test</td>
+</tr>
+</tbody>
+</table>
+<p>End-to-end tests in the <code>system-tests</code> module use the suffix <code>*E2EIT</code> so they
+are easy to identify in reports. They are still picked up by Failsafe.</p>
+<p>If a test outgrows its tier (e.g. a <code>*Test</code> adds a Testcontainer), rename it.</p>
+<h2 id="naming">Naming</h2>
+<p><strong>Class name:</strong> <code>&lt;ClassUnderTest&gt;Test</code>, <code>&lt;Subsystem&gt;IT</code>, or <code>&lt;Subsystem&gt;E2EIT</code>.</p>
+<p><strong>Method name:</strong> <code>methodOrScenario_condition_expectedResult</code>.</p>
+<p>Examples:</p>
+<pre><code>store_thenRetrieve_returnsSamePayload
+putObject_whenQuorumLost_returnsServiceUnavailable
+initialFetch_returnsExistingData
+listObjects_withPrefix_filtersTombstones
+</code></pre>
+<p>Avoid <code>testXxx</code> and SDK-style <code>sdkXxx_yyy</code>. Existing tests get renamed
+opportunistically when touched, not in a sweep.</p>
+<h2 id="display-names">Display names</h2>
+<p>Add this to every test class so reports read as English:</p>
+<pre><code class="language-java">@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class StorageNodeV2Test { ... }
+</code></pre>
+<p><code>store_thenRetrieve_returnsSamePayload</code> → <code>store then retrieve returns same payload</code>.</p>
+<h2 id="logging">Logging</h2>
+<p>Each module has a single <code>src/test/resources/log4j2-test.xml</code> with the
+<strong>same</strong> pattern and root level. The pattern is:</p>
+<pre><code>%d{HH:mm:ss.SSS} %-5level [%t] %logger{0} - %msg%n
+</code></pre>
+<p>Root level is <code>INFO</code>. The shared config silences known-noisy categories
+(<code>org.apache.kafka</code>, <code>io.netty</code>, <code>org.testcontainers</code>, <code>software.amazon.awssdk</code>)
+to <code>WARN</code>.</p>
+<p>To debug locally without editing the file, pass <code>-Dlog4j2.level=DEBUG</code> to Maven.</p>
+<p>Do not <code>System.out.println</code> from tests. Use a <code>Logger</code>.</p>
+<h2 id="synchronization">Synchronization</h2>
+<p><code>Thread.sleep</code> is forbidden as a way to wait for an event. Use
+<a href="https://github.com/awaitility/awaitility">Awaitility</a>:</p>
+<pre><code class="language-java">import static org.awaitility.Awaitility.await;
+import static java.time.Duration.ofSeconds;
+
+await().atMost(ofSeconds(10)).until(() -&gt; server.repairPendingCount() == 0);
+</code></pre>
+<p><code>Thread.sleep</code> is acceptable only when asserting the <strong>absence</strong> of an event
+within a fixed window (e.g. "no double-execution after 150 ms").</p>
+<h2 id="test-doubles">Test doubles</h2>
+<ul>
+<li><strong>Mockito</strong> for collaborators with a stable interface (services, workers).</li>
+<li><strong>In-memory fakes</strong> (<code>MemoryFetcher</code>, <code>MemoryPubSub</code>, <code>MemoryCacheClient</code>)
+  for infrastructure with semantic state. They live next to the tests that
+  use them today; we'll consolidate later.</li>
+<li><strong>Real components</strong> for boundaries: <code>@TempDir</code> + RocksDB, embedded Javalin
+  on a random port.</li>
+<li><strong>No reflection</strong> on production classes. If a private method needs a test,
+  make it package-private and put the test in the same package.</li>
+</ul>
+<h2 id="lifecycle">Lifecycle</h2>
+<ul>
+<li>Default to <code>@TestInstance(PER_METHOD)</code> (the JUnit default).</li>
+<li><code>PER_CLASS</code> is allowed only when the class owns an expensive resource
+  (a Testcontainer, a multi-node cluster). Pair it with explicit <code>@BeforeEach</code>
+  cleanup so tests stay independent.</li>
+<li><code>@TestMethodOrder</code> + <code>@Order</code> is forbidden. Tests must not depend on
+  execution order.</li>
+</ul>
+<h2 id="running-tests">Running tests</h2>
+<ul>
+<li>Unit tests only:        <code>mvn test</code></li>
+<li>Unit + integration:     <code>mvn verify</code></li>
+<li>Single module:          <code>mvn -pl query-processor verify</code></li>
+<li>Single class:           <code>mvn -pl query-processor test -Dtest=S3Test</code></li>
+<li>Single method:          <code>mvn -pl query-processor test -Dtest=S3Test#sdkPutObject_returns200_noException</code></li>
+</ul>
+<p>Note: full <code>mvn verify</code> is slow because of integration tests. Prefer module-
+or class-scoped runs during development.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

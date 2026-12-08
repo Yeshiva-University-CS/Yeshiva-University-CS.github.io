@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>dashboard · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="dashboard · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../index.html">
+                    <img src="../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../index.html">2025 archive</a> / <a href="../../../../repo-files.html">dashboard</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">components</a> / <a href="../index.html">ui</a> / <a href="index.html">modal</a> / <span>index.tsx</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/dashboard</code>, commit <code>5cc9b9ade3e8</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">94 lines · 3.0 KB · <a href="index.tsx">View raw file</a></p>
+            <pre class="code-view"><code>import { useRef, useEffect } from &quot;react&quot;;
+
+interface ModalProps {
+  isOpen: boolean;
+  onClose: () =&gt; void;
+  className?: string;
+  children: React.ReactNode;
+  showCloseButton?: boolean; // New prop to control close button visibility
+  isFullscreen?: boolean; // Default to false for backwards compatibility
+}
+
+export const Modal: React.FC&lt;ModalProps&gt; = ({
+  isOpen,
+  onClose,
+  children,
+  className,
+  showCloseButton = true, // Default to true for backwards compatibility
+  isFullscreen = false,
+}) =&gt; {
+  const modalRef = useRef&lt;HTMLDivElement&gt;(null);
+
+  useEffect(() =&gt; {
+    const handleEscape = (event: KeyboardEvent) =&gt; {
+      if (event.key === &quot;Escape&quot;) {
+        onClose();
+      }
+    };
+
+    if (isOpen) {
+      document.addEventListener(&quot;keydown&quot;, handleEscape);
+    }
+
+    return () =&gt; {
+      document.removeEventListener(&quot;keydown&quot;, handleEscape);
+    };
+  }, [isOpen, onClose]);
+
+  useEffect(() =&gt; {
+    if (isOpen) {
+      document.body.style.overflow = &quot;hidden&quot;;
+    } else {
+      document.body.style.overflow = &quot;unset&quot;;
+    }
+
+    return () =&gt; {
+      document.body.style.overflow = &quot;unset&quot;;
+    };
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const contentClasses = isFullscreen
+    ? &quot;w-full h-full&quot;
+    : &quot;relative w-full rounded-3xl bg-white  dark:bg-gray-900&quot;;
+
+  return (
+    &lt;div className=&quot;fixed inset-0 flex items-center justify-center overflow-y-auto modal z-99999&quot;&gt;
+      {!isFullscreen &amp;&amp; (
+        &lt;div
+          className=&quot;fixed inset-0 h-full w-full bg-gray-400/50 backdrop-blur-[32px]&quot;
+          onClick={onClose}
+        &gt;&lt;/div&gt;
+      )}
+      &lt;div
+        ref={modalRef}
+        className={`${contentClasses}  ${className}`}
+        onClick={(e) =&gt; e.stopPropagation()}
+      &gt;
+        {showCloseButton &amp;&amp; (
+          &lt;button
+            onClick={onClose}
+            className=&quot;absolute right-3 top-3 z-999 flex h-9.5 w-9.5 items-center justify-center rounded-full bg-gray-100 text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white sm:right-6 sm:top-6 sm:h-11 sm:w-11&quot;
+          &gt;
+            &lt;svg
+              width=&quot;24&quot;
+              height=&quot;24&quot;
+              viewBox=&quot;0 0 24 24&quot;
+              fill=&quot;none&quot;
+              xmlns=&quot;http://www.w3.org/2000/svg&quot;
+            &gt;
+              &lt;path
+                fillRule=&quot;evenodd&quot;
+                clipRule=&quot;evenodd&quot;
+                d=&quot;M6.04289 16.5413C5.65237 16.9318 5.65237 17.565 6.04289 17.9555C6.43342 18.346 7.06658 18.346 7.45711 17.9555L11.9987 13.4139L16.5408 17.956C16.9313 18.3466 17.5645 18.3466 17.955 17.956C18.3455 17.5655 18.3455 16.9323 17.955 16.5418L13.4129 11.9997L17.955 7.4576C18.3455 7.06707 18.3455 6.43391 17.955 6.04338C17.5645 5.65286 16.9313 5.65286 16.5408 6.04338L11.9987 10.5855L7.45711 6.0439C7.06658 5.65338 6.43342 5.65338 6.04289 6.0439C5.65237 6.43442 5.65237 7.06759 6.04289 7.45811L10.5845 11.9997L6.04289 16.5413Z&quot;
+                fill=&quot;currentColor&quot;
+              /&gt;
+            &lt;/svg&gt;
+          &lt;/button&gt;
+        )}
+        &lt;div&gt;{children}&lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+};
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../main.js"></script>
+</body>
+
+</html>

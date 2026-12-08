@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Quorum · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/Quorum from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="Quorum · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/Quorum from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">Quorum</a> / <span>installation.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S25-Captone-Distributed/Quorum" target="_blank" rel="noopener">S25-Captone-Distributed/Quorum</a>, commit <code>e0280db63964</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="installation.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="installation-instructions">Installation Instructions</h1>
+<p>added installation for Dashboard and dir for dashboard</p>
+<blockquote>
+<p><em>Provide step-by-step installation instructions for those who visit your GitHub project and wish to install and run the system.</em></p>
+</blockquote>
+<h2 id="dashboard">Dashboard</h2>
+<p>The Dashboard will only return data if the cluster is up and running, so it should ideally be ran after the cluster (at the very least control 
+plane)is up and running. </p>
+<p>To install the Dashboard you need to have python3 installed. It is best to create your own virtual environment before downloading any packages. 
+First, install these packages by running </p>
+<pre><code>(optional) python3 -m venv &lt;name of your virtual environment&gt;
+(optional) source &lt;name of your virtual environment&gt;/bin/activate
+pip3 install streamlit pandas altair
+</code></pre>
+<p>After installing, you can run the dashboard by: </p>
+<pre><code>streamlit run Dashboard.py
+</code></pre>
+<p>As of now, the IP addresses are hard coded in the dashboard.py file. If you want to add/remove IP addresses from the dashboard, you need to stop the dashboard (cntrl + c) and edit the file where it has: </p>
+<pre><code># Define etcd node endpoints
+NODES = {
+    &quot;etcd1&quot;: &quot;http://localhost:2379&quot;,
+    &quot;etcd2&quot;: &quot;http://localhost:22379&quot;,
+    &quot;etcd3&quot;: &quot;http://localhost:32379&quot;
+    # You can add more nodes here and the dashboard will scale dynamically
+    # &quot;etcd4&quot;: &quot;http://localhost:42379&quot;,
+    # ...
+    # &quot;etcd12&quot;: &quot;http://localhost:122379&quot;
+}
+</code></pre>
+<p>Then rerun the the dashboard with <code>streamlit run Dashboard.py</code></p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

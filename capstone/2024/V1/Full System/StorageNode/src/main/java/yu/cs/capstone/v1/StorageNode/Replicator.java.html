@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V1 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V1 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../../../index.html">V1</a> / <a href="../../../../../../../../../index.html">Full System</a> / <a href="../../../../../../../../index.html">StorageNode</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">yu</a> / <a href="../../../index.html">cs</a> / <a href="../../index.html">capstone</a> / <a href="../index.html">v1</a> / <a href="index.html">StorageNode</a> / <span>Replicator.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V1</code>, commit <code>ae239434c9a9</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">147 lines · 6.3 KB · <a href="Replicator.java">View raw file</a></p>
+            <pre class="code-view"><code>package yu.cs.capstone.v1.StorageNode;
+
+import com.google.inject.Inject;
+import com.google.inject.Singleton;
+import lombok.RequiredArgsConstructor;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import yu.cs.capstone.v1.Server;
+import yu.cs.capstone.v1.ServerRing;
+import yu.cs.capstone.v1.Utils;
+
+import java.io.*;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.file.Files;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+@Singleton
+public class Replicator {
+    private static final int NUM_THREADS = 4;
+    private static final int NUM_REPLICAS = 3;
+
+    private final Server node;
+    private final ServerRing serverRing;
+    private final File storageDirectory;
+    private final Logger logger;
+
+    private final ExecutorService executorService = Executors.newFixedThreadPool(NUM_THREADS);
+
+    @Inject
+    public Replicator(Server server, ServerRing serverRing, File storageDirectory) {
+        this.node = server;
+        this.serverRing = serverRing;
+        this.storageDirectory = storageDirectory;
+        this.logger = LogManager.getLogger();
+    }
+
+    public boolean replicateFile(MessageHeader messageHeader) {
+        // Get the next nodes in the ring to replicate to
+        int nextHash = node.getServerHash() + 1;
+        List&lt;Server&gt; replicaServers = serverRing.getNextKServers(nextHash, NUM_REPLICAS - 1); // -1 since we already have the file
+
+        List&lt;ReplicationTask&gt; tasks = replicaServers.stream().map(server -&gt; new ReplicationTask(server, messageHeader)).toList();
+        try {
+            return executorService.invokeAny(tasks);
+        } catch (InterruptedException e) {
+            return false;
+        } catch (ExecutionException e) {
+            throw new RuntimeException(e);
+        }
+
+        // TODO: what should happen if replications fails? Should we retry
+    }
+
+    /**
+     * To handle a node failure.
+     * this method re-replicates the files whose replicas were stored on the failed node to a new replica.
+     */
+    public void reReplicateFiles() {
+        for (File file : storageDirectory.listFiles()) {
+            int fileHash = Utils.hashFunction(file.getName());
+            Server lastReplica = serverRing.getNextKServers(fileHash, NUM_REPLICAS).get(NUM_REPLICAS - 1);
+            if (!lastReplica.equals(node)) {
+                MessageHeader header = new MessageHeader(MessageHeader.MessageType.PUT_REPLICA, UUID.fromString(file.getName()), file.length());
+                executorService.submit(new ReplicationTask(lastReplica, header));
+            }
+        }
+    }
+
+    /**
+     * To handle a node failure.
+     * this method re-replicates the files whose primary was the failed node to a new replica.
+     */
+    public void reReplicateFiles(Server failedNode) {
+        for (File file : storageDirectory.listFiles()) {
+            int fileHash = Utils.hashFunction(file.getName());
+
+            boolean iAmPrimary = serverRing.getServer(fileHash).equals(node); // Am I the current primary for the file?
+            boolean failedNodeWasPrimary = fileHash &lt; failedNode.getServerHash() &amp;&amp; iAmPrimary; // the file used to hash to the failed node but now it hashes to me
+
+            if (failedNodeWasPrimary) {
+                Server lastReplica = serverRing.getNextKServers(fileHash, NUM_REPLICAS).get(NUM_REPLICAS - 1);
+                MessageHeader header = new MessageHeader(MessageHeader.MessageType.PUT_REPLICA, UUID.fromString(file.getName()), file.length());
+                executorService.submit(new ReplicationTask(lastReplica, header));
+            }
+        }
+    }
+
+    /**
+     * Send all my files that belong on the specified node to the specified node
+     *
+     * @param node the node to send the files to
+     */
+    protected void sendAllFiles(Server node) {
+        FilenameFilter filter = (dir, name) -&gt; serverRing.getNextKServers(Utils.hashFunction(name), NUM_REPLICAS).contains(node);
+        for (File file : storageDirectory.listFiles(filter)) {
+            MessageHeader header = new MessageHeader(MessageHeader.MessageType.PUT_REPLICA, UUID.fromString(file.getName()), file.length());
+            executorService.submit(new ReplicationTask(node, header));
+        }
+    }
+
+    /**
+     * When run, a ReplicationTask replicates a single file — specified in the messageHeader — to the given server.
+     */
+    @RequiredArgsConstructor
+    private class ReplicationTask implements Callable&lt;Boolean&gt; {
+        private final Server server;
+        private final MessageHeader messageHeader;
+
+        public Boolean call() {
+            logger.info(&quot;Replicating file {} to server {}&quot;, messageHeader.getFileID(), server.getId());
+
+            // Copy the file to the replica server
+            MessageHeader replicaHeader = new MessageHeader(MessageHeader.MessageType.PUT_REPLICA, messageHeader.getFileID(), messageHeader.getContentLength(), messageHeader.getRequestID());
+            File file = new File(storageDirectory, messageHeader.getFileID().toString());
+            InetSocketAddress address = server.getAddress();
+
+            try (Socket socket = new Socket(address.getAddress(), address.getPort()); // connect to the storage node
+                 OutputStream outToReplica = socket.getOutputStream();
+                 InputStream inFromReplica = socket.getInputStream()) {
+                logger.debug(&quot;Connected to replica storage node: {}&quot;, address);
+
+                outToReplica.write(replicaHeader.getNetworkPayload());
+                Files.copy(file.toPath(), outToReplica);
+
+                // get response
+                byte[] headerBytes = inFromReplica.readNBytes(MessageHeader.HEADER_SIZE);
+                MessageHeader received = new MessageHeader(headerBytes);
+                if (received.getMessageType() != MessageHeader.MessageType.ACK) {
+                    return false;
+                } else if (received.getErrorOccurred()) {
+                    return false;
+                }
+            } catch (IOException e) {
+                // TODO: implement retrys
+                logger.error(&quot;Failed to replicate file to server {}. {}&quot;, server.getId(), e);
+                return false;
+            }
+            return true;
+        }
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

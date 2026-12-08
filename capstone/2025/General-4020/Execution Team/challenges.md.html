@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/General-4020 from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/General-4020 from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Execution Team</a> / <span>challenges.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/General-4020</code>, commit <code>4937a2dde3ff</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="challenges.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="distributed-system-challenges">Distributed System Challenges</h1>
+<p>Large and complex programs often require significant resources and time to execute efficiently. Distributed systems help mitigate these challenges by breaking down larger workloads into smaller components that run on separate machines. This approach optimizes both performance and resource utilization.</p>
+<p>Key Challenges and Solutions</p>
+<ul>
+<li>
+<p>Node or component failures</p>
+<ul>
+<li>Individual nodes (or components within nodes, such as the pod manager) may fail unexpectedly.</li>
+<li>Solution: Implement a database (e.g., SQLite) to persist job assignments, ensuring they can be recovered and reassigned if necessary. </li>
+</ul>
+</li>
+<li>
+<p>Ensuring container availability</p>
+<ul>
+<li>It is crucial to verify that all containers remain operational.</li>
+<li>Solution: Establish a TCP connection between the Pod and Pod Manager to serve as a "heartbeat" signal, monitoring container health in real-time.</li>
+</ul>
+</li>
+<li>
+<p>Routing jobs to the correct container</p>
+<ul>
+<li>Jobs must be directed to the appropriate container within each node.</li>
+<li>Solution: Assign a unique ID to each container, enabling precise job allocation and tracking.</li>
+</ul>
+</li>
+<li>
+<p>Preventing communication bottlenecks</p>
+<ul>
+<li>Unoptimized external communication can overload a node, degrading system performance.</li>
+<li>Solution: Delegate all external communications to a dedicated node manager, reducing contention and streamlining interactions with the broader system.</li>
+</ul>
+</li>
+<li>
+<p>Log consistency and observability</p>
+<ul>
+<li>In distributed systems, logs are generated across multiple nodes and containers, making it difficult to trace execution paths or detect system-wide issues.</li>
+<li>Solution: Capture logs externally from all containers using the Docker API and stream them through a unified pipeline </li>
+<li>(Kafka → RabbitMQ → Elasticsearch). This centralizes logs for real-time monitoring and long-term analysis, while ensuring they remain accessible even if containers crash.</li>
+</ul>
+</li>
+</ul>
+<blockquote>
+<p><em>Identify the use cases and reasons why your system and/or components need to be distributed. Explain how and why "going distributed" solves the issues. Identify and list the resultant distributed system challenges that you need to address. For each challenge or issue, explain how you propose to address it. If you do not plan on addressing a particular challenge, explain why it is not critical and out of scope for your project. Indicate how it could be addressed in "phase two" of your project.</em></p>
+</blockquote>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

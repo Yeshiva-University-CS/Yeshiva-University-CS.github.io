@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../../../../../index.html">intro-zookeeper</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">cs</a> / <a href="../index.html">com3800</a> / <a href="index.html">stage5</a> / <span>GatewayServer.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">442 lines · 15.1 KB · <a href="GatewayServer.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.cs.com3800.stage5;
+
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import edu.yu.cs.com3800.*;
+import java.util.logging.*;
+import java.util.concurrent.*;
+import com.sun.net.httpserver.*;
+import message.NodeMessage;
+import message.impl.NodeMessageImpl;
+
+import java.util.concurrent.atomic.*;
+import static java.util.logging.Level.*;
+
+public class GatewayServer extends Thread implements LoggingServer {
+
+	enum Protocol {
+		HTTP, TCP, UDP
+	}
+
+	private HttpServer httpServer;
+	private Logger logger;
+	private final int httpPort;
+	private final int tcpPort;
+	private final String host;
+	private final GatewayPeerServerImpl gatewayPeerServer;
+	private final InetSocketAddress gatewayPeerServerAddress;
+	private String gatewayServerDir;
+	private ThreadLocal&lt;Logger&gt; loggers;
+	private ExecutorService executorService;
+
+	// Assign request Messages a new unique request ID using an atomic counter
+	private AtomicLong requestCounter;
+	private AtomicLong responseCounter;
+
+	private ConcurrentHashMap&lt;Long, byte[]&gt; requestsIDs;
+
+	public GatewayServer(int httpPort, GatewayPeerServerImpl gatewayPeerServer) {
+		if (gatewayPeerServer == null)
+			throw new IllegalArgumentException();
+		this.httpPort = httpPort;
+		this.gatewayPeerServer = gatewayPeerServer;
+		this.gatewayPeerServerAddress = this.gatewayPeerServer.getAddress();
+		this.host = this.gatewayPeerServerAddress.getHostName();
+		this.tcpPort = this.gatewayPeerServerAddress.getPort() + 2;
+		this.setName(GatewayServer.class.getSimpleName() + &quot;-on-http-port-&quot; + this.httpPort);
+		initLogging();
+
+	}
+
+	public GatewayServer(int httpPort, int myPort, Long peerEpoch, Long id,
+			Map&lt;Long, InetSocketAddress&gt; peerIDtoAddress, int numObservers) {
+		this.httpPort = httpPort;
+		this.gatewayPeerServer = new GatewayPeerServerImpl(myPort, peerEpoch, id, peerIDtoAddress, numObservers);
+		if (!this.gatewayPeerServer.isAlive())
+			this.gatewayPeerServer.start();
+		this.gatewayPeerServerAddress = this.gatewayPeerServer.getAddress();
+		this.host = this.gatewayPeerServerAddress.getHostName();
+		this.tcpPort = this.gatewayPeerServerAddress.getPort() + 2;
+		this.setName(GatewayServer.class.getSimpleName() + &quot;-on-http-port-&quot; + this.httpPort);
+		initLogging();
+	}
+
+	@Override
+	public void run() {
+		if (gatewayPeerServer != null &amp;&amp; !gatewayPeerServer.isAlive())
+			gatewayPeerServer.start();
+		if (logger == null)
+			return;
+		try {
+			initHttpServer();
+		} catch (IOException e) {
+			return;
+		}
+		startHttpServer();
+		while (!this.isInterrupted()) {
+			try {
+			} catch (Exception e) {
+				if (!this.isInterrupted())
+					this.logger.severe(this.logger.getName() + &quot; is offline \n&quot; + Util.getStackTrace(e));
+			}
+		}
+	}
+
+	public void shutdown() {
+		this.executorService.shutdownNow();
+		stopHttpServer();
+		this.interrupt();
+		this.logger.warning(this.logger.getName() + &quot; is shutting down&quot;);
+		if (this.gatewayPeerServer != null &amp;&amp; this.gatewayPeerServer.isAlive())
+			this.gatewayPeerServer.shutdown();
+	}
+
+	public int getTcpPort() {
+		return this.tcpPort;
+	}
+
+	public int getHttpPort() {
+		return this.httpPort;
+	}
+
+	protected GatewayPeerServerImpl getGatewayPeerServer() {
+		return this.gatewayPeerServer;
+	}
+
+	protected String getServerDir() {
+		return this.gatewayServerDir;
+	}
+
+	protected long getRequestID() {
+		return requestCounter.incrementAndGet();
+	}
+
+	private void initLogging() {
+		try {
+			this.gatewayServerDir = initializeGatewayServerDir(this);
+			this.logger = initializeLogging(this.gatewayServerDir, &quot;GatewayServer-HTTP-port-&quot; + this.httpPort);
+		} catch (IOException e) {
+			this.logger = null;
+		}
+	}
+
+	private void initHttpServer() throws IOException {
+		try {
+			this.httpServer = HttpServer.create(new InetSocketAddress(httpPort), 0);
+		} catch (IOException e) {
+			this.logger.severe(&quot;Failed to create HTTP Server \n&quot; + Util.getStackTrace(e));
+			throw new IOException();
+		}
+		this.executorService = Executors.newCachedThreadPool();
+		this.httpServer.setExecutor(this.executorService);
+		HttpContext context = this.httpServer.createContext(&quot;/compileandrun&quot;, new HttpHandler() {
+			@Override
+			public void handle(HttpExchange httpExchange) throws IOException {
+				if (httpExchange == null) {
+				log(Level.SEVERE, &quot;Error HTTP Exchange is null&quot;, Protocol.HTTP);
+				return;
+				}
+				new HttpRequestHandler(httpExchange).run();
+			}
+		});
+
+		HttpContext states = this.httpServer.createContext(&quot;/get-states&quot;, new HttpHandler() {
+			@Override
+			public void handle(HttpExchange httpExchange) throws IOException {
+				if (httpExchange == null) {
+					log(Level.SEVERE, &quot;Error HTTP Exchange is null&quot;, Protocol.HTTP);
+					return;
+				}
+
+				int resCode = (gatewayPeerServer.hasStates() ? 200 : 400);
+				byte[] res = gatewayPeerServer.hasStates() ? gatewayPeerServer.getStates().getBytes() : new byte[0];
+				httpExchange.sendResponseHeaders(resCode, res.length);
+				OutputStream os = httpExchange.getResponseBody();
+				os.write(res);
+				os.close();
+			}
+		});
+
+		HttpContext leader = this.httpServer.createContext(&quot;/leader&quot;, new HttpHandler() {
+			@Override
+			public void handle(HttpExchange httpExchange) throws IOException {
+				if (httpExchange == null) {
+					log(Level.SEVERE, &quot;Error HTTP Exchange is null&quot;, Protocol.HTTP);
+					return;
+				}
+				Vote v = gatewayPeerServer.getCurrentLeader();
+				int resCode = (v != null ? 200 : 400);
+				byte[] res = v != null ? Long.toString(v.getProposedLeaderID()).getBytes() : new byte[0];
+				httpExchange.sendResponseHeaders(resCode, res.length);
+				OutputStream os = httpExchange.getResponseBody();
+				os.write(res);
+				os.close();
+			}
+		});
+
+		this.logger.info(&quot;Created HTTP Server context: &quot; + context.getPath());
+		this.logger.info(&quot;Created HTTP Server context: &quot; + states.getPath());
+		this.logger.info(&quot;Created HTTP Server context: &quot; + leader.getPath());
+		this.requestCounter = new AtomicLong();
+		this.responseCounter = new AtomicLong();
+
+		this.requestsIDs = new ConcurrentHashMap&lt;&gt;();
+
+		String path = getServerDir() + File.separator + &quot;GatewayServer-HttpRequestHandlers&quot;;
+		String fileName = HttpRequestHandler.class.getSimpleName();
+
+		this.loggers = new ThreadLocalLogger(path, fileName);
+	}
+
+	private void startHttpServer() {
+		this.httpServer.start();
+		this.logger.info(&quot;Starting HTTP Server...&quot;);
+	}
+
+	private void stopHttpServer() {
+		this.httpServer.stop(0);
+		this.logger.warning(&quot;Stopping HTTP Server...&quot;);
+	}
+
+	class HttpRequestHandler implements Runnable {
+
+		private HttpExchange httpExchange;
+		private byte[] request;
+		private Long requestID;
+
+		private InetSocketAddress leader;
+		private String leaderHost;
+		private int leaderTcpPort;
+		private long leaderID;
+		private Socket socket;
+
+		private Message requestMessage; // Request Message Gateway Sends to Leader
+		private Message responseMessage; // Response Message Gateway Receives from Leader
+
+		public HttpRequestHandler(HttpExchange httpExchange) {
+			this.httpExchange = httpExchange;
+		}
+
+		@Override
+		public void run() {
+			log(Level.INFO, &quot;Validating HTTP Request&quot;, Protocol.TCP);
+			if (!validRequest()) return;
+			log(Level.INFO, &quot;HTTP Request is valid&quot;, Protocol.TCP);
+			this.requestID = getRequestID();
+			requestsIDs.putIfAbsent(this.requestID, request); // Map requestID to request
+			log(INFO, &quot;Request-&quot; + String.format(&quot;%02d&quot;, this.requestID) + &quot; received from client&quot;, Protocol.HTTP);
+			while (true) {
+				try {
+					locateLeader();
+					connectToLeader();
+					sendRequest();
+					getResponseFromLeader();
+					if (requestMessage != null)
+						break;
+				} catch (Exception e) {
+					if (e instanceof DeadPeerException) {
+						try {
+							socket.close();
+						} catch (IOException io) {
+						}
+					}
+				}
+			}
+			sendResponse();
+		}
+
+		///// Methods to Read and Verify HTTP Request /////
+
+		private boolean validRequest() {
+			log(Level.INFO, &quot;Validating HTTP Request&quot;, Protocol.HTTP);
+			try {
+				verifyContentType();
+				readHttpRequest();
+				return true;
+			} catch (IllegalContentTypeException | IOException e) {
+				sendResponse(400, Util.getStackTrace(e).getBytes());
+				return false;
+			}
+		}
+
+		private void verifyContentType() throws IllegalContentTypeException {
+			log(Level.INFO, &quot;Verifying HTTP Request Content-Type&quot;, Protocol.HTTP);
+			Headers headers = this.httpExchange.getRequestHeaders();
+			if (!headers.get(&quot;Content-Type&quot;).contains(&quot;text/x-java-source&quot;)) {
+				log(Level.WARNING, &quot;IllegalContentTypeException: Content-Type must be of type (text/x-java-source)&quot;,
+						Protocol.HTTP);
+				throw new IllegalContentTypeException();
+			}
+		}
+
+		private void readHttpRequest() throws IOException {
+			log(Level.INFO, &quot;Reading HTTP Request&quot;, Protocol.HTTP);
+
+			try {
+				request = httpExchange.getRequestBody().readAllBytes(); // Read All bytes from http request
+			} catch (IOException e) {
+				log(Level.SEVERE, (&quot;IOException occurred while trying to read bytes from client HTTP request: \n&quot;
+						+ Util.getStackTrace(e)), Protocol.HTTP);
+				throw new IOException(e);
+			}
+		}
+
+		///// Methods to Properly Connect to Leader and Send Leader Request /////
+
+		private void locateLeader() throws DeadPeerException {
+			log(INFO, &quot;trying to locate leader&quot;, Protocol.UDP);
+			while (!knowsLeader())
+				try {
+					Thread.sleep(2000);
+				} catch (InterruptedException ignored) {
+				}
+
+			if (gatewayPeerServer.isPeerDead(gatewayPeerServer.getCurrentLeader().getProposedLeaderID()))
+				throw new DeadPeerException(&quot;DeadPeerException: Leader was marked dead&quot;);
+			log(INFO, &quot;located leader&quot;, Protocol.UDP);
+		}
+
+		private boolean knowsLeader() {
+			return gatewayPeerServer.getCurrentLeader() != null;
+		}
+
+		private void connectToLeader() throws NoLeaderException {
+			if (knowsLeader()) {
+				try {
+					InetSocketAddress address = gatewayPeerServer.getAddressOfLeader();
+					this.leaderID = gatewayPeerServer.getLeaderID();
+					this.leaderHost = address.getHostName();
+					this.leaderTcpPort = address.getPort() + 2;
+					this.leader = new InetSocketAddress(leaderHost, leaderTcpPort);
+					this.socket = new Socket();
+					this.socket.connect(this.leader);
+					log(Level.INFO, &quot;Established connection to RoundRobinLeader-on-port-&quot; + this.leaderTcpPort + &quot;location: &quot; +
+									leaderHost+&quot;:&quot;+leaderTcpPort,
+							Protocol.TCP);
+				} catch (NoLeaderException e) {
+					throw new NoLeaderException(&quot;No Leader Could be Found&quot;, e);
+				} catch (IOException e) {
+				}
+			} else
+				throw new NoLeaderException(&quot;No Leader Could be Found&quot;);
+		}
+
+		private void sendRequest() throws DeadPeerException, IOException {
+			requestMessage = new Message(Message.MessageType.WORK, request, host, tcpPort, this.leaderHost,
+					this.leaderTcpPort, this.requestID); // Create a request message to send to leader
+			if (!gatewayPeerServer.isPeerDead(this.leader)) {
+
+				NodeMessage nodeMessage = new NodeMessageImpl()
+						.addSourceHost(gatewayPeerServer.getAddress().getHostName())
+						.addSourcePort(gatewayPeerServer.getAddress().getPort())
+						.addDestinationHost(requestMessage.getReceiverHost())
+						.addDestinationPort(requestMessage.getReceiverPort())
+						.addState(gatewayPeerServer.getPeerStateInt())
+						.addPayload(requestMessage.getNetworkPayload())
+						.addMessageType(Message.MessageType.WORK.ordinal());
+				;
+
+				Util.writeToSocket(this.socket, nodeMessage.getNetworkPayload()); // Send to master thread to assign
+																					// work to compute
+				log(Level.INFO, &quot;Request: &quot; + requestMessage.getRequestID() + &quot; sent to LeaderLeader-on-port-&quot;
+						+ this.leaderTcpPort + &quot; NodeMessage: &quot;+nodeMessage, Protocol.TCP);
+			} else
+				throw new DeadPeerException(&quot;DeadPeerException: Leader was marked dead&quot;);
+		}
+
+		//// Methods to Receive Response from Leader ////
+		private void getResponseFromLeader() throws DeadPeerException, IOException, NoLeaderException {
+			if (!knowsLeader())
+				throw new NoLeaderException();
+			log(INFO, &quot;Waiting to receive response from Leader...&quot;, Protocol.TCP);
+			NodeMessage nodeMessage;
+			try {
+				nodeMessage = new NodeMessageImpl(
+						Util.readAllBytesFromNetwork(gatewayPeerServer, socket, gatewayPeerServer.getLeaderID()));
+			} catch (ClassNotFoundException e) {
+				throw new RuntimeException(e);
+			}
+
+			responseMessage = new Message(nodeMessage.getMessagePayload());
+			if (gatewayPeerServer.isPeerDead(leader)) {
+				logger.warning(
+						&quot;Received response from leader: &quot; + Util.getDate() + &quot; ERROR: (received from failed peer)&quot;);
+				throw new DeadPeerException(&quot;DeadPeerException: Leader was marked dead&quot;);
+			}
+			log(Level.INFO,
+					&quot;Response message (to request: &quot; + requestMessage.getRequestID() + &quot;) received from Leader-on-port-&quot;
+							+ responseMessage.getSenderPort() + &quot; -- RequestID: &quot; + responseMessage.getRequestID()
+							+ (responseMessage.getErrorOccurred() ? &quot;  -- Error Occurred&quot; : &quot;&quot;),
+					Protocol.TCP);
+			logger.info(
+					&quot;Response message (to request: &quot; + requestMessage.getRequestID() + &quot;) received from Leader-on-port-&quot;
+							+ responseMessage.getSenderPort() + &quot; -- RequestID: &quot; + responseMessage.getRequestID()
+							+ (responseMessage.getErrorOccurred() ? &quot;  -- Error Occurred&quot; : &quot;&quot;));
+
+		}
+
+		//// Methods to send Response to Client ////
+		private void sendResponse(int responseCode, byte[] bytes) {
+			try {
+				httpExchange.sendResponseHeaders(responseCode, bytes.length);
+				OutputStream os = httpExchange.getResponseBody();
+				os.write(bytes);
+				os.close();
+				log(FINE, &quot;Response message sent to client &quot; + (responseCode == 200 ? &quot;200 OK&quot; : &quot;400 Bad Request&quot;),
+						Protocol.HTTP);
+				logger.fine(&quot;Response message sent to client &quot; + (responseCode == 200 ? &quot;200 OK&quot; : &quot;400 Bad Request&quot;));
+			} catch (IOException e) {
+				log(Level.SEVERE, &quot;IOException occurred while trying to send HTTP response to Client&quot;, Protocol.HTTP);
+			}
+		}
+
+		private void sendResponse() {
+			try {
+				int responseCode = (!responseMessage.getErrorOccurred()) ? 200 : 400;
+				byte[] response = responseMessage.getMessageContents();
+				httpExchange.sendResponseHeaders(responseCode, response.length);
+				OutputStream os = httpExchange.getResponseBody();
+				os.write(response);
+				os.close();
+				long n = responseCounter.incrementAndGet();
+				log(Level.INFO,
+						&quot;Response (Request ID: &quot; + String.format(&quot;%02d&quot;, responseMessage.getRequestID())
+								+ &quot;) message sent to client &quot; + (responseCode == 200 ? &quot;200 OK&quot; : &quot;400 Bad Request&quot;)
+								+ &quot; # of Responses: &quot; + n,
+						Protocol.HTTP);
+				logger.info(loggers.get().getName() + &quot; - Response (Request ID: &quot;
+						+ String.format(&quot;%02d&quot;, responseMessage.getRequestID()) + &quot;) message sent to client &quot;
+						+ (responseCode == 200 ? &quot;200 OK&quot; : &quot;400 Bad Request&quot;) + &quot; # of Responses: &quot; + n);
+				requestsIDs.remove(responseMessage.getRequestID());
+			} catch (IOException e) {
+				log(Level.SEVERE, &quot;IOException occurred while trying to send HTTP response to Client&quot;, Protocol.HTTP);
+			}
+		}
+	}
+
+	private void log(Level level, String logMessage, Protocol protocol) {
+		if (loggers.get() != null) {
+			loggers.get().log(level, &quot;[Type: &quot; + String.format(&quot;%4s&quot;, protocol.name()) + &quot;] -- &quot; + logMessage);
+		}
+		if (level == WARNING || level == SEVERE) {
+			logger.log(level, &quot;[Type: &quot; + String.format(&quot;%4s&quot;, protocol.name()) + &quot;] -- occurred in &quot;
+					+ loggers.get().getName() + &quot; &gt;&gt;&gt; &quot; + logMessage);
+		}
+	}
+
+	@Override
+	public Logger getLogger() {
+		return this.logger;
+	}
+
+	@Override
+	public void setLoggerLevel(Level level) {
+		this.logger.setLevel(level);
+	}
+
+	private String timeStamp() {
+		return &quot; --- [&quot; + Util.getDate() + &quot;]&quot;;
+	}
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

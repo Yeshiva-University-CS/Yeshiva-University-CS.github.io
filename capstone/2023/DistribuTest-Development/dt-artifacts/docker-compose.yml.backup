@@ -1,0 +1,152 @@
+version: '3.1'
+services:
+  zookeeper:
+    container_name: zookeeper
+    image: wurstmeister/zookeeper
+    ports:
+      - '2181:2181'
+    networks:
+      - dt-network
+  kafka:
+    container_name: kafka
+    image: wurstmeister/kafka
+    ports:
+      - '9093:9092'
+      # - '9094:9094'
+    environment:
+      # KAFKA_ADVERTISED_HOST_NAME: kafka
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29094,PLAINTEXT_HOST://localhost:9093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29094,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_CREATE_TOPICS: node1:1:1,node2:1:1,node3:1:1
+    networks:
+      - dt-network
+    depends_on:
+      - zookeeper
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "kafka-topics.sh --bootstrap-server 127.0.0.1:29094 --topic node1 --describe"
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  node1:
+    container_name: node1
+    image: sv1266/distributest:nodeimage
+    ports:
+      - '9002'
+      - '9003'
+    environment:
+      PORTS: 9002/TCP;9003/UDP;
+      PROXY: node1-proxy
+    volumes:
+      - ../dt-artifacts:/dt-artifacts
+    command: sh -c "/dt-artifacts/run-rules.sh && java -jar /dt-artifacts/Test.jar node1 node2 node3"
+    cap_add:
+      - ALL
+    networks:
+      - dt-network
+    depends_on:
+      - node1-proxy
+  node1-proxy:
+    container_name: node1-proxy
+    image: sv1266/distributest:nodeimage
+    ports:
+      - '9000'
+      - '9001'
+    environment:
+      NODE: node1
+    volumes:
+      - ../dt-artifacts:/dt-artifacts
+    command:
+      - java
+      - -jar
+      - /dt-artifacts/Proxy.jar
+      - Main
+    networks:
+      - dt-network
+    depends_on:
+      kafka:
+        condition: service_healthy
+  node2:
+    container_name: node2
+    image: sv1266/distributest:nodeimage
+    ports:
+      - '9002'
+      - '9003'
+    environment:
+      PORTS: 9002/TCP;9003/UDP;
+      PROXY: node2-proxy
+    volumes:
+      - ../dt-artifacts:/dt-artifacts
+    command: sh -c "/dt-artifacts/run-rules.sh && java -jar /dt-artifacts/Test.jar node2 node1 node3"
+    cap_add:
+      - ALL
+    networks:
+      - dt-network
+    depends_on:
+      - node2-proxy
+  node2-proxy:
+    container_name: node2-proxy
+    image: sv1266/distributest:nodeimage
+    ports:
+      - '9000'
+      - '9001'
+    environment:
+      NODE: node2
+    volumes:
+      - ../dt-artifacts:/dt-artifacts
+    command:
+      - java
+      - -jar
+      - /dt-artifacts/Proxy.jar
+      - Main
+    networks:
+      - dt-network
+    depends_on:
+      kafka:
+        condition: service_healthy
+  node3:
+    container_name: node3
+    image: sv1266/distributest:nodeimage
+    ports:
+      - '9002'
+      - '9003'
+    environment:
+      PORTS: 9002/TCP;9003/UDP;
+      PROXY: node3-proxy
+    volumes:
+      - ../dt-artifacts:/dt-artifacts
+    command: sh -c "/dt-artifacts/run-rules.sh && java -jar /dt-artifacts/Test.jar node3 node1 node2"
+    cap_add:
+      - ALL
+    networks:
+      - dt-network
+    depends_on:
+      - node3-proxy
+  node3-proxy:
+    container_name: node3-proxy
+    image: sv1266/distributest:nodeimage
+    ports:
+      - '9000'
+      - '9001'
+    environment:
+      NODE: node3
+    volumes:
+      - ../dt-artifacts:/dt-artifacts
+    command:
+      - java
+      - -jar
+      - /dt-artifacts/Proxy.jar
+      - Main
+    networks:
+      - dt-network
+    depends_on:
+      kafka:
+        condition: service_healthy
+networks:
+  dt-network:
+    driver: bridge

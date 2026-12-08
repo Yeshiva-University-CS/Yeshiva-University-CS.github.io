@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/General-4020 from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/General-4020 from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Cluster Core Team</a> / <span>README.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/General-4020</code>, commit <code>4937a2dde3ff</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="README.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="cluster-core-team">Cluster Core Team</h1>
+<p><strong>Team Members:</strong> Noam Mayerfeld, Avi Linzer, Yosef Teitelbaum, ET Dubin, Avi Bernstein</p>
+<h2 id="project-plan">Project Plan</h2>
+<ul>
+<li><a href="scope.md.html">Scope and Use Cases</a></li>
+<li><a href="challenges.md.html">Distributed System Challenges</a></li>
+<li><a href="workflow.md.html">Workflow Diagrams (BPMN)</a></li>
+<li><a href="architecture.md.html">Software Architecture Diagrams (C4)</a></li>
+<li><a href="technologies.md.html">Tools &amp; Technologies</a></li>
+</ul>
+<h2 id="installation-and-usage-guide">Installation and Usage Guide</h2>
+<ul>
+<li><a href="installation.md.html">Installation Instructions</a></li>
+<li><a href="api.md.html">API and Usage Documentation</a></li>
+</ul>
+<h2 id="overview">Overview</h2>
+<p>The goal of this project is a service that will allow end users to run services on our distributed cluster service.  The system has been split into two parts: the Cluster Core and the Execution.
+<strong>Cluster Core</strong> focuses on management of the underlying cluster as well as providing functionality for end users to deploy, start, and stop their services.  It also includes a dashboard that allows end users to visualize various pieces of state of the cluster and its services.
+<strong>Execution</strong> focuses on the actual running of the requested services on our cluster.  Once a worker receives a request to start a service, that service must actually be started on worker node(s), and every request to that service must be properly routed through the cluster.  Logs must be managed as well.</p>
+<h2 id="cluster-core-overview">Cluster Core Overview</h2>
+<p>The cluster core has a couple of different components.  Some implement the actual workflows required to deploy, start, or stop services, whereas some provide the underlying pieces required to implement those workflows.<br>
+- Storage
+  - In order to provide all its functionality, it needs an underlying persistent storage that will be able to handle the volume of traffic and provide the functionality required by each other component.  For this, we have chosen to use the same underlying technology that Kubernetes does, ETCD.
+  - ETCD is also used by our system for leader election amongst the control plane nodes.
+- Configuration Service
+  - In order for each machine to communicate with the others in the cluster, as well as to be aware of other important variables, we have created a service it can contact which will provide it with all of the necessary information to store upon initialization that it can use to configure itself.
+- Heartbeat System
+  - The Heartbeat System consists of two components: a Worker Node Heartbeat service running on each worker node and a Cluster Manager Heartbeat service running on the control plane.
+  - The Worker Node Heartbeat service measures actual system resource usage (CPU, RAM, disk) and sends this data to the Cluster Manager at regular intervals.
+  - The Cluster Manager Heartbeat service receives these heartbeats, tracks node health status, and stores this information in etcd.
+  - When a node fails to send heartbeats for a configurable period (default 30 seconds), it's marked as disconnected.
+  - The API Gateway's dynamic scheduler uses this health and resource information to make intelligent decisions about service placement and failover.
+  - The Dashboard uses heartbeat data to provide real-time visualizations of cluster health and resource utilization.
+- API Gateway
+  - This service implements the deploy, start, and stop workflows.
+    - <strong>Static Scheduler:</strong> When a user requests to deploy a service, that will be assigned to various worker nodes, and those nodes will be notified to deploy the service.
+    - When a user requests to start a service, the nodes on which it has been deployed will be notified to start that service.
+    - When a user requests to stop a service, the nodes on which it has been deployed will be notified to stop that service.
+    - <strong>Dynamic Scheduler:</strong> The dynamic scheduler (iteration two of the system) will monitor worker node usage stats.  When usage is too high, it will replicate a service onto an additional node to ease the workload.  Additionally, it will work with the heartbeat service and react to failure detection, reassigning services from a failed node or process to a new one.
+- Node Manager
+  - This service runs on each worker node, serving as a node's connection to the outside world.  It receives deploy/start/stop requests from the API Gateway which it forwards to the Pod Manager, and provides a change status method to allow the Pod Manager to communicate with etcd.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

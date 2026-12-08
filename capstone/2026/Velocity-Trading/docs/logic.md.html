@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+    <script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs"; mermaid.initialize({ startOnLoad: true, securityLevel: "strict" });</script>
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Velocity-Trading</a> / <a href="index.html">docs</a> / <span>logic.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="logic.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="system-logic">System Logic</h1>
+<p>This document explains <em>how</em> the distributed market maker decides what to do, with a focus on the <strong>exposure logic</strong> that keeps the firm's total risk bounded. Component wiring lives in <a href="architecture.md.html"><code>architecture.md</code></a>; per-scenario sequences live in <a href="workflows.md.html"><code>workflows.md</code></a> and <a href="error-cases.md.html"><code>error-cases.md</code></a>.</p>
+<hr>
+<h2 id="1-services-and-their-responsibilities">1. Services and their responsibilities</h2>
+<table>
+<thead>
+<tr>
+<th>Service</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Exchange</strong></td>
+<td>Owns active quotes. Matches incoming external orders against the active quote for the symbol, generates fills, decrements remaining quote quantity.</td>
+</tr>
+<tr>
+<td><strong>Trading State</strong></td>
+<td>Authoritative store of positions and fills. Re-publishes every position change as a <code>StateSnapshot</code> to all subscribers (UI over STOMP, MM pods over RSocket).</td>
+</tr>
+<tr>
+<td><strong>Exposure Reservation</strong></td>
+<td>Single global gatekeeper for firm-wide bid/ask exposure. Every quote a market maker wants to publish must first be reserved here.</td>
+</tr>
+<tr>
+<td><strong>Market Maker (node)</strong></td>
+<td>Generates quotes for the symbols it has been assigned. Reacts to <code>StateSnapshot</code> deltas and a periodic freshness tick.</td>
+</tr>
+<tr>
+<td><strong>Cluster Coordinator</strong> (inside MM)</td>
+<td>ZooKeeper-elected leader that assigns each ticker to exactly one MM node.</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="2-the-exposure-model">2. The exposure model</h2>
+<p>The system enforces two layers of risk control:</p>
+<ol>
+<li><strong>Per-symbol position limit:</strong> <code>|netQuantity| ≤ 100</code> for every symbol.</li>
+<li><strong>Firm-wide exposure limit:</strong> the sum of <em>reserved</em> bid quantities across <em>all</em> symbols ≤ 100, and the same separately for ask. This is enforced by the <strong>Exposure Reservation Service</strong> before any quote becomes live.</li>
+</ol>
+<p>These are independent caps — a single symbol can exhaust the firm-wide bid budget on its own, and vice versa.</p>
+<h3 id="21-why-two-sides-bid-and-ask-are-tracked-separately">2.1 Why two sides (bid and ask) are tracked separately</h3>
+<p>A reservation books capacity for <em>both</em> sides of a quote:</p>
+<ul>
+<li><code>grantedBid</code> reserves room for the position to grow (the MM is willing to buy this many).</li>
+<li><code>grantedAsk</code> reserves room for the position to shrink (the MM is willing to sell this many).</li>
+</ul>
+<p>A fill on the BUY side consumes bid capacity; a fill on the SELL side consumes ask capacity. The two budgets are independent — having no bid capacity left does not prevent reserving ask. This lets the firm continue to <em>reduce</em> a long position even when it has no remaining capacity to add to it.</p>
+<p>Defined in <code>Reservation.java</code>:</p>
+<pre><code>Reservation(id, symbol, requestedBid, grantedBid, requestedAsk, grantedAsk, status)
+</code></pre>
+<h3 id="22-reservation-status">2.2 Reservation status</h3>
+<p>Computed in <code>ExposureReservationService.determineStatus</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Condition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GRANTED</code></td>
+<td>Both sides fully granted (<code>grantedBid ≥ requestedBid</code> <em>and</em> <code>grantedAsk ≥ requestedAsk</code>). A side with <code>requestedX = 0</code> trivially counts as fully granted.</td>
+</tr>
+<tr>
+<td><code>DENIED</code></td>
+<td>Both sides actually asked for capacity (<code>requestedBid &gt; 0</code> and <code>requestedAsk &gt; 0</code>) and both got zero.</td>
+</tr>
+<tr>
+<td><code>PARTIAL</code></td>
+<td>Anything else — typically one side full, the other clipped. Note: a request that only asks for one side and is fully denied on that side resolves to <code>PARTIAL</code>, not <code>DENIED</code>, because the unrequested side is not considered "denied".</td>
+</tr>
+</tbody>
+</table>
+<h3 id="23-per-side-accounting">2.3 Per-side accounting</h3>
+<p><code>createReservation</code> computes available capacity as:</p>
+<pre><code>availableBid = max(0, MAX_RESERVATION_LIMIT - sum(grantedBid across all reservations))
+availableAsk = max(0, MAX_RESERVATION_LIMIT - sum(grantedAsk across all reservations))
+
+grantedBid = min(requestedBid, availableBid)
+grantedAsk = min(requestedAsk, availableAsk)
+</code></pre>
+<p><code>MAX_RESERVATION_LIMIT = 100</code> is a single firm-wide knob applied to each side independently.</p>
+<h3 id="24-quote-replacement-is-atomic">2.4 Quote replacement is atomic</h3>
+<p>When the MM submits a new reservation for a symbol that already has one, the service <strong>releases the old reservation first</strong> within the same <code>synchronized</code> block before computing availability:</p>
+<pre><code class="language-java">if (reservations.get(quote.symbol()).isPresent()) {
+    release(quote.symbol());   // frees the prior bid/ask grant
+}
+// ... then compute availability and grant new amounts
+</code></pre>
+<p>This means a refresh of a 10/10 quote on a symbol does <strong>not</strong> double-count itself against the firm budget. Production code therefore never has to call <code>/release</code> explicitly during a normal refresh — it just submits a new reservation. The explicit <code>release</code> endpoint is used only by fault-injection paths.</p>
+<hr>
+<h2 id="3-the-exposure-lifecycle-end-to-end">3. The exposure lifecycle, end to end</h2>
+<pre class="mermaid">sequenceDiagram
+  participant state as Trading State
+  participant mm as Market Maker
+  participant res as Exposure Reservation
+  participant exch as Exchange
+  participant user as External Publisher
+
+  state-&gt;&gt;mm: StateSnapshot (position update, version v) via RSocket state.stream
+  mm-&gt;&gt;mm: generateQuote(position, lastFill)&lt;br/&gt;clamp by ±100 position limit
+  mm-&gt;&gt;res: RSocket &quot;reservations&quot; (bidQty, askQty)
+  res-&gt;&gt;res: release prior reservation for symbol&lt;br/&gt;recompute global bid/ask usage
+  res-&gt;&gt;mm: ReservationResponse(grantedBid, grantedAsk, status)
+  mm-&gt;&gt;mm: clip published quote to granted quantities
+  mm-&gt;&gt;exch: write to shared Hazelcast quote map&lt;br/&gt;(reserved quote, expiresAt = now + 30s)
+
+  user-&gt;&gt;exch: POST /orders
+  exch-&gt;&gt;exch: match against active quote&lt;br/&gt;(per-symbol lock)
+  exch-&gt;&gt;res: RSocket &quot;reservations.{symbol}.apply-fill&quot; (qty, MM-side)
+  res-&gt;&gt;res: reduce grantedBid or grantedAsk by fillQty
+  exch-&gt;&gt;state: send Fill (RSocket state.fills)
+  state-&gt;&gt;state: update Position, emit next StateSnapshot
+  state--&gt;&gt;mm: position v+1 → loop continues
+</pre>
+<p>Three things to notice:</p>
+<ol>
+<li><strong>The MM never publishes a quote with quantities the reservation service didn't grant.</strong> <code>ProductionQuoteGenerator</code> overwrites its proposed <code>bidQuantity</code>/<code>askQuantity</code> with <code>reservation.grantedBidQuantity()</code> / <code>grantedAskQuantity()</code> before saving the quote to the repository.</li>
+<li><strong>Fills, not quotes, are what permanently consume exposure.</strong> A reservation grant is bookkeeping; the firm-wide budget is only really spent when the exchange calls <code>apply-fill</code> after matching an order.</li>
+<li><strong>There is no explicit release in the happy path.</strong> Quote refresh atomically supersedes the previous reservation; fills decrement it; nothing else touches it.</li>
+<li><strong>Quote publication is via a shared repository, not HTTP.</strong> The <code>Repository&lt;String, Quote&gt;</code> is backed by a Hazelcast <code>IMap</code> that both the market-maker and the exchange read/write; <code>quoteRepository.put(reservedQuote)</code> is what makes a quote visible to <code>FillOrderDispatcher</code>.</li>
+</ol>
+<hr>
+<h2 id="4-quote-generation-logic">4. Quote generation logic</h2>
+<p><code>ProductionQuoteGenerator.generateQuote(position, lastFill)</code>:</p>
+<pre class="mermaid">flowchart TD
+  A[Position update arrives] --&gt; B{Existing quote in repo?}
+  B -- no, or expired --&gt; C[Cold start:&lt;br/&gt;refPrice = lastFill.price or 100.0&lt;br/&gt;bidQty = askQty = defaultQuantity]
+  B -- yes, still valid --&gt; D[refPrice = midprice of current quote&lt;br/&gt;carry forward bidQty / askQty]
+  C --&gt; E[Inventory skew from lastFill]
+  D --&gt; E
+  E --&gt; F{lastFill side?}
+  F -- SELL --&gt; G[refPrice += 0.01 * fillQty&lt;br/&gt;askQty += 2, bidQty -= 1]
+  F -- BUY --&gt; H[refPrice -= 0.01 * fillQty&lt;br/&gt;bidQty += 2, askQty -= 1]
+  F -- none --&gt; I[no skew]
+  G --&gt; J[Apply per-symbol position cap]
+  H --&gt; J
+  I --&gt; J
+  J --&gt; K[&quot;bidQty = min(bidQty, 100 - netQty)&lt;br/&gt;askQty = min(askQty, 100 + netQty)&quot;]
+  K --&gt; L[Form proposed quote&lt;br/&gt;bidPrice = refPrice - spread/2&lt;br/&gt;askPrice = refPrice + spread/2&lt;br/&gt;expiresAt = now + 30s]
+  L --&gt; M[RSocket route 'reservations']
+  M --&gt; N[Overwrite bidQty/askQty&lt;br/&gt;with granted quantities]
+  N --&gt; O[quoteRepository.put&lt;br/&gt;= visible to exchange via shared Hazelcast map]
+</pre>
+<h3 id="41-per-symbol-position-clamp">4.1 Per-symbol position clamp</h3>
+<p>Before talking to the reservation service, each side is clamped so a fill at the published quantity cannot push the net position past ±100:</p>
+<pre><code class="language-java">int maxAllowedBid = max(0, 100 - position.netQuantity());  // room to buy more
+bidQuantity = min(bidQuantity, maxAllowedBid);
+
+int maxAllowedAsk = max(0, 100 + position.netQuantity());  // room to sell more
+askQuantity = min(askQuantity, maxAllowedAsk);
+</code></pre>
+<p>So at <code>netQuantity = +100</code> the bid is forced to <code>0</code> (cannot grow long any further); the ask is allowed up to <code>200</code> by this clamp alone, though in practice the carry-forward / default-quantity logic upstream keeps the request much smaller, and the firm-wide bid/ask caps of 100 still apply at the reservation step.</p>
+<h3 id="42-spread">4.2 Spread</h3>
+<p><code>marketmaker.target-spread</code> (default <code>0.10</code>) is split evenly around the reference price. <code>bidPrice</code> is floored at <code>0.01</code>, and <code>askPrice</code> is floored at <code>bidPrice</code> so the spread can never invert.</p>
+<h3 id="43-quote-ttl">4.3 Quote TTL</h3>
+<p>Every published quote carries <code>expiresAt = now + 30_000</code>. The exchange refuses to fill orders past this timestamp (<code>FillOrderDispatcher</code> raises <code>OrderValidationException("Quote ... is expired")</code>). The 30s TTL is the contract that prevents a stuck MM from leaving a stale price live indefinitely.</p>
+<hr>
+<h2 id="5-two-triggers-for-quote-generation">5. Two triggers for quote generation</h2>
+<table>
+<thead>
+<tr>
+<th>Trigger</th>
+<th>Source</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Fill-driven</strong></td>
+<td><code>PositionTracker</code> consumes <code>state.stream</code> over RSocket; <code>MarketMaker.handlePosition</code> calls <code>generateQuote</code> whenever a new-version snapshot arrives for an assigned symbol.</td>
+<td>React to actual trading activity — re-skew, re-quantity, refresh TTL.</td>
+</tr>
+<tr>
+<td><strong>Time-driven</strong></td>
+<td><code>QuoteFreshnessKeeper</code> ticks every <code>marketmaker.quote-refresh-interval-ms</code> (default 10s).</td>
+<td>Refresh quotes whose <code>expiresAt - now &lt; quote-stale-threshold-ms</code> (default 15s) even if no fill has arrived.</td>
+</tr>
+</tbody>
+</table>
+<p>The freshness keeper exists because in quiet markets there is no <code>state.stream</code> event to re-trigger quoting; without it, the 30s TTL would lapse and the exchange would reject every subsequent order, deadlocking the pipeline.</p>
+<pre class="mermaid">flowchart LR
+  subgraph &quot;Fill-driven path&quot;
+    F[Fill at exchange] --&gt; S[StateSnapshot from Trading State] --&gt; P[PositionTracker → MarketMaker] --&gt; Q1[generateQuote]
+  end
+  subgraph &quot;Time-driven path&quot;
+    T[QuoteFreshnessKeeper tick] --&gt; ASg{Any assigned symbol stale?}
+    ASg -- yes --&gt; POS[Fetch latest position from leader] --&gt; Q2[generateQuote]
+    ASg -- no --&gt; NoOp[skip]
+  end
+  Q1 --&gt; R[POST /reservations] --&gt; X[PUT quote on exchange]
+  Q2 --&gt; R
+</pre>
+<p>Note: <code>QuoteFreshnessKeeper</code> intentionally bypasses <code>MarketMaker.handlePosition</code> so it doesn't pollute the per-symbol version tracker (which is fill-ordering state, not refresh state).</p>
+<h3 id="51-out-of-order-suppression">5.1 Out-of-order suppression</h3>
+<p><code>MarketMaker.newVersion</code> tracks the highest position <code>version</code> seen per symbol and only forwards a snapshot when <code>incoming &gt; prev</code>. That means <strong>equal and older versions are both discarded</strong> — a re-delivery of the same version on a <code>state.stream</code> re-subscribe will not re-trigger quoting.</p>
+<hr>
+<h2 id="6-exchange-side-fill-logic">6. Exchange-side fill logic</h2>
+<p><code>FillOrderDispatcher.dispatchOrder</code> runs entirely inside a per-symbol <code>synchronized</code> lock so that concurrent orders against the same quote serialize.</p>
+<pre class="mermaid">flowchart TD
+  O[POST /orders] --&gt; L[Acquire symbol lock]
+  L --&gt; Q{Quote exists?}
+  Q -- no --&gt; XQ[reject: 'Quote ... does not exist']
+  Q -- yes --&gt; EX{now &lt; expiresAt?}
+  EX -- no --&gt; XE[reject: 'Quote ... is expired']
+  EX -- yes --&gt; PX{order side?}
+  PX -- BUY --&gt; LB{limitPrice ≥ askPrice?}
+  PX -- SELL --&gt; LS{limitPrice ≤ bidPrice?}
+  LB -- no --&gt; XL1[reject: 'Limit price too low to cross ask']
+  LS -- no --&gt; XL2[reject: 'Limit price too high to cross bid']
+  LB -- yes --&gt; AQ
+  LS -- yes --&gt; AQ[adjustedQty = min orderQty, remaining side qty]
+  AQ --&gt; Z{adjustedQty == 0?}
+  Z -- yes --&gt; X0[reject: 'Order could not be filled']
+  Z -- no --&gt; AF[RSocket reservations.symbol.apply-fill&lt;br/&gt;with MM-side = opposite of order side]
+  AF --&gt; UQ[decrement remaining qty on the matched side of the quote]
+  UQ --&gt; SF[Send Fill to Trading State]
+</pre>
+<p>Key invariants enforced here:</p>
+<ul>
+<li><strong>No over-fills.</strong> Per-symbol monitor + <code>min(orderQty, remainingQty)</code> means two concurrent orders against the same quote can never together fill more than the published quantity (<code>workflows.md</code> "Concurrent orders on same quote").</li>
+<li><strong>The MM's side is the opposite of the order's side.</strong> An incoming BUY consumes the ask (the MM is selling). The reservation <code>apply-fill</code> is invoked with the <em>MM's</em> side, so <code>grantedAsk</code> is the one decremented.</li>
+</ul>
+<hr>
+<h2 id="7-cluster-assignment-and-the-symbol-sharding-invariant">7. Cluster assignment and the symbol-sharding invariant</h2>
+<p>Symbols are sharded across MM nodes by the cluster <code>Coordinator</code> (ZooKeeper-elected leader):</p>
+<ul>
+<li>Each ticker is assigned to <strong>exactly one</strong> MM node at any given time.</li>
+<li>The leader node intentionally holds no assignments — it coordinates only.</li>
+<li>Assignments are read by each node from its own znode under <code>/marketmaker/assignments/{node}</code>.</li>
+</ul>
+<p>This single-writer invariant is what makes the per-symbol reasoning in this document safe: only one node ever calls <code>generateQuote</code> for a given symbol at a time, so the <code>quoteRepository.put</code> on a market-maker node and the reservation grant for that symbol cannot interleave across nodes.</p>
+<p>If assignments shift mid-flight (e.g. n3 dies, its symbols reassign to n4):
+1. n4 picks up the new symbol via <code>AssignmentListener</code>.
+2. n4 bootstraps a fresh quote (cold-start branch in <code>generateQuote</code>).
+3. That new reservation atomically supersedes any prior reservation n3 left behind on the reservation service.</p>
+<hr>
+<h2 id="8-state-stream-multicast">8. State-stream multicast</h2>
+<p><code>TradingStateService</code> publishes a single in-process <code>Sinks.Many&lt;StateSnapshot&gt;</code> to two independent transports:</p>
+<ul>
+<li><strong>STOMP over WebSocket</strong> at <code>/topic/positions</code> — for the browser UI.</li>
+<li><strong>RSocket request-stream</strong> on route <code>state.stream</code> — for MM pods.</li>
+</ul>
+<p>Both consumers see byte-identical snapshots since they share the sink. Only the leader replica of trading-state actually emits to the WebSocket bridge; non-leader replicas keep their sink dormant. This means MM nodes always read the leader's view of position, which is the same view operators see in the UI.</p>
+<hr>
+<h2 id="9-recovery-logic-summary">9. Recovery logic (summary)</h2>
+<p>Detailed sequence diagrams live in <a href="error-cases.md.html"><code>error-cases.md</code></a>; the load-bearing invariants are:</p>
+<ul>
+<li><strong>Durable storage.</strong> Every service's repository is backed by PostgreSQL via Hazelcast <code>MapStore</code>. On startup, <code>loadAll</code> restores positions, fills, reservations, and quotes before traffic resumes.</li>
+<li><strong>Quote TTL bounds the damage.</strong> No quote can outlive its <code>expiresAt</code>. If an MM crashes mid-refresh, the worst outcome is a 30s gap during which the exchange rejects orders with "Quote is expired" — never a fill against a stale price.</li>
+<li><strong>Reservation supersession is atomic.</strong> A returning MM that re-issues a reservation for one of its symbols atomically replaces any orphan reservation left behind by its previous incarnation; the firm-wide budget self-heals on the next refresh tick.</li>
+<li><strong>Idempotent fills.</strong> External orders carry a UUID. A retried order has a <em>new</em> UUID and is treated as a separate order — there is no path where the same fill is recorded twice.</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

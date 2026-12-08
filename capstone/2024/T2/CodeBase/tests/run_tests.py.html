@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>T2 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/T2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="T2 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/T2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">T2</a> / <a href="../index.html">CodeBase</a> / <a href="index.html">tests</a> / <span>run_tests.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/T2</code>, commit <code>df8d8b567232</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">123 lines · 4.3 KB · <a href="run_tests.py">View raw file</a></p>
+            <pre class="code-view"><code>import os
+import requests
+import pandas as pd
+from pymongo import MongoClient
+import time
+
+base_url = &quot;http://127.0.0.1:5000&quot;  # assuming local deployment
+mongo_url = &quot;mongodb://isigutt:REDACTED@localhost:27017/&quot;  # assuming default MongoDB installation
+
+def execute_tests_from_csv(file_path):
+    data = pd.read_csv(file_path)
+    txn_list = list()
+    for index, row in data.iterrows():
+        payload = row.to_dict()
+        returned = payload.pop(&#x27;pass_fail_na&#x27;, None)
+        method = payload.pop(&#x27;method&#x27;, None)
+        returned_txn_id = None
+        if method == &#x27;buy&#x27;:
+            returned_txn_id = test_buy(payload)
+        elif method == &#x27;sell&#x27;:
+            returned_txn_id = test_sell(payload)
+        elif method == &#x27;register&#x27;:
+            test_register(payload)  # Assuming registration does not return a txnID
+        # add tx if it was supposed to pass
+        if returned == &quot;pass&quot;:
+            txn_list.append(returned_txn_id)
+    return txn_list
+
+
+def test_buy(payload):
+    try:
+        url = f&quot;{base_url}/buy&quot;
+        response = requests.post(url, json=payload)
+        response_data = response.json()
+        return response_data.get(&#x27;txnID&#x27;)  # Assuming JSON response contains &#x27;txnID&#x27;
+    except requests.exceptions.RequestException as e:
+        print(f&quot;Error submitting buy request: {e}&quot;)
+        return None
+
+def test_sell(payload):
+    try:
+        url = f&quot;{base_url}/sell&quot;
+        response = requests.post(url, json=payload)
+        response_data = response.json()
+        return response_data.get(&#x27;txnID&#x27;)  # Assuming JSON response contains &#x27;txnID&#x27;
+    except requests.exceptions.RequestException as e:
+        print(f&quot;Error submitting sell request: {e}&quot;)
+        return None
+
+def test_register(payload):
+    try:
+        url = f&quot;{base_url}/register&quot;
+        response = requests.post(url, json=payload)
+        if response.status_code == 200:
+            print(&quot;Register Successful:&quot;, response.json())
+        elif response.status_code == 500:
+            print(&quot;Server Error: Received status code 500&quot;)
+        else:
+            print(f&quot;Unexpected status code received: {response.status_code}&quot;)
+    except requests.exceptions.RequestException as e:
+        print(f&quot;Error submitting register request: {e}&quot;)
+
+def get_all_transactions():
+    client = MongoClient(mongo_url)
+    try:
+        db = client[&#x27;QueryDB&#x27;]
+        transactions_collection = db[&#x27;transactions&#x27;]
+        transactions_list = list()
+        for transaction in transactions_collection.find({}):
+            transactions_list.append(transaction.get(&#x27;txnID&#x27;))
+        
+        return transactions_list
+        # return {txn[&#x27;txnID&#x27;]: txn for txn in transactions_collection.find({})}
+    finally:
+        client.close()
+
+def execute_checks_from_csv(output_file, txn_list, mongo_transactions):
+    try:
+        data = pd.read_csv(output_file)
+        if &#x27;txnID&#x27; not in data.columns:
+            print(&quot;CSV file does not contain &#x27;txnID&#x27; column.&quot;)
+            return [&#x27;CSV file format error&#x27;]
+        errors = []
+        for index, row in data.iterrows():
+            input_txn_id = row[&#x27;txnID&#x27;]
+            if input_txn_id in txn_list:
+                mongo_txn_id = txn_list[input_txn_id]
+                if mongo_txn_id not in mongo_transactions:
+                    errors.append(input_txn_id)
+            else:
+                errors.append(input_txn_id)
+        return errors
+    except Exception as e:
+        print(f&quot;An error occurred: {e}&quot;)
+        return [&#x27;Error processing the file&#x27;]
+
+
+def run_test():
+    folder = &quot;tests/BigBoyTest&quot;
+    input_file = os.path.join(folder, &quot;BigBoyTest.csv&quot;)
+    # output_file = os.path.join(folder, &quot;output.csv&quot;)
+
+    txn_list = execute_tests_from_csv(input_file)
+    time.sleep(2)
+    mongo_transactions = get_all_transactions()
+    # not_in_transactions = execute_checks_from_csv(output_file, txn_list, mongo_transactions)
+
+    failures = 0
+    for txn in txn_list:
+        if not txn in mongo_transactions:
+            print(f&quot;Error with txn {txn}&quot;)
+            failures += 1
+
+    print(f&quot;{failures} out of {len(txn_list)} failed&quot;)
+
+if __name__ == &quot;__main__&quot;:
+    # test_folders = [f for f in os.listdir(&#x27;tests&#x27;) if os.path.isdir(os.path.join(&#x27;tests&#x27;, f))]
+    # for folder in test_folders:
+    #     # folder = &quot;basic_2_reg_and_buy_and_sell&quot;
+    #     print(f&quot;Running test: {folder}&quot;)
+    #     run_test(folder)
+
+    run_test()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

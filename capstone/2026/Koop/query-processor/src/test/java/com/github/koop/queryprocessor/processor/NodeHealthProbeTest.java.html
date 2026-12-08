@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">query-processor</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">queryprocessor</a> / <a href="index.html">processor</a> / <span>NodeHealthProbeTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">253 lines · 9.0 KB · <a href="NodeHealthProbeTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.queryprocessor.processor;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.net.InetSocketAddress;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import com.github.koop.common.metadata.ErasureSetConfiguration;
+import com.github.koop.common.metadata.ErasureSetConfiguration.ErasureSet;
+import com.github.koop.common.metadata.ErasureSetConfiguration.Machine;
+import com.github.koop.common.metadata.MemoryFetcher;
+import com.github.koop.common.metadata.MetadataClient;
+import com.github.koop.queryprocessor.processor.NodeHealthTracker.NodeStatus;
+
+import io.javalin.Javalin;
+
+class NodeHealthProbeTest {
+
+    private final List&lt;AutoCloseable&gt; closeables = new ArrayList&lt;&gt;();
+    private MemoryFetcher fetcher;
+    private MetadataClient metadataClient;
+    private HttpClient httpClient;
+    private NodeHealthTracker tracker;
+
+    @BeforeEach
+    void setUp() {
+        fetcher = new MemoryFetcher();
+        metadataClient = new MetadataClient(fetcher);
+        metadataClient.start();
+        httpClient = HttpClient.newBuilder()
+                .executor(Executors.newVirtualThreadPerTaskExecutor())
+                .connectTimeout(Duration.ofSeconds(2))
+                .build();
+        tracker = new NodeHealthTracker();
+    }
+
+    @AfterEach
+    void tearDown() {
+        for (AutoCloseable c : closeables) {
+            try { c.close(); } catch (Exception ignored) { }
+        }
+        closeables.clear();
+    }
+
+    // -------------------------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------------------------
+
+    /** Start a Javalin server with the requested behavior; auto-closed in tearDown. */
+    private InetSocketAddress startServer(boolean healthy) {
+        Javalin app = Javalin.create(config -&gt; {
+            config.startup.showJavalinBanner = false;
+            if (healthy) {
+                config.routes.get(&quot;/health&quot;, ctx -&gt; ctx.status(200).result(&quot;OK&quot;));
+            }
+            // when !healthy, no /health route → Javalin returns 404 → recorded as failure
+        });
+        app.start(0);
+        closeables.add(app::stop);
+        return new InetSocketAddress(&quot;127.0.0.1&quot;, app.port());
+    }
+
+    private void publishConfig(InetSocketAddress... nodes) {
+        ErasureSetConfiguration cfg = new ErasureSetConfiguration();
+        ErasureSet set = new ErasureSet();
+        set.setNumber(1);
+        set.setN(nodes.length);
+        set.setM(Math.max(1, nodes.length - 1));
+        set.setWriteQuorum(nodes.length);
+        List&lt;Machine&gt; machines = new ArrayList&lt;&gt;();
+        for (InetSocketAddress n : nodes) {
+            Machine m = new Machine();
+            m.setIp(n.getHostString());
+            m.setPort(n.getPort());
+            machines.add(m);
+        }
+        set.setMachines(machines);
+        cfg.setErasureSets(List.of(set));
+        fetcher.update(cfg);
+    }
+
+    private NodeHealthProbe newProbe() {
+        NodeHealthProbe probe = new NodeHealthProbe(
+                tracker, httpClient, metadataClient,
+                Duration.ofSeconds(1), Duration.ofMillis(500));
+        closeables.add(probe);
+        return probe;
+    }
+
+    // -------------------------------------------------------------------------
+    // Reachable / unreachable node behaviour (single tick)
+    // -------------------------------------------------------------------------
+
+    @Test
+    void probe_marksReachableNodeHealthy() {
+        InetSocketAddress addr = startServer(true);
+        publishConfig(addr);
+        NodeHealthProbe probe = newProbe();
+
+        probe.tick();
+
+        assertNotNull(tracker.getHealth(addr));
+        assertEquals(NodeStatus.HEALTHY, tracker.getHealth(addr).status());
+        assertTrue(tracker.isHealthy(addr));
+    }
+
+    @Test
+    void probe_marksUnreachableNodeFailure() {
+        InetSocketAddress addr = startServer(false); // server up, but no /health → 404
+        publishConfig(addr);
+        NodeHealthProbe probe = newProbe();
+
+        probe.tick();
+        assertEquals(NodeStatus.SUSPECT, tracker.getHealth(addr).status(),
+                &quot;One failure should produce SUSPECT&quot;);
+
+        probe.tick();
+        assertEquals(NodeStatus.DOWN, tracker.getHealth(addr).status(),
+                &quot;Two consecutive failures should produce DOWN&quot;);
+        assertFalse(tracker.isHealthy(addr));
+    }
+
+    // -------------------------------------------------------------------------
+    // Recovery: success after DOWN promotes to HEALTHY
+    // -------------------------------------------------------------------------
+
+    @Test
+    void probe_recordsRecovery() {
+        InetSocketAddress addr = startServer(true);
+        publishConfig(addr);
+        NodeHealthProbe probe = newProbe();
+
+        // Force the node into DOWN before any probe runs.
+        tracker.recordFailure(addr);
+        tracker.recordFailure(addr);
+        assertEquals(NodeStatus.DOWN, tracker.getHealth(addr).status());
+
+        probe.tick();
+
+        assertEquals(NodeStatus.HEALTHY, tracker.getHealth(addr).status());
+        assertEquals(0, tracker.getHealth(addr).consecutiveFailures());
+        assertTrue(tracker.isHealthy(addr));
+    }
+
+    // -------------------------------------------------------------------------
+    // Metadata updates: new nodes picked up on the next tick
+    // -------------------------------------------------------------------------
+
+    @Test
+    void probe_picksUpNewNodesFromMetadata() {
+        InetSocketAddress first = startServer(true);
+        publishConfig(first);
+        NodeHealthProbe probe = newProbe();
+
+        probe.tick();
+        assertEquals(NodeStatus.HEALTHY, tracker.getHealth(first).status());
+
+        // Metadata gets a second node — probe should pick it up next tick.
+        InetSocketAddress second = startServer(true);
+        publishConfig(first, second);
+
+        probe.tick();
+
+        assertNotNull(tracker.getHealth(second), &quot;Second node should be probed after metadata update&quot;);
+        assertEquals(NodeStatus.HEALTHY, tracker.getHealth(second).status());
+    }
+
+    @Test
+    void probe_skipsTickWhenNoConfigurationPublished() {
+        // No publishConfig() call → metadataClient.get() returns null
+        NodeHealthProbe probe = newProbe();
+
+        probe.tick(); // should not throw
+
+        assertEquals(0, tracker.getAllTrackedNodes().size());
+    }
+
+    // -------------------------------------------------------------------------
+    // Lifecycle: start / shutdown
+    // -------------------------------------------------------------------------
+
+    @Test
+    void probe_scheduledTickRunsAutomatically() throws InterruptedException {
+        InetSocketAddress addr = startServer(true);
+        publishConfig(addr);
+        NodeHealthProbe probe = newProbe();
+
+        probe.start();
+
+        // Probe interval is 1s; first tick fires immediately. Allow generous slack.
+        long deadline = System.currentTimeMillis() + 3000;
+        while (tracker.getHealth(addr) == null &amp;&amp; System.currentTimeMillis() &lt; deadline) {
+            Thread.sleep(50);
+        }
+
+        assertNotNull(tracker.getHealth(addr), &quot;Scheduled tick should record health within 3s&quot;);
+        assertEquals(NodeStatus.HEALTHY, tracker.getHealth(addr).status());
+    }
+
+    @Test
+    void probe_shutdownIsIdempotent() {
+        NodeHealthProbe probe = newProbe();
+        probe.start();
+
+        probe.shutdown();
+        // Second call must not throw.
+        probe.shutdown();
+    }
+
+    @Test
+    void probe_doubleStartThrows() {
+        NodeHealthProbe probe = newProbe();
+        probe.start();
+        assertThrows(IllegalStateException.class, probe::start);
+    }
+
+    // -------------------------------------------------------------------------
+    // Per-tick fan-out: one slow node does not block recording for others
+    // -------------------------------------------------------------------------
+
+    @Test
+    void probe_recordsAllReachableNodesInOneTick() {
+        AtomicInteger reachableCount = new AtomicInteger();
+        List&lt;InetSocketAddress&gt; addrs = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 3; i++) {
+            addrs.add(startServer(true));
+            reachableCount.incrementAndGet();
+        }
+        publishConfig(addrs.toArray(new InetSocketAddress[0]));
+        NodeHealthProbe probe = newProbe();
+
+        probe.tick();
+
+        for (InetSocketAddress addr : addrs) {
+            assertNotNull(tracker.getHealth(addr));
+            assertEquals(NodeStatus.HEALTHY, tracker.getHealth(addr).status());
+        }
+        assertEquals(reachableCount.get(), tracker.getStatusCounts().getOrDefault(NodeStatus.HEALTHY, 0L).intValue());
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

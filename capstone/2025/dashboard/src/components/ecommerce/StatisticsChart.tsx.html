@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>dashboard · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="dashboard · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2025 archive</a> / <a href="../../../repo-files.html">dashboard</a> / <a href="../../index.html">src</a> / <a href="../index.html">components</a> / <a href="index.html">ecommerce</a> / <span>StatisticsChart.tsx</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/dashboard</code>, commit <code>5cc9b9ade3e8</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">137 lines · 3.4 KB · <a href="StatisticsChart.tsx">View raw file</a></p>
+            <pre class="code-view"><code>import Chart from &quot;react-apexcharts&quot;;
+import { ApexOptions } from &quot;apexcharts&quot;;
+import ChartTab from &quot;../common/ChartTab&quot;;
+
+export default function StatisticsChart() {
+  const options: ApexOptions = {
+    legend: {
+      show: false, // Hide legend
+      position: &quot;top&quot;,
+      horizontalAlign: &quot;left&quot;,
+    },
+    colors: [&quot;#465FFF&quot;, &quot;#9CB9FF&quot;], // Define line colors
+    chart: {
+      fontFamily: &quot;Outfit, sans-serif&quot;,
+      height: 310,
+      type: &quot;line&quot;, // Set the chart type to &#x27;line&#x27;
+      toolbar: {
+        show: false, // Hide chart toolbar
+      },
+    },
+    stroke: {
+      curve: &quot;straight&quot;, // Define the line style (straight, smooth, or step)
+      width: [2, 2], // Line width for each dataset
+    },
+
+    fill: {
+      type: &quot;gradient&quot;,
+      gradient: {
+        opacityFrom: 0.55,
+        opacityTo: 0,
+      },
+    },
+    markers: {
+      size: 0, // Size of the marker points
+      strokeColors: &quot;#fff&quot;, // Marker border color
+      strokeWidth: 2,
+      hover: {
+        size: 6, // Marker size on hover
+      },
+    },
+    grid: {
+      xaxis: {
+        lines: {
+          show: false, // Hide grid lines on x-axis
+        },
+      },
+      yaxis: {
+        lines: {
+          show: true, // Show grid lines on y-axis
+        },
+      },
+    },
+    dataLabels: {
+      enabled: false, // Disable data labels
+    },
+    tooltip: {
+      enabled: true, // Enable tooltip
+      x: {
+        format: &quot;dd MMM yyyy&quot;, // Format for x-axis tooltip
+      },
+    },
+    xaxis: {
+      type: &quot;category&quot;, // Category-based x-axis
+      categories: [
+        &quot;Jan&quot;,
+        &quot;Feb&quot;,
+        &quot;Mar&quot;,
+        &quot;Apr&quot;,
+        &quot;May&quot;,
+        &quot;Jun&quot;,
+        &quot;Jul&quot;,
+        &quot;Aug&quot;,
+        &quot;Sep&quot;,
+        &quot;Oct&quot;,
+        &quot;Nov&quot;,
+        &quot;Dec&quot;,
+      ],
+      axisBorder: {
+        show: false, // Hide x-axis border
+      },
+      axisTicks: {
+        show: false, // Hide x-axis ticks
+      },
+      tooltip: {
+        enabled: false, // Disable tooltip for x-axis points
+      },
+    },
+    yaxis: {
+      labels: {
+        style: {
+          fontSize: &quot;12px&quot;, // Adjust font size for y-axis labels
+          colors: [&quot;#6B7280&quot;], // Color of the labels
+        },
+      },
+      title: {
+        text: &quot;&quot;, // Remove y-axis title
+        style: {
+          fontSize: &quot;0px&quot;,
+        },
+      },
+    },
+  };
+
+  const series = [
+    {
+      name: &quot;Sales&quot;,
+      data: [180, 190, 170, 160, 175, 165, 170, 205, 230, 210, 240, 235],
+    },
+    {
+      name: &quot;Revenue&quot;,
+      data: [40, 30, 50, 40, 55, 40, 70, 100, 110, 120, 150, 140],
+    },
+  ];
+  return (
+    &lt;div className=&quot;rounded-2xl border border-gray-200 bg-white px-5 pb-5 pt-5 dark:border-gray-800 dark:bg-white/[0.03] sm:px-6 sm:pt-6&quot;&gt;
+      &lt;div className=&quot;flex flex-col gap-5 mb-6 sm:flex-row sm:justify-between&quot;&gt;
+        &lt;div className=&quot;w-full&quot;&gt;
+          &lt;h3 className=&quot;text-lg font-semibold text-gray-800 dark:text-white/90&quot;&gt;
+            Statistics
+          &lt;/h3&gt;
+          &lt;p className=&quot;mt-1 text-gray-500 text-theme-sm dark:text-gray-400&quot;&gt;
+            Target you’ve set for each month
+          &lt;/p&gt;
+        &lt;/div&gt;
+        &lt;div className=&quot;flex items-start w-full gap-3 sm:justify-end&quot;&gt;
+          &lt;ChartTab /&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+
+      &lt;div className=&quot;max-w-full overflow-x-auto custom-scrollbar&quot;&gt;
+        &lt;div className=&quot;min-w-[1000px] xl:min-w-full&quot;&gt;
+          &lt;Chart options={options} series={series} type=&quot;area&quot; height={310} /&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

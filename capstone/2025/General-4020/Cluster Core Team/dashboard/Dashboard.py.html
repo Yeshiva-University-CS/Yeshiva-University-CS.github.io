@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/General-4020 from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/General-4020 from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">General-4020</a> / <a href="../index.html">Cluster Core Team</a> / <a href="index.html">dashboard</a> / <span>Dashboard.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/General-4020</code>, commit <code>4937a2dde3ff</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">1169 lines · 49.1 KB · <a href="Dashboard.py">View raw file</a></p>
+            <pre class="code-view"><code>import streamlit as st
+import subprocess
+import json
+import time
+import pandas as pd
+import altair as alt
+from datetime import datetime
+from datetime import timedelta
+import random
+import re
+
+st.set_page_config(
+    page_title=&quot;Node Cluster Dashboard&quot;,
+    layout=&quot;wide&quot;,
+    initial_sidebar_state=&quot;expanded&quot;
+)
+
+# Custom CSS for styling
+st.markdown(&quot;&quot;&quot;
+&lt;style&gt;
+    /* Custom styles for the entire dashboard */
+    .main .block-container {
+        padding-top: 1rem;
+    }
+    .stButton button {
+        width: 100%;
+    }
+    .metric-box {
+        background-color: #f8f9fa;
+        border-radius: 5px;
+        padding: 10px;
+        margin-bottom: 10px;
+        border-left: 4px solid #007bff;
+    }
+    
+    /* Status color classes */
+    .overloaded {
+        color: #FFFFFF !important;
+        background-color: #dc3545 !important;
+    }
+    .warning {
+        color: #212529 !important;
+        background-color: #ffc107 !important;
+    }
+    .overloaded-text {
+        color: #dc3545 !important;
+        font-weight: bold;
+    }
+    .warning-text {
+        color: #ff8c00 !important;
+        font-weight: bold;
+    }
+    
+    /* Style for alert icons */
+    .alert-icon { font-size: 16px; margin-right: 5px; }
+    
+    /* Card styles */
+    .node-card {
+        border: 1px solid #ccc;
+        border-radius: 10px;
+        padding: 15px;
+        margin-bottom: 15px;
+        transition: all 0.3s ease;
+        background-color: #f5f9ff;
+    }
+    .node-card:hover {
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        background-color: #e9f2ff;
+    }
+    .node-card.overloaded {
+        border-left: 4px solid #dc3545 !important;
+        background-color: #f8d7da !important;
+    }
+    .node-card.warning {
+        border-left: 4px solid #ffc107 !important;
+        background-color: #fff3cd !important;
+    }
+    
+    /* Job info card styles */
+    .job-card {
+        border: 1px solid #ddd;
+        border-radius: 10px;
+        padding: 15px;
+        margin-bottom: 15px;
+        transition: all 0.3s ease;
+        background-color: #f9f9f9;
+        color: black;
+    }
+    .job-card:hover {
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        background-color: #f0f0f0;
+    }
+    
+    /* Reset all text coloring for base state */
+    .job-card p {
+        color: #333333;
+    }
+    .job-card p strong {
+        color: #333333;
+    }
+    
+    /* Resource status colors - with !important for priority */
+    .job-card p.resource-critical {
+        color: #dc3545 !important;
+        font-weight: bold !important;
+    }
+    .job-card p.resource-warning {
+        color: #ffc107 !important;
+        font-weight: bold !important;
+    }
+    .job-card p.resource-critical strong {
+        color: #dc3545 !important;
+    }
+    .job-card p.resource-warning strong {
+        color: #ffc107 !important;
+    }
+    
+    /* Alert box styles */
+    .warning {
+        color: #856404;
+        background-color: #fff3cd;
+        border-color: #ffeeba;
+        padding: 10px;
+        border-radius: 5px;
+        margin-bottom: 10px;
+    }
+    .critical {
+        color: #721c24;
+        background-color: #f8d7da;
+        border-color: #f5c6cb;
+        padding: 10px;
+        border-radius: 5px;
+        margin-bottom: 10px;
+    }
+    
+    /* Navigation elements */
+    .nav-link {
+        display: inline-block;
+        padding: 0.5rem 1rem;
+        margin: 0.5rem 0;
+        background-color: #f0f0f0;
+        border-radius: 4px;
+        text-decoration: none;
+        color: #333;
+        transition: background-color 0.2s ease;
+    }
+    .nav-link:hover {
+        background-color: #e0e0e0;
+    }
+&lt;/style&gt;
+&quot;&quot;&quot;, unsafe_allow_html=True)
+
+# Define etcd node endpoints
+NODES = {
+    &quot;etcd1&quot;: &quot;http://localhost:2379&quot;,
+    &quot;etcd2&quot;: &quot;http://localhost:22379&quot;,
+    &quot;etcd3&quot;: &quot;http://localhost:32379&quot;
+    # You can add more nodes here and the dashboard will scale dynamically
+    # &quot;etcd4&quot;: &quot;http://localhost:42379&quot;,
+    # ...
+    # &quot;etcd12&quot;: &quot;http://localhost:122379&quot;
+}
+
+# =================================
+# DATA LAYER (BACKEND FUNCTIONS)
+# =================================
+
+# Function to run etcdctl command
+def run_etcdctl(node, command):
+    try:
+        full_command = f&quot;docker exec {node} etcdctl --endpoints=http://{node}:2379 {command}&quot;
+        result = subprocess.run(full_command, shell=True, capture_output=True, text=True)
+        return result.stdout.strip(), result.returncode == 0
+    except Exception as e:
+        return str(e), False
+
+# Function to get all keys with a specific prefix
+def get_keys_with_prefix(node, prefix):
+    keys_output, success = run_etcdctl(node, f&quot;get {prefix} --prefix=true&quot;)
+    if not success or not keys_output:
+        return []
+    
+    # Parse the output - etcdctl returns key-value pairs as alternating lines
+    lines = keys_output.splitlines()
+    result = []
+    
+    i = 0
+    while i &lt; len(lines):
+        if i + 1 &lt; len(lines):
+            key = lines[i]
+            value = lines[i + 1]
+            result.append((key, value))
+        i += 2
+    
+    return result
+
+# Function to check if node is healthy
+def check_node_health(node_name):
+    endpoint = NODES[node_name]
+    try:
+        full_command = f&quot;curl -s {endpoint}/health&quot;
+        result = subprocess.run(full_command, shell=True, capture_output=True, text=True)
+        response = result.stdout.strip()
+        return &quot;true&quot; in response, response
+    except Exception as e:
+        return False, str(e)
+
+# Function to get node metrics
+def get_node_metrics(node_name):
+    # Get allocated CPU metrics
+    cpu_allocated_keys = get_keys_with_prefix(node_name, f&quot;nodes/{node_name}/cpu/allocated&quot;)
+    cpu_allocated = {}
+    for key, value in cpu_allocated_keys:
+        # Extract the job name from the key
+        job_name = key.split(&#x27;/&#x27;)[-1]
+        # Check if the job belongs to this node (should contain node name in job name)
+        node_number = node_name.replace(&quot;etcd&quot;, &quot;&quot;)
+        if f&quot;node{node_number}-&quot; in job_name:
+            cpu_allocated[job_name] = float(value)
+    
+    # Get memory allocated metrics
+    memory_allocated_keys = get_keys_with_prefix(node_name, f&quot;nodes/{node_name}/memory/allocated&quot;)
+    memory_allocated = {}
+    for key, value in memory_allocated_keys:
+        job_name = key.split(&#x27;/&#x27;)[-1]
+        node_number = node_name.replace(&quot;etcd&quot;, &quot;&quot;)
+        if f&quot;node{node_number}-&quot; in job_name:
+            memory_allocated[job_name] = float(value)
+    
+    # Get disk allocated metrics
+    disk_allocated_keys = get_keys_with_prefix(node_name, f&quot;nodes/{node_name}/disk/allocated&quot;)
+    disk_allocated = {}
+    for key, value in disk_allocated_keys:
+        job_name = key.split(&#x27;/&#x27;)[-1]
+        node_number = node_name.replace(&quot;etcd&quot;, &quot;&quot;)
+        if f&quot;node{node_number}-&quot; in job_name:
+            disk_allocated[job_name] = float(value)
+    
+    # Get CPU usage metrics
+    cpu_keys = get_keys_with_prefix(node_name, f&quot;nodes/{node_name}/cpu&quot;)
+    cpu_data = {}
+    for key, value in cpu_keys:
+        # Extract the job name from the key
+        job_name = key.split(&#x27;/&#x27;)[-1]
+        # Check if the job belongs to this node (should contain node name in job name)
+        node_number = node_name.replace(&quot;etcd&quot;, &quot;&quot;)
+        if f&quot;node{node_number}-&quot; in job_name:
+            # Skip if this is an allocated key
+            if &#x27;/allocated/&#x27; in key:
+                continue
+            # Skip if this is using the new usage/ path but isn&#x27;t for this job specifically
+            if &#x27;/usage/&#x27; in key and job_name not in key:
+                continue
+            cpu_data[job_name] = float(value)
+    
+    # Get memory metrics for this specific node
+    memory_keys = get_keys_with_prefix(node_name, f&quot;nodes/{node_name}/memory&quot;)
+    memory_data = {}
+    for key, value in memory_keys:
+        job_name = key.split(&#x27;/&#x27;)[-1]
+        node_number = node_name.replace(&quot;etcd&quot;, &quot;&quot;)
+        # Skip allocated or unrelated usage keys
+        if &#x27;/allocated/&#x27; in key:
+            continue
+        if &#x27;/usage/&#x27; in key and job_name not in key:
+            continue
+        if f&quot;node{node_number}-&quot; in job_name:
+            memory_data[job_name] = float(value)
+    
+    # Get disk metrics for this specific node
+    disk_keys = get_keys_with_prefix(node_name, f&quot;nodes/{node_name}/disk&quot;)
+    disk_data = {}
+    for key, value in disk_keys:
+        job_name = key.split(&#x27;/&#x27;)[-1]
+        node_number = node_name.replace(&quot;etcd&quot;, &quot;&quot;)
+        # Skip allocated or unrelated usage keys
+        if &#x27;/allocated/&#x27; in key:
+            continue
+        if &#x27;/usage/&#x27; in key and job_name not in key:
+            continue
+        if f&quot;node{node_number}-&quot; in job_name:
+            disk_data[job_name] = float(value)
+    
+    # Get jobs running on this specific node
+    jobs_keys = get_keys_with_prefix(node_name, f&quot;nodes/{node_name}/jobs&quot;)
+    jobs_data = {}
+    for key, value in jobs_keys:
+        job_name = key.split(&#x27;/&#x27;)[-1]
+        node_number = node_name.replace(&quot;etcd&quot;, &quot;&quot;)
+        if f&quot;node{node_number}-&quot; in job_name:
+            jobs_data[job_name] = value
+    
+    return {
+        &quot;cpu&quot;: cpu_data,
+        &quot;memory&quot;: memory_data,
+        &quot;disk&quot;: disk_data,
+        &quot;jobs&quot;: jobs_data,
+        &quot;cpu_allocated&quot;: cpu_allocated,
+        &quot;memory_allocated&quot;: memory_allocated,
+        &quot;disk_allocated&quot;: disk_allocated
+    }
+
+# Function to check resource status (0=OK, 1=Warning, 2=Critical)
+def check_resource_status(usage, allocated):
+    if allocated == 0:  # Prevent division by zero
+        return 0
+    usage_percent = (usage / allocated) * 100
+    if usage_percent &gt;= 75:  # Changed from &gt; to &gt;= to catch exactly 75%
+        return 2  # Critical
+    elif usage_percent &gt;= 65:  # Changed from &gt; to &gt;= to catch exactly 65%
+        return 1  # Warning
+    return 0  # OK
+
+# Function to check if a resource is overloaded (usage &gt; 75% of allocation)
+def is_resource_overloaded(usage, allocated):
+    if allocated == 0:  # Prevent division by zero
+        return False
+    return (usage / allocated) &gt; 0.75
+
+# Function to check if a resource is in warning state (usage &gt; 65% of allocation)
+def is_resource_warning(usage, allocated):
+    if allocated == 0:  # Prevent division by zero
+        return False
+    usage_percent = (usage / allocated) * 100
+    return 65 &lt; usage_percent &lt;= 75
+
+# Function to check if a job has any overloaded resources and which ones
+def check_job_resources(metrics, job_name):
+    resource_status = {
+        &quot;cpu&quot;: 0,  # 0 = OK, 1 = Warning, 2 = Critical
+        &quot;memory&quot;: 0,
+        &quot;disk&quot;: 0,
+        &quot;has_warning&quot;: False,
+        &quot;has_critical&quot;: False
+    }
+    
+    # Check CPU status
+    if job_name in metrics.get(&quot;cpu_allocated&quot;, {}) and job_name in metrics.get(&quot;cpu&quot;, {}):
+        cpu_usage = metrics[&quot;cpu&quot;][job_name]
+        cpu_allocated = metrics[&quot;cpu_allocated&quot;][job_name]
+        resource_status[&quot;cpu&quot;] = check_resource_status(cpu_usage, cpu_allocated)
+    
+    # Check memory status
+    if job_name in metrics.get(&quot;memory_allocated&quot;, {}) and job_name in metrics.get(&quot;memory&quot;, {}):
+        memory_usage = metrics[&quot;memory&quot;][job_name]
+        memory_allocated = metrics[&quot;memory_allocated&quot;][job_name]
+        resource_status[&quot;memory&quot;] = check_resource_status(memory_usage, memory_allocated)
+    
+    # Check disk status
+    if job_name in metrics.get(&quot;disk_allocated&quot;, {}) and job_name in metrics.get(&quot;disk&quot;, {}):
+        disk_usage = metrics[&quot;disk&quot;][job_name]
+        disk_allocated = metrics[&quot;disk_allocated&quot;][job_name]
+        resource_status[&quot;disk&quot;] = check_resource_status(disk_usage, disk_allocated)
+    
+    # Set overall status flags
+    resource_status[&quot;has_warning&quot;] = any(status == 1 for status in [resource_status[&quot;cpu&quot;], resource_status[&quot;memory&quot;], resource_status[&quot;disk&quot;]])
+    resource_status[&quot;has_critical&quot;] = any(status == 2 for status in [resource_status[&quot;cpu&quot;], resource_status[&quot;memory&quot;], resource_status[&quot;disk&quot;]])
+    
+    return resource_status
+
+# Function to check if a job has any overloaded resources
+def is_job_overloaded(metrics, job_name):
+    resource_status = check_job_resources(metrics, job_name)
+    return resource_status[&quot;has_critical&quot;]
+
+# Function to check if a node is hosting any overloaded jobs and collect resource status
+def check_node_status(node_metrics):
+    node_status = {
+        &quot;resources&quot;: {
+            &quot;cpu&quot;: {&quot;warning&quot;: 0, &quot;critical&quot;: 0},
+            &quot;memory&quot;: {&quot;warning&quot;: 0, &quot;critical&quot;: 0},
+            &quot;disk&quot;: {&quot;warning&quot;: 0, &quot;critical&quot;: 0}
+        },
+        &quot;has_warning&quot;: False,
+        &quot;has_critical&quot;: False,
+        &quot;overloaded_jobs&quot;: []
+    }
+    
+    for job_name in node_metrics.get(&quot;jobs&quot;, {}):
+        resource_status = check_job_resources(node_metrics, job_name)
+        
+        # Track resource status across the node
+        if resource_status[&quot;cpu&quot;] == 1:
+            node_status[&quot;resources&quot;][&quot;cpu&quot;][&quot;warning&quot;] += 1
+        elif resource_status[&quot;cpu&quot;] == 2:
+            node_status[&quot;resources&quot;][&quot;cpu&quot;][&quot;critical&quot;] += 1
+        
+        if resource_status[&quot;memory&quot;] == 1:
+            node_status[&quot;resources&quot;][&quot;memory&quot;][&quot;warning&quot;] += 1
+        elif resource_status[&quot;memory&quot;] == 2:
+            node_status[&quot;resources&quot;][&quot;memory&quot;][&quot;critical&quot;] += 1
+        
+        if resource_status[&quot;disk&quot;] == 1:
+            node_status[&quot;resources&quot;][&quot;disk&quot;][&quot;warning&quot;] += 1
+        elif resource_status[&quot;disk&quot;] == 2:
+            node_status[&quot;resources&quot;][&quot;disk&quot;][&quot;critical&quot;] += 1
+        
+        # Track if this job has any issues
+        if resource_status[&quot;has_warning&quot;] or resource_status[&quot;has_critical&quot;]:
+            node_status[&quot;has_warning&quot;] |= resource_status[&quot;has_warning&quot;]
+            node_status[&quot;has_critical&quot;] |= resource_status[&quot;has_critical&quot;]
+            
+            if resource_status[&quot;has_critical&quot;]:
+                node_status[&quot;overloaded_jobs&quot;].append(job_name)
+    
+    return node_status
+
+# Function to check if a node is hosting any overloaded jobs
+def is_node_overloaded(node_metrics):
+    node_status = check_node_status(node_metrics)
+    return node_status[&quot;has_critical&quot;]
+
+# Function to get all nodes metrics with direct checking of resource status
+def get_all_nodes_metrics():
+    all_metrics = {}
+    for node_name in NODES.keys():
+        is_healthy, _ = check_node_health(node_name)
+        metrics = get_node_metrics(node_name) if is_healthy else {}
+        
+        # Check if this node has any overloaded jobs with direct percentage calculation
+        is_node_critical = False
+        is_node_warning = False
+        
+        if is_healthy:
+            # Check each job on this node
+            for job_name in metrics.get(&quot;jobs&quot;, {}):
+                if job_name in metrics.get(&quot;cpu_allocated&quot;, {}) and job_name in metrics.get(&quot;cpu&quot;, {}):
+                    cpu_usage = metrics[&quot;cpu&quot;][job_name]
+                    cpu_allocated = metrics[&quot;cpu_allocated&quot;][job_name]
+                    cpu_percentage = (cpu_usage / cpu_allocated * 100) if cpu_allocated &gt; 0 else 0
+                    if cpu_percentage &gt;= 75:
+                        is_node_critical = True
+                    elif cpu_percentage &gt;= 65:
+                        is_node_warning = True
+                
+                if job_name in metrics.get(&quot;memory_allocated&quot;, {}) and job_name in metrics.get(&quot;memory&quot;, {}):
+                    memory_usage = metrics[&quot;memory&quot;][job_name]
+                    memory_allocated = metrics[&quot;memory_allocated&quot;][job_name]
+                    memory_percentage = (memory_usage / memory_allocated * 100) if memory_allocated &gt; 0 else 0
+                    if memory_percentage &gt;= 75:
+                        is_node_critical = True
+                    elif memory_percentage &gt;= 65:
+                        is_node_warning = True
+                
+                if job_name in metrics.get(&quot;disk_allocated&quot;, {}) and job_name in metrics.get(&quot;disk&quot;, {}):
+                    disk_usage = metrics[&quot;disk&quot;][job_name]
+                    disk_allocated = metrics[&quot;disk_allocated&quot;][job_name]
+                    disk_percentage = (disk_usage / disk_allocated * 100) if disk_allocated &gt; 0 else 0
+                    if disk_percentage &gt;= 75:
+                        is_node_critical = True
+                    elif disk_percentage &gt;= 65:
+                        is_node_warning = True
+        
+        # Store results
+        all_metrics[node_name] = {
+            &quot;healthy&quot;: is_healthy,
+            &quot;metrics&quot;: metrics,
+            &quot;has_critical&quot;: is_node_critical,
+            &quot;has_warning&quot;: is_node_warning and not is_node_critical
+        }
+    
+    return all_metrics
+
+# =================================
+# STATE MANAGEMENT
+# =================================
+
+class DashboardState:
+    def __init__(self):
+        self.view = &quot;cluster&quot;
+        self.selected_node = None
+        self.selected_job = None
+        self.metrics_history = {}
+        self.all_metrics = {}
+        self.auto_refresh = False
+        self.refresh_interval = 5
+        self.last_refresh = datetime.now()
+    
+    def update_metrics(self):
+        # Get fresh metrics
+        self.all_metrics = get_all_nodes_metrics()
+        
+        # Update metrics history
+        timestamp = datetime.now()
+        
+        for node_name, node_data in self.all_metrics.items():
+            if node_data[&quot;healthy&quot;]:
+                if node_name not in self.metrics_history:
+                    self.metrics_history[node_name] = []
+                
+                metrics = node_data[&quot;metrics&quot;]
+                
+                # Calculate totals
+                cpu_total = sum(metrics.get(&quot;cpu&quot;, {}).values())
+                memory_total = sum(metrics.get(&quot;memory&quot;, {}).values())
+                disk_total = sum(metrics.get(&quot;disk&quot;, {}).values())
+                
+                history_entry = {
+                    &quot;timestamp&quot;: timestamp,
+                    &quot;cpu_total&quot;: cpu_total,
+                    &quot;memory_total&quot;: memory_total,
+                    &quot;disk_total&quot;: disk_total
+                }
+                
+                self.metrics_history[node_name].append(history_entry)
+                
+                # Keep only last 100 entries to avoid memory issues
+                if len(self.metrics_history[node_name]) &gt; 100:
+                    self.metrics_history[node_name].pop(0)
+        
+        self.last_refresh = datetime.now()
+    
+    def navigate_to_cluster(self):
+        self.view = &quot;cluster&quot;
+        self.selected_node = None
+        self.selected_job = None
+    
+    def navigate_to_node(self, node_name):
+        self.view = &quot;node&quot;
+        self.selected_node = node_name
+        self.selected_job = None
+    
+    def navigate_to_job(self, node_name, job_name):
+        self.view = &quot;job&quot;
+        self.selected_node = node_name
+        self.selected_job = job_name
+    
+    def maybe_auto_refresh(self):
+        if self.auto_refresh:
+            time_since_refresh = (datetime.now() - self.last_refresh).total_seconds()
+            if time_since_refresh &gt;= self.refresh_interval:
+                self.update_metrics()
+                return True
+        return False
+
+# Initialize the state
+if &#x27;dashboard_state&#x27; not in st.session_state:
+    st.session_state.dashboard_state = DashboardState()
+
+# Get state object for convenience
+state = st.session_state.dashboard_state
+
+# Update metrics if needed
+if not state.all_metrics:
+    state.update_metrics()
+
+# Auto-refresh check
+state.maybe_auto_refresh()
+
+# =================================
+# COMPONENT VIEWS
+# =================================
+
+def render_sidebar():
+    st.sidebar.header(&quot;Dashboard Controls&quot;)
+    
+    # Auto-refresh toggle
+    auto_refresh = st.sidebar.checkbox(&quot;Auto Refresh&quot;, value=state.auto_refresh)
+    refresh_interval = st.sidebar.slider(&quot;Refresh Interval (seconds)&quot;, 1, 30, state.refresh_interval)
+    
+    # Update state
+    state.auto_refresh = auto_refresh
+    state.refresh_interval = refresh_interval
+    
+    # Manual refresh button
+    if st.sidebar.button(&quot;Refresh Now&quot;):
+        state.update_metrics()
+    
+    # Auto-refresh countdown
+    if state.auto_refresh:
+        time_since_refresh = (datetime.now() - state.last_refresh).total_seconds()
+        time_remaining = max(0, state.refresh_interval - time_since_refresh)
+        st.sidebar.write(f&quot;Next refresh in: {time_remaining:.1f} seconds&quot;)
+    
+    # Display last refresh time
+    st.sidebar.markdown(&quot;---&quot;)
+    st.sidebar.write(f&quot;Last refreshed: {state.last_refresh.strftime(&#x27;%H:%M:%S&#x27;)}&quot;)
+    st.sidebar.write(f&quot;Dashboard version: 2.0.0&quot;)
+    
+    # Add navigation shortcuts
+    st.sidebar.markdown(&quot;---&quot;)
+    st.sidebar.subheader(&quot;Navigation&quot;)
+    if st.sidebar.button(&quot;Cluster Overview&quot;):
+        state.navigate_to_cluster()
+        st.rerun()
+    
+    if state.view != &quot;cluster&quot;:
+        if st.sidebar.button(f&quot;Back to Cluster&quot;):
+            state.navigate_to_cluster()
+            st.rerun()
+    
+    if state.view == &quot;job&quot; and state.selected_node:
+        if st.sidebar.button(f&quot;Back to {state.selected_node}&quot;):
+            state.navigate_to_node(state.selected_node)
+            st.rerun()
+
+def render_cluster_view():
+    st.header(&quot;Cluster Health&quot;)
+    
+    # Calculate number of columns based on number of nodes
+    num_nodes = len(NODES)
+    nodes_per_row = 4  # Show 4 nodes per row
+    
+    # Create rows based on number of nodes
+    for i in range(0, num_nodes, nodes_per_row):
+        cols = st.columns(min(nodes_per_row, num_nodes - i))
+        
+        for j, node_name in enumerate(list(NODES.keys())[i:i+nodes_per_row]):
+            if j &lt; len(cols):  # Ensure we don&#x27;t exceed the number of columns
+                with cols[j]:
+                    # Get node status directly from all_metrics
+                    is_healthy = state.all_metrics[node_name][&quot;healthy&quot;]
+                    has_critical = state.all_metrics[node_name].get(&quot;has_critical&quot;, False)
+                    has_warning = state.all_metrics[node_name].get(&quot;has_warning&quot;, False)
+                    
+                    # Set status text based on health and resource status
+                    if not is_healthy:
+                        status_text = &quot;Unhealthy&quot;
+                        health_color = &quot;red&quot;
+                    elif has_critical:
+                        status_text = &quot;Resource Critical&quot;
+                        health_color = &quot;red&quot;
+                    elif has_warning:
+                        status_text = &quot;Resource Warning&quot; 
+                        health_color = &quot;orange&quot;
+                    else:
+                        status_text = &quot;Healthy&quot;
+                        health_color = &quot;green&quot;
+                    
+                    # Set node card class
+                    node_card_class = &quot;&quot;
+                    if not is_healthy:
+                        node_card_class = &quot;overloaded&quot;
+                    elif has_critical:
+                        node_card_class = &quot;overloaded&quot;
+                    elif has_warning:
+                        node_card_class = &quot;warning&quot;
+                    
+                    # Generate resource summary for nodes with issues
+                    resource_summary = &quot;&quot;
+                    if is_healthy and (has_critical or has_warning):
+                        metrics = state.all_metrics[node_name][&quot;metrics&quot;]
+                        resource_summary = &quot;&lt;p&gt;&lt;strong&gt;Resource Status:&lt;/strong&gt;&lt;/p&gt;&lt;ul style=&#x27;margin: 0; padding-left: 20px;&#x27;&gt;&quot;
+                        
+                        # Check each job for resource issues
+                        cpu_critical = 0
+                        cpu_warning = 0
+                        memory_critical = 0
+                        memory_warning = 0
+                        disk_critical = 0
+                        disk_warning = 0
+                        
+                        for job_name in metrics.get(&quot;jobs&quot;, {}):
+                            # CPU check
+                            if job_name in metrics.get(&quot;cpu_allocated&quot;, {}) and job_name in metrics.get(&quot;cpu&quot;, {}):
+                                cpu_usage = metrics[&quot;cpu&quot;][job_name]
+                                cpu_allocated = metrics[&quot;cpu_allocated&quot;][job_name]
+                                cpu_percentage = (cpu_usage / cpu_allocated * 100) if cpu_allocated &gt; 0 else 0
+                                if cpu_percentage &gt;= 75:
+                                    cpu_critical += 1
+                                elif cpu_percentage &gt;= 65:
+                                    cpu_warning += 1
+                            
+                            # Memory check
+                            if job_name in metrics.get(&quot;memory_allocated&quot;, {}) and job_name in metrics.get(&quot;memory&quot;, {}):
+                                memory_usage = metrics[&quot;memory&quot;][job_name]
+                                memory_allocated = metrics[&quot;memory_allocated&quot;][job_name]
+                                memory_percentage = (memory_usage / memory_allocated * 100) if memory_allocated &gt; 0 else 0
+                                if memory_percentage &gt;= 75:
+                                    memory_critical += 1
+                                elif memory_percentage &gt;= 65:
+                                    memory_warning += 1
+                            
+                            # Disk check
+                            if job_name in metrics.get(&quot;disk_allocated&quot;, {}) and job_name in metrics.get(&quot;disk&quot;, {}):
+                                disk_usage = metrics[&quot;disk&quot;][job_name]
+                                disk_allocated = metrics[&quot;disk_allocated&quot;][job_name]
+                                disk_percentage = (disk_usage / disk_allocated * 100) if disk_allocated &gt; 0 else 0
+                                if disk_percentage &gt;= 75:
+                                    disk_critical += 1
+                                elif disk_percentage &gt;= 65:
+                                    disk_warning += 1
+                        
+                        # Add resource summary details
+                        if cpu_critical &gt; 0:
+                            resource_summary += f&quot;&lt;li&gt;&lt;span style=&#x27;color: red;&#x27;&gt;CPU Critical: {cpu_critical} jobs&lt;/span&gt;&lt;/li&gt;&quot;
+                        elif cpu_warning &gt; 0:
+                            resource_summary += f&quot;&lt;li&gt;&lt;span style=&#x27;color: orange;&#x27;&gt;CPU Warning: {cpu_warning} jobs&lt;/span&gt;&lt;/li&gt;&quot;
+                        
+                        if memory_critical &gt; 0:
+                            resource_summary += f&quot;&lt;li&gt;&lt;span style=&#x27;color: red;&#x27;&gt;Memory Critical: {memory_critical} jobs&lt;/span&gt;&lt;/li&gt;&quot;
+                        elif memory_warning &gt; 0:
+                            resource_summary += f&quot;&lt;li&gt;&lt;span style=&#x27;color: orange;&#x27;&gt;Memory Warning: {memory_warning} jobs&lt;/span&gt;&lt;/li&gt;&quot;
+                        
+                        if disk_critical &gt; 0:
+                            resource_summary += f&quot;&lt;li&gt;&lt;span style=&#x27;color: red;&#x27;&gt;Disk Critical: {disk_critical} jobs&lt;/span&gt;&lt;/li&gt;&quot;
+                        elif disk_warning &gt; 0:
+                            resource_summary += f&quot;&lt;li&gt;&lt;span style=&#x27;color: orange;&#x27;&gt;Disk Warning: {disk_warning} jobs&lt;/span&gt;&lt;/li&gt;&quot;
+                        
+                        resource_summary += &quot;&lt;/ul&gt;&quot;
+                    
+                    # Create node card with status
+                    st.markdown(f&quot;&quot;&quot;
+                    &lt;div class=&quot;node-card {node_card_class}&quot;&gt;
+                        &lt;h3&gt;{node_name}&lt;/h3&gt;
+                        &lt;p style=&quot;color: {health_color}; font-weight: bold;&quot;&gt;{status_text}&lt;/p&gt;
+                        &lt;p&gt;Endpoint: {NODES[node_name]}&lt;/p&gt;
+                        {resource_summary}
+                    &lt;/div&gt;
+                    &quot;&quot;&quot;, unsafe_allow_html=True)
+                    
+                    # Direct button that sets state and triggers rerun
+                    if st.button(f&quot;Select {node_name}&quot;, key=f&quot;select_{node_name}&quot;, use_container_width=True):
+                        state.navigate_to_node(node_name)
+                        st.rerun()
+    
+    # Display aggregate metrics
+    st.header(&quot;Cluster Resource Usage&quot;)
+    
+    # Create a DataFrame for the metrics
+    metrics_df = []
+    for node_name, node_data in state.all_metrics.items():
+        if node_data[&quot;healthy&quot;]:
+            metrics = node_data[&quot;metrics&quot;]
+            cpu_total = sum(metrics.get(&quot;cpu&quot;, {}).values())
+            memory_total = sum(metrics.get(&quot;memory&quot;, {}).values())
+            disk_total = sum(metrics.get(&quot;disk&quot;, {}).values())
+            
+            metrics_df.append({
+                &quot;Node&quot;: node_name,
+                &quot;CPU Usage (%)&quot;: cpu_total,
+                &quot;Memory Usage (MB)&quot;: memory_total,
+                &quot;Disk Usage (GB)&quot;: disk_total,
+                &quot;Running Jobs&quot;: len(metrics.get(&quot;jobs&quot;, {}))
+            })
+    
+    if metrics_df:
+        # Display as a table
+        st.dataframe(pd.DataFrame(metrics_df), use_container_width=True)
+        
+        # Create a chart for resource usage
+        chart_data = pd.DataFrame(metrics_df)
+        
+        # CPU Chart
+        cpu_chart = alt.Chart(chart_data).mark_bar().encode(
+            x=alt.X(&#x27;Node:N&#x27;, title=&#x27;Node&#x27;),
+            y=alt.Y(&#x27;CPU Usage (%):Q&#x27;, title=&#x27;CPU Usage (%)&#x27;),
+            color=alt.Color(&#x27;Node:N&#x27;, legend=None)
+        ).properties(
+            title=&#x27;CPU Usage by Node&#x27;,
+            height=200
+        )
+        
+        # Memory Chart
+        memory_chart = alt.Chart(chart_data).mark_bar().encode(
+            x=alt.X(&#x27;Node:N&#x27;, title=&#x27;Node&#x27;),
+            y=alt.Y(&#x27;Memory Usage (MB):Q&#x27;, title=&#x27;Memory Usage (MB)&#x27;),
+            color=alt.Color(&#x27;Node:N&#x27;, legend=None)
+        ).properties(
+            title=&#x27;Memory Usage by Node&#x27;,
+            height=200
+        )
+        
+        # Disk Chart
+        disk_chart = alt.Chart(chart_data).mark_bar().encode(
+            x=alt.X(&#x27;Node:N&#x27;, title=&#x27;Node&#x27;),
+            y=alt.Y(&#x27;Disk Usage (GB):Q&#x27;, title=&#x27;Disk Usage (GB)&#x27;),
+            color=alt.Color(&#x27;Node:N&#x27;, legend=None)
+        ).properties(
+            title=&#x27;Disk Usage by Node&#x27;,
+            height=200
+        )
+        
+        # Display charts side by side
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            st.altair_chart(cpu_chart, use_container_width=True)
+        with col2:
+            st.altair_chart(memory_chart, use_container_width=True)
+        with col3:
+            st.altair_chart(disk_chart, use_container_width=True)
+    else:
+        st.info(&quot;No metrics data available yet. Please refresh or check node health.&quot;)
+
+def render_node_view():
+    node_name = state.selected_node
+    
+    # Add back button
+    if st.button(&quot;← Back to Cluster View&quot;, key=&quot;back_to_cluster&quot;, use_container_width=False):
+        state.navigate_to_cluster()
+        st.rerun()
+    
+    st.header(f&quot;{node_name} Details&quot;)
+    
+    if state.all_metrics[node_name][&quot;healthy&quot;]:
+        metrics = state.all_metrics[node_name][&quot;metrics&quot;]
+        
+        # Get node status
+        has_critical = state.all_metrics[node_name].get(&quot;has_critical&quot;, False)
+        has_warning = state.all_metrics[node_name].get(&quot;has_warning&quot;, False)
+        
+        # Set node status
+        if has_critical:
+            st.markdown(&quot;&quot;&quot;
+            &lt;div class=&quot;critical&quot;&gt;
+                &lt;h3&gt;⚠️ Alert: Critical Resource Usage Detected&lt;/h3&gt;
+                &lt;p&gt;One or more jobs on this node are using more than 75% of their allocated resources.&lt;/p&gt;
+            &lt;/div&gt;
+            &quot;&quot;&quot;, unsafe_allow_html=True)
+        elif has_warning:
+            st.markdown(&quot;&quot;&quot;
+            &lt;div class=&quot;warning&quot;&gt;
+                &lt;h3&gt;⚠️ Warning: High Resource Usage Detected&lt;/h3&gt;
+                &lt;p&gt;One or more jobs on this node are using more than 65% of their allocated resources.&lt;/p&gt;
+            &lt;/div&gt;
+            &quot;&quot;&quot;, unsafe_allow_html=True)
+        
+        # Display jobs running on the node as boxes
+        st.subheader(&quot;Running Jobs&quot;)
+        jobs_data = metrics.get(&quot;jobs&quot;, {})
+        
+        if jobs_data:
+            # Show jobs in a grid (4 jobs per row)
+            num_jobs = len(jobs_data)
+            jobs_per_row = 4
+            
+            # Create rows based on number of jobs
+            job_items = list(jobs_data.items())
+            for i in range(0, num_jobs, jobs_per_row):
+                job_cols = st.columns(min(jobs_per_row, num_jobs - i))
+                
+                for j, (job_name, job_type) in enumerate(job_items[i:i+jobs_per_row]):
+                    if j &lt; len(job_cols):  # Ensure we don&#x27;t exceed the number of columns
+                        with job_cols[j]:
+                            # Get resource usage for preview
+                            cpu_usage = metrics.get(&quot;cpu&quot;, {}).get(job_name, 0)
+                            memory_usage = metrics.get(&quot;memory&quot;, {}).get(job_name, 0)
+                            disk_usage = metrics.get(&quot;disk&quot;, {}).get(job_name, 0)
+                            cpu_allocated = metrics.get(&quot;cpu_allocated&quot;, {}).get(job_name, 100)  # Default to 100% if not set
+                            memory_allocated = metrics.get(&quot;memory_allocated&quot;, {}).get(job_name, 1000)  # Default to 1GB if not set
+                            disk_allocated = metrics.get(&quot;disk_allocated&quot;, {}).get(job_name, 10)  # Default to 10GB if not set
+                            
+                            # Calculate usage percentages
+                            cpu_percentage = (cpu_usage / cpu_allocated * 100) if cpu_allocated &gt; 0 else 0
+                            memory_percentage = (memory_usage / memory_allocated * 100) if memory_allocated &gt; 0 else 0
+                            disk_percentage = (disk_usage / disk_allocated * 100) if disk_allocated &gt; 0 else 0
+                            
+                            # Check each resource percentage for status
+                            cpu_class = &quot;&quot;
+                            memory_class = &quot;&quot;
+                            disk_class = &quot;&quot;
+                            
+                            # Add warning icon indicators
+                            cpu_indicator = &quot;&quot;
+                            memory_indicator = &quot;&quot;
+                            disk_indicator = &quot;&quot;
+                            
+                            if cpu_percentage &gt;= 75:
+                                cpu_class = &quot;resource-critical&quot;
+                                cpu_indicator = &quot;⚠️ &quot;
+                            elif cpu_percentage &gt;= 65:
+                                cpu_class = &quot;resource-warning&quot;
+                                cpu_indicator = &quot;⚠️ &quot;
+                                
+                            if memory_percentage &gt;= 75:
+                                memory_class = &quot;resource-critical&quot;
+                                memory_indicator = &quot;⚠️ &quot;
+                            elif memory_percentage &gt;= 65:
+                                memory_class = &quot;resource-warning&quot;
+                                memory_indicator = &quot;⚠️ &quot;
+                                
+                            if disk_percentage &gt;= 75:
+                                disk_class = &quot;resource-critical&quot;
+                                disk_indicator = &quot;⚠️ &quot;
+                            elif disk_percentage &gt;= 65:
+                                disk_class = &quot;resource-warning&quot;
+                                disk_indicator = &quot;⚠️ &quot;
+                            
+                            # Generate job card HTML with resource-specific coloring
+                            job_card = f&quot;&quot;&quot;
+                            &lt;div class=&quot;job-card&quot;&gt;
+                                &lt;h3 style=&quot;color: #0066cc; margin-bottom: 10px;&quot;&gt;{job_name}&lt;/h3&gt;
+                                &lt;p&gt;&lt;strong&gt;Type:&lt;/strong&gt; {job_type}&lt;/p&gt;
+                                &lt;p class=&quot;{cpu_class}&quot;&gt;&lt;strong&gt;CPU:&lt;/strong&gt; {cpu_indicator}{cpu_usage:.1f}/{cpu_allocated:.1f} ({cpu_percentage:.1f}%)&lt;/p&gt;
+                                &lt;p class=&quot;{memory_class}&quot;&gt;&lt;strong&gt;Memory:&lt;/strong&gt; {memory_indicator}{memory_usage:.1f}/{memory_allocated:.1f} MB ({memory_percentage:.1f}%)&lt;/p&gt;
+                                &lt;p class=&quot;{disk_class}&quot;&gt;&lt;strong&gt;Disk:&lt;/strong&gt; {disk_indicator}{disk_usage:.1f}/{disk_allocated:.1f} GB ({disk_percentage:.1f}%)&lt;/p&gt;
+                            &lt;/div&gt;
+                            &quot;&quot;&quot;
+                            st.markdown(job_card, unsafe_allow_html=True)
+                            
+                            # Direct button that sets state and triggers rerun
+                            if st.button(f&quot;View {job_name}&quot;, key=f&quot;job_{job_name}&quot;, use_container_width=True):
+                                state.navigate_to_job(node_name, job_name)
+                                st.rerun()
+
+            # Add a summary of resource alerts for this node
+            node_status = check_node_status(metrics)
+            
+            if node_status[&quot;has_critical&quot;] or node_status[&quot;has_warning&quot;]:
+                alert_type = &quot;critical&quot; if node_status[&quot;has_critical&quot;] else &quot;warning&quot;
+                alert_title = &quot;⚠️ Alert: Overloaded Resources Detected&quot; if node_status[&quot;has_critical&quot;] else &quot;⚠️ Warning: Resources Approaching Threshold&quot;
+                
+                resource_details = &quot;&lt;ul&gt;&quot;
+                if node_status[&quot;resources&quot;][&quot;cpu&quot;][&quot;critical&quot;] &gt; 0:
+                    resource_details += f&quot;&lt;li&gt;&lt;strong&gt;CPU Critical:&lt;/strong&gt; {node_status[&#x27;resources&#x27;][&#x27;cpu&#x27;][&#x27;critical&#x27;]} jobs exceeding 75% utilization&lt;/li&gt;&quot;
+                elif node_status[&quot;resources&quot;][&quot;cpu&quot;][&quot;warning&quot;] &gt; 0:
+                    resource_details += f&quot;&lt;li&gt;&lt;strong&gt;CPU Warning:&lt;/strong&gt; {node_status[&#x27;resources&#x27;][&#x27;cpu&#x27;][&#x27;warning&#x27;]} jobs exceeding 65% utilization&lt;/li&gt;&quot;
+                
+                if node_status[&quot;resources&quot;][&quot;memory&quot;][&quot;critical&quot;] &gt; 0:
+                    resource_details += f&quot;&lt;li&gt;&lt;strong&gt;Memory Critical:&lt;/strong&gt; {node_status[&#x27;resources&#x27;][&#x27;memory&#x27;][&#x27;critical&#x27;]} jobs exceeding 75% utilization&lt;/li&gt;&quot;
+                elif node_status[&quot;resources&quot;][&quot;memory&quot;][&quot;warning&quot;] &gt; 0:
+                    resource_details += f&quot;&lt;li&gt;&lt;strong&gt;Memory Warning:&lt;/strong&gt; {node_status[&#x27;resources&#x27;][&#x27;memory&#x27;][&#x27;warning&#x27;]} jobs exceeding 65% utilization&lt;/li&gt;&quot;
+                
+                if node_status[&quot;resources&quot;][&quot;disk&quot;][&quot;critical&quot;] &gt; 0:
+                    resource_details += f&quot;&lt;li&gt;&lt;strong&gt;Disk Critical:&lt;/strong&gt; {node_status[&#x27;resources&#x27;][&#x27;disk&#x27;][&#x27;critical&#x27;]} jobs exceeding 75% utilization&lt;/li&gt;&quot;
+                elif node_status[&quot;resources&quot;][&quot;disk&quot;][&quot;warning&quot;] &gt; 0:
+                    resource_details += f&quot;&lt;li&gt;&lt;strong&gt;Disk Warning:&lt;/strong&gt; {node_status[&#x27;resources&#x27;][&#x27;disk&#x27;][&#x27;warning&#x27;]} jobs exceeding 65% utilization&lt;/li&gt;&quot;
+                resource_details += &quot;&lt;/ul&gt;&quot;
+                
+                st.markdown(f&quot;&quot;&quot;
+                &lt;div class=&quot;{alert_type}&quot;&gt;
+                    &lt;h3&gt;{alert_title}&lt;/h3&gt;
+                    {resource_details}
+                &lt;/div&gt;
+                &quot;&quot;&quot;, unsafe_allow_html=True)
+        else:
+            st.info(f&quot;No jobs running on {node_name}.&quot;)
+        
+        # Display historical metrics for this node
+        st.subheader(&quot;Resource Usage Over Time&quot;)
+        
+        if node_name in state.metrics_history and state.metrics_history[node_name]:
+            history_df = pd.DataFrame(state.metrics_history[node_name][-20:])  # Last 20 entries
+            history_df[&#x27;formatted_time&#x27;] = history_df[&#x27;timestamp&#x27;].dt.strftime(&#x27;%H:%M:%S&#x27;)
+            
+            # CPU history chart
+            cpu_history = alt.Chart(history_df).mark_line().encode(
+                x=alt.X(&#x27;formatted_time:N&#x27;, title=&#x27;Time&#x27;, sort=None),
+                y=alt.Y(&#x27;cpu_total:Q&#x27;, title=&#x27;CPU Usage (%)&#x27;),
+                tooltip=[&#x27;formatted_time&#x27;, &#x27;cpu_total&#x27;]
+            ).properties(
+                title=&#x27;CPU Usage History&#x27;,
+                height=200
+            )
+            
+            # Memory history chart
+            memory_history = alt.Chart(history_df).mark_line().encode(
+                x=alt.X(&#x27;formatted_time:N&#x27;, title=&#x27;Time&#x27;, sort=None),
+                y=alt.Y(&#x27;memory_total:Q&#x27;, title=&#x27;Memory Usage (MB)&#x27;),
+                tooltip=[&#x27;formatted_time&#x27;, &#x27;memory_total&#x27;]
+            ).properties(
+                title=&#x27;Memory Usage History&#x27;,
+                height=200
+            )
+            
+            # Disk history chart
+            disk_history = alt.Chart(history_df).mark_line().encode(
+                x=alt.X(&#x27;formatted_time:N&#x27;, title=&#x27;Time&#x27;, sort=None),
+                y=alt.Y(&#x27;disk_total:Q&#x27;, title=&#x27;Disk Usage (GB)&#x27;),
+                tooltip=[&#x27;formatted_time&#x27;, &#x27;disk_total&#x27;]
+            ).properties(
+                title=&#x27;Disk Usage History&#x27;,
+                height=200
+            )
+            
+            col1, col2 = st.columns(2)
+            with col1:
+                st.altair_chart(cpu_history, use_container_width=True)
+                st.altair_chart(disk_history, use_container_width=True)
+            with col2:
+                st.altair_chart(memory_history, use_container_width=True)
+        else:
+            st.info(&quot;No historical data available yet. Wait for a few refresh cycles.&quot;)
+    else:
+        st.error(f&quot;{node_name} is currently unhealthy or unavailable.&quot;)
+
+def render_job_view():
+    node_name = state.selected_node
+    job_name = state.selected_job
+    
+    # Add back buttons
+    col1, col2 = st.columns([1, 3])
+    with col1:
+        if st.button(&quot;← Back to Cluster View&quot;, key=&quot;back_to_cluster_from_job&quot;):
+            state.navigate_to_cluster()
+            st.rerun()
+    with col2:
+        if st.button(f&quot;← Back to {node_name}&quot;, key=&quot;back_to_node&quot;):
+            state.navigate_to_node(node_name)
+            st.rerun()
+    
+    st.header(f&quot;Job Details: {job_name}&quot;)
+    
+    if state.all_metrics[node_name][&quot;healthy&quot;]:
+        metrics = state.all_metrics[node_name][&quot;metrics&quot;]
+        jobs_data = metrics.get(&quot;jobs&quot;, {})
+        
+        if job_name in jobs_data:
+            job_type = jobs_data[job_name]
+            
+            # Get resource usage for this job
+            cpu_usage = metrics.get(&quot;cpu&quot;, {}).get(job_name, 0)
+            memory_usage = metrics.get(&quot;memory&quot;, {}).get(job_name, 0)
+            cpu_allocated = metrics.get(&quot;cpu_allocated&quot;, {}).get(job_name, 100)
+            memory_allocated = metrics.get(&quot;memory_allocated&quot;, {}).get(job_name, 1000)
+            disk_allocated = metrics.get(&quot;disk_allocated&quot;, {}).get(job_name, 10)
+            disk_usage = metrics.get(&quot;disk&quot;, {}).get(job_name, 0)
+            
+            # Calculate usage percentages
+            cpu_percentage = (cpu_usage / cpu_allocated * 100) if cpu_allocated &gt; 0 else 0
+            memory_percentage = (memory_usage / memory_allocated * 100) if memory_allocated &gt; 0 else 0
+            disk_percentage = (disk_usage / disk_allocated * 100) if disk_allocated &gt; 0 else 0
+            
+            # Determine if any resources are critical or warning
+            has_critical = cpu_percentage &gt;= 75 or memory_percentage &gt;= 75 or disk_percentage &gt;= 75
+            has_warning = (not has_critical) and ((cpu_percentage &gt;= 65) or (memory_percentage &gt;= 65) or (disk_percentage &gt;= 65))
+            
+            # Create job info card with proper status
+            job_status_text = &quot;Resource Critical&quot; if has_critical else &quot;Resource Warning&quot; if has_warning else &quot;Healthy&quot;
+            status_color = &quot;red&quot; if has_critical else &quot;orange&quot; if has_warning else &quot;green&quot;
+            status_text_color = &quot;white&quot; if has_critical else status_color
+            
+            st.markdown(f&quot;&quot;&quot;
+            &lt;div class=&quot;job-card&quot;&gt;
+                &lt;h3&gt;{job_name}&lt;/h3&gt;
+                &lt;p&gt;&lt;strong&gt;Type:&lt;/strong&gt; {job_type}&lt;/p&gt;
+                &lt;p&gt;&lt;strong&gt;Node:&lt;/strong&gt; {node_name}&lt;/p&gt;
+                &lt;p&gt;&lt;strong&gt;Status:&lt;/strong&gt; &lt;span style=&quot;color: {status_color}; font-weight: bold;&quot;&gt;{job_status_text}&lt;/span&gt;&lt;/p&gt;
+            &lt;/div&gt;
+            &quot;&quot;&quot;, unsafe_allow_html=True)
+            
+            # Display resource warning/critical alert if needed
+            if has_critical or has_warning:
+                alert_type = &quot;critical&quot; if has_critical else &quot;warning&quot;
+                alert_title = &quot;⚠️ Alert: Resource Overload Detected&quot; if has_critical else &quot;⚠️ Warning: Resources Approaching Threshold&quot;
+                
+                resource_details = &quot;&lt;ul&gt;&quot;
+                if cpu_percentage &gt;= 75:
+                    resource_details += f&quot;&lt;li&gt;&lt;strong&gt;CPU Critical:&lt;/strong&gt; {cpu_percentage:.1f}% usage exceeding 75% of allocation&lt;/li&gt;&quot;
+                elif cpu_percentage &gt;= 65:
+                    resource_details += f&quot;&lt;li&gt;&lt;strong&gt;CPU Warning:&lt;/strong&gt; {cpu_percentage:.1f}% usage exceeding 65% of allocation&lt;/li&gt;&quot;
+                
+                if memory_percentage &gt;= 75:
+                    resource_details += f&quot;&lt;li&gt;&lt;strong&gt;Memory Critical:&lt;/strong&gt; {memory_percentage:.1f}% usage exceeding 75% of allocation&lt;/li&gt;&quot;
+                elif memory_percentage &gt;= 65:
+                    resource_details += f&quot;&lt;li&gt;&lt;strong&gt;Memory Warning:&lt;/strong&gt; {memory_percentage:.1f}% usage exceeding 65% of allocation&lt;/li&gt;&quot;
+                
+                if disk_percentage &gt;= 75:
+                    resource_details += f&quot;&lt;li&gt;&lt;strong&gt;Disk Critical:&lt;/strong&gt; {disk_percentage:.1f}% usage exceeding 75% of allocation&lt;/li&gt;&quot;
+                elif disk_percentage &gt;= 65:
+                    resource_details += f&quot;&lt;li&gt;&lt;strong&gt;Disk Warning:&lt;/strong&gt; {disk_percentage:.1f}% usage exceeding 65% of allocation&lt;/li&gt;&quot;
+                resource_details += &quot;&lt;/ul&gt;&quot;
+                
+                st.markdown(f&quot;&quot;&quot;
+                &lt;div class=&quot;{alert_type}&quot;&gt;
+                    &lt;h3&gt;{alert_title}&lt;/h3&gt;
+                    {resource_details}
+                &lt;/div&gt;
+                &quot;&quot;&quot;, unsafe_allow_html=True)
+                
+            # Display resource metrics using custom HTML
+            st.subheader(&quot;Resource Usage&quot;)
+            metrics_cols = st.columns(3)
+            
+            with metrics_cols[0]:
+                cpu_color = &quot;red&quot; if cpu_percentage &gt;= 75 else &quot;#ffc107&quot; if cpu_percentage &gt;= 65 else &quot;green&quot;
+                st.markdown(f&quot;&quot;&quot;
+                &lt;div&gt;
+                    &lt;p style=&quot;margin-bottom: 0;&quot;&gt;CPU Usage&lt;/p&gt;
+                    &lt;h3 style=&quot;margin-top: 0;&quot;&gt;{cpu_usage:.1f}/{cpu_allocated:.1f}&lt;/h3&gt;
+                    &lt;p style=&quot;color: {cpu_color}; font-weight: bold;&quot;&gt;{cpu_percentage:.1f}%&lt;/p&gt;
+                &lt;/div&gt;
+                &quot;&quot;&quot;, unsafe_allow_html=True)
+            
+            with metrics_cols[1]:
+                memory_color = &quot;red&quot; if memory_percentage &gt;= 75 else &quot;#ffc107&quot; if memory_percentage &gt;= 65 else &quot;green&quot;
+                st.markdown(f&quot;&quot;&quot;
+                &lt;div&gt;
+                    &lt;p style=&quot;margin-bottom: 0;&quot;&gt;Memory Usage&lt;/p&gt;
+                    &lt;h3 style=&quot;margin-top: 0;&quot;&gt;{memory_usage:.1f}/{memory_allocated:.1f} MB&lt;/h3&gt;
+                    &lt;p style=&quot;color: {memory_color}; font-weight: bold;&quot;&gt;{memory_percentage:.1f}%&lt;/p&gt;
+                &lt;/div&gt;
+                &quot;&quot;&quot;, unsafe_allow_html=True)
+                
+            with metrics_cols[2]:
+                disk_color = &quot;red&quot; if disk_percentage &gt;= 75 else &quot;#ffc107&quot; if disk_percentage &gt;= 65 else &quot;green&quot;
+                st.markdown(f&quot;&quot;&quot;
+                &lt;div&gt;
+                    &lt;p style=&quot;margin-bottom: 0;&quot;&gt;Disk Usage&lt;/p&gt;
+                    &lt;h3 style=&quot;margin-top: 0;&quot;&gt;{disk_usage:.1f}/{disk_allocated:.1f} GB&lt;/h3&gt;
+                    &lt;p style=&quot;color: {disk_color}; font-weight: bold;&quot;&gt;{disk_percentage:.1f}%&lt;/p&gt;
+                &lt;/div&gt;
+                &quot;&quot;&quot;, unsafe_allow_html=True)
+            
+            # Detailed chart for this job&#x27;s resource usage (if available)
+            st.subheader(&quot;Resource Usage Visualization&quot;)
+            
+            # Create dummy data for demonstration (real implementation would track history per job)
+            if node_name in state.metrics_history and state.metrics_history[node_name]:
+                # For simplicity, we&#x27;ll generate sample data based on the current value
+                chart_data = []
+                history = state.metrics_history[node_name][-10:]  # Last 10 entries
+                
+                for i, entry in enumerate(history):
+                    # Generate slightly varying values based on current metrics
+                    cpu_var = cpu_usage * (0.9 + 0.2 * random.random())  # Vary by ±10%
+                    memory_var = memory_usage * (0.9 + 0.2 * random.random())
+                    disk_var = disk_usage * (0.95 + 0.1 * random.random())
+                    
+                    # Use actual timestamp with offset
+                    time_str = (entry[&quot;timestamp&quot;] - timedelta(minutes=i)).strftime(&#x27;%H:%M:%S&#x27;)
+                    
+                    chart_data.append({
+                        &quot;time&quot;: time_str,
+                        &quot;CPU (%)&quot;: cpu_var,
+                        &quot;Memory (MB)&quot;: memory_var,
+                        &quot;Disk (GB)&quot;: disk_var
+                    })
+                
+                # Convert to DataFrame for charting
+                df = pd.DataFrame(chart_data)
+                
+                # Display charts
+                st.line_chart(df.set_index(&#x27;time&#x27;)[[&#x27;CPU (%)&#x27;, &#x27;Memory (MB)&#x27;]])
+            else:
+                st.info(&quot;No historical data available for this job yet.&quot;)
+            
+            # Job management options
+            st.subheader(&quot;Job Management&quot;)
+            action_cols = st.columns(4)
+            with action_cols[0]:
+                if st.button(&quot;Restart Job&quot;, key=&quot;restart_job&quot;):
+                    st.success(f&quot;Simulated: {job_name} restart initiated&quot;)
+            with action_cols[1]:
+                if st.button(&quot;Stop Job&quot;, key=&quot;stop_job&quot;):
+                    st.error(f&quot;Simulated: {job_name} stop initiated&quot;)
+            with action_cols[2]:
+                if st.button(&quot;View Logs&quot;, key=&quot;view_logs&quot;):
+                    st.info(f&quot;Simulated: Fetching logs for {job_name}&quot;)
+            with action_cols[3]:
+                if st.button(&quot;Scale Resources&quot;, key=&quot;scale_resources&quot;):
+                    st.info(f&quot;Simulated: Resource scaling dialog for {job_name}&quot;)
+        else:
+            st.error(f&quot;Job {job_name} was not found or is no longer running.&quot;)
+    else:
+        st.error(f&quot;{node_name} is currently unhealthy or unavailable.&quot;)
+
+# =================================
+# MAIN APP RENDERING
+# =================================
+
+# Main dashboard title
+st.title(&quot;Node Cluster Dashboard&quot;)
+
+# Render sidebar
+render_sidebar()
+
+# Render the appropriate view based on state
+if state.view == &quot;cluster&quot;:
+    render_cluster_view()
+elif state.view == &quot;node&quot; and state.selected_node in NODES:
+    render_node_view()
+elif state.view == &quot;job&quot; and state.selected_node in NODES and state.selected_job:
+    render_job_view()
+else:
+    # If invalid state, reset to cluster view
+    state.navigate_to_cluster()
+    st.rerun()
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

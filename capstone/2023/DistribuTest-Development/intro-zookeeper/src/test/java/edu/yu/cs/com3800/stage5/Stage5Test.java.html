@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../../../../../index.html">intro-zookeeper</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">cs</a> / <a href="../index.html">com3800</a> / <a href="index.html">stage5</a> / <span>Stage5Test.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">205 lines · 7.1 KB · <a href="Stage5Test.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.cs.com3800.stage5;
+
+import org.junit.*;
+import java.util.*;
+import edu.yu.cs.com3800.Util;
+import java.util.concurrent.*;
+import java.net.http.HttpResponse;
+import static edu.yu.cs.com3800.stage5.HeartBeatGossipMonitor.*;
+
+public class Stage5Test {
+
+	private ZooKeeperServerCluster cluster;
+	private final int httpPort = 8888;
+	private final int waitDeadPeer = FAIL + 25000;
+
+	@BeforeClass
+	public static void beforeClass() {
+		System.out.println(&quot; &quot;);
+		System.out.println(&quot;= = = = = = = = = = = = = = = = = = = = = = = = = = = =&quot;);
+		System.out.println(&quot;Starting JUNIT Stage 5 Test at: &quot; + Util.getDate());
+		System.out.println(&quot;= = = = = = = = = = = = = = = = = = = = = = = = = = = =&quot;);
+		System.out.println(&quot; &quot;);
+	}
+
+	@AfterClass
+	public static void afterClass() {
+		System.out.println(&quot; &quot;);
+		System.out.println(&quot;= = = = = = = = = = = = = = = = = = = = = = = = = = = =&quot;);
+		System.out.println(&quot;Finished JUNIT Stage 5 Test at: &quot; + Util.getDate());
+		System.out.println(&quot;= = = = = = = = = = = = = = = = = = = = = = = = = = = =&quot;);
+		System.out.println(&quot; &quot;);
+	}
+
+	@Before
+	public void before() { System.out.println(&quot;---- Test Started at: &quot; + Util.getDate() + &quot; ----&quot;); }
+
+	@After
+	public void after() {
+		if (cluster != null) {
+			cluster.shutDownCluster();
+		}
+		System.out.println(&quot;\n---- Test Ended at: &quot; + Util.getDate() + &quot; ----\n&quot;);
+	}
+
+//	@Ignore
+	@Test(timeout = 20 * 60000)  // Starting Port: 7000 numberServers: 4
+	public void testSendingSingleClientRequest() {
+		int numberServers = 5;
+		int startingPort = 6000;
+		makeClusterAndStart(numberServers, startingPort, httpPort);
+		try {
+			Future&lt;HttpResponse&lt;String&gt;&gt; future = sendRequest();
+			System.out.println(getResponse(future).toString());
+		} catch (Exception e) {
+		} finally {
+			cluster.shutDownCluster();
+		}
+	}
+
+	@Test
+	public void sendFinalRequest() throws ExecutionException, InterruptedException{
+		Future&lt;HttpResponse&lt;String&gt;&gt; future = sendRequest();
+		System.out.println(getResponse(future).toString());
+	}
+
+	//////////////////////////////////////////////////
+
+	private long killLeader(ZooKeeperServerCluster cluster) {
+		try {
+			List&lt;ZooKeeperPeerServerImpl&gt; list = cluster.getServers();
+			ZooKeeperPeerServerImpl leader = cluster.getLeader();
+			list.remove(leader);
+			Long id = leader.getServerId();
+			System.out.println(&quot;\n ======== &quot; + getDate() + &quot; Force Shutting Down -- LEADER-ID-&quot; + id + &quot; ======== \n&quot;);
+			leader.shutdown();
+			return id;
+		} catch (NullPointerException e) {
+			return -1;
+		}
+	}
+
+	private long killFollower(ZooKeeperServerCluster cluster) {
+		List&lt;ZooKeeperPeerServerImpl&gt; list = cluster.getServers();
+		ZooKeeperPeerServerImpl s = list.get(0);
+		list.remove(s);
+
+		Long id = s.getServerId();
+		System.out.println(&quot;\n&quot; + getDate() + &quot; Force Shutting Down Server-ID-&quot; + id + &quot;\n&quot;);
+		s.shutdown();
+		return id;
+	}
+
+	private Queue&lt;Future&lt;HttpResponse&lt;String&gt;&gt;&gt; sendRequests(int numberOfRequests) {
+		System.out.println(&quot;\n ======== Sending &quot; + numberOfRequests + &quot; requests ======== \n&quot;);
+		Queue&lt;Future&lt;HttpResponse&lt;String&gt;&gt;&gt; futures = new LinkedList&lt;&gt;();
+		for (int i = 1; i &lt;= numberOfRequests; i++) futures.offer(new Client(&quot;localhost&quot;, httpPort).submitRequest(getValidClass(i)));
+		Assert.assertEquals(futures.size(), numberOfRequests);
+		return futures;
+	}
+
+	private Future&lt;HttpResponse&lt;String&gt;&gt; sendRequest() {
+		System.out.println(&quot;Sending request&quot;);
+		Client client = new Client(&quot;localhost&quot;, httpPort);
+		return client.submitRequest(getValidClass(100));
+	}
+
+	private void verifyRequests(int numberOfRequests, Queue&lt;Future&lt;HttpResponse&lt;String&gt;&gt;&gt; futures) {
+		Assert.assertEquals(futures.size(), numberOfRequests);
+		int requestsFulfilled = 0;
+
+		System.out.println(&quot;\n----------------------------------&quot;);
+		System.out.println(  &quot;- Trying to verify requests sent -&quot; + timeStamp());
+		System.out.println(  &quot;----------------------------------&quot;);
+
+		while(!futures.isEmpty()) {
+			Future&lt;HttpResponse&lt;String&gt;&gt; future = futures.poll();
+			Response response = null;
+			if (futures.size() == 1) {
+				try {
+					response = getResponse(future, 5, TimeUnit.MINUTES);
+					Assert.assertNotNull(response);
+					Assert.assertEquals(200, response.getCode());
+					requestsFulfilled++;
+					System.out.println(&quot;Requests Fulfilled: &quot; + requestsFulfilled + &quot; --- [ &quot; + getDate() + &quot; ] &quot; );
+				} catch (AssertionError e) {
+					if (response != null) System.out.println(response.toString());
+				} catch (InterruptedException e) {
+					e.printStackTrace();
+				} catch (ExecutionException e) {
+					e.printStackTrace();
+				} catch(TimeoutException e) {
+					futures.offer(future);
+				}
+			}
+			else if (future.isDone()) {
+				try {
+					response = getResponse(future);
+					Assert.assertNotNull(response);
+					Assert.assertEquals(200, response.getCode());
+					requestsFulfilled++;
+					System.out.println(&quot;Requests Fulfilled: &quot; + requestsFulfilled + &quot; --- [ &quot; + getDate() + &quot; ] &quot; );
+				} catch (AssertionError e) {
+					if (response != null) System.out.println(response.toString());
+				} catch (InterruptedException e) {
+					e.printStackTrace();
+				} catch (ExecutionException e) {
+					e.printStackTrace();
+				}
+			}
+			else {
+				futures.offer(future);
+			}
+		}
+		if (requestsFulfilled == numberOfRequests) passed();
+		else Assert.fail();
+	}
+
+	private Response getResponse(Future&lt;HttpResponse&lt;String&gt;&gt; future, long time, TimeUnit unit) throws ExecutionException, InterruptedException, TimeoutException {
+		HttpResponse&lt;String&gt; response = future.get(time, unit);
+		return new Response(response.statusCode(), response.body());
+	}
+
+	private Response getResponse(Future&lt;HttpResponse&lt;String&gt;&gt; future) throws ExecutionException, InterruptedException {
+		HttpResponse&lt;String&gt; response = future.get();
+		return new Response(response.statusCode(), response.body());
+	}
+
+	private void makeClusterAndStart(int numberServers, int startingPort, int httpPort) {
+		cluster = new ZooKeeperServerCluster(numberServers, startingPort, 1, httpPort);
+		cluster.startCluster();
+		try { Thread.sleep(3000); } catch (InterruptedException e){}
+	}
+
+	private String getValidClass(int i) {
+		int sleep = (new Random().nextBoolean()) ? 5000 : 2500;
+		return  &quot;\n&quot; +
+				&quot;\npublic class HelloWorld {&quot; +
+				&quot;\n    public String run() {&quot; +
+				&quot;\n        try {&quot; +
+				&quot;\n        		Thread.sleep(&quot; + sleep + &quot;);&quot; +
+				&quot;\n        		return \&quot;Hello World! &quot; + i + &quot;\&quot;;&quot; +
+				&quot;\n        } catch(Exception e) {&quot; +
+				&quot;\n             return \&quot;I woke up early: &quot; + i + &quot;\&quot;;&quot; +
+				&quot;\n        }&quot; +
+				&quot;\n    }&quot; +
+				&quot;\n}&quot; +
+				&quot;\n&quot;;
+	}
+
+	private String getDate() { return Util.getDate();}
+
+	private void assertDeadPeer(ZooKeeperPeerServerImpl server, long peerID) throws AssertionError{
+		try {
+			Assert.assertTrue(server.isPeerDead(peerID));
+		} catch (AssertionError e) {
+			System.out.println(&quot;Server-&quot; + server.getServerId() + &quot; failed to recognize that Server-&quot; + String.format(&quot;%02d&quot;, peerID) + &quot; is dead [Is peerDead(&quot; + String.format(&quot;%02d&quot;, peerID) + &quot;) = &quot; + server.isPeerDead(peerID) + &quot;] &quot; + &quot;ServerState = &quot; + server.getPeerState().name() + timeStamp() );
+			throw new AssertionError(e);
+		}
+	}
+
+	private String timeStamp() { return &quot; --- [&quot; + Util.getDate() + &quot;]&quot;; }
+
+	private void passed() { System.out.print(&quot;\n -----------\n|  PASSED!  |\n -----------\n&quot;); }
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

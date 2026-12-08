@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>CLIService · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/CLIService from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="CLIService · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/CLIService from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">CLIService</a> / <span>cli_service.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/CLIService</code>, commit <code>c6f555c31aaf</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">83 lines · 3.0 KB · <a href="cli_service.py">View raw file</a></p>
+            <pre class="code-view"><code>import argparse
+# import etcd3
+from fastapi import FastAPI
+from pydantic import BaseModel
+import json
+import requests
+
+from models.current_usage import CurrentUsage
+from models.job_deployed import JobDeployed
+from models.specs import Specs
+from models.resources import Resources
+from storage_classes.etcd_implementation import EtcdClient
+
+app = FastAPI()
+etcd = None
+CONFIG_SERVICE_IP = None
+
+def connect_to_etcd():
+    # response = requests.get(f&quot;http://{CONFIG_SERVICE_IP}:5001/get-configuration&quot;)
+    # etcd_node = response.json().get(&quot;etcd_node&quot;)
+    # host, port = etcd_node.split(&quot;:&quot;)
+    global etcd
+    etcd = EtcdClient()
+    etcd.connect(host=&quot;127.0.0.1&quot;, port=int(2379))
+
+
+@app.post(&quot;/schedule-job&quot;)
+def schedule_task(job: JobDeployed):
+    global etcd
+    if not etcd:
+        connect_to_etcd()
+
+    values = etcd.get_prefix(&quot;/workers&quot;)
+    worker_names = [metadata.key.decode().split(&#x27;/&#x27;)[2] for _, metadata in values]
+
+    workers = {}
+    for worker in worker_names:
+        total_specs_val = etcd.get(f&quot;/workers/{worker}/specs&quot;)[0].decode()
+        current_usage_val = etcd.get(f&quot;/workers/{worker}/current_usage&quot;)
+        total_specs = Specs.from_dict(json.loads(total_specs_val))
+        if not current_usage_val or not current_usage_val[0]:
+            usage_dict = {
+                &quot;current_usage&quot;: {
+                    &quot;cpu&quot;: 0, 
+                    &quot;ram&quot;: 0, 
+                    &quot;disk&quot;: 0
+                }
+            }
+        else:
+            usage_dict = json.loads(current_usage_val[0].decode())
+        current_usage = CurrentUsage.from_dict(usage_dict)
+
+        available_resources = Resources.from_two_specs(total_specs, current_usage)
+        workers[worker] = available_resources
+
+    selected_workers = []
+    selected = 0
+    job_resources = job.get_expected_usage
+    for worker, available_resources in workers.items():
+        if available_resources.get_cpu &gt;= job_resources.get_cpu and available_resources.get_ram &gt;= job_resources.get_ram and available_resources.get_disk &gt;= job_resources.get_disk:
+            selected_workers.append(worker)
+            selected += 1
+        if selected == job.get_number_of_replicas:
+            break
+
+    # Store task assignments in etcd
+    for worker in selected_workers:
+        etcd.put(f&quot;/workers/{worker}/services_running/task1&quot;, json.dumps(job.to_json_dict()))
+        etcd.put(f&quot;/system_services/task1&quot;, &quot;assigned&quot;)
+
+    return {&quot;message&quot;: f&quot;Task task1 scheduled&quot;, &quot;workers&quot;: selected_workers}
+
+
+if __name__ == &quot;__main__&quot;:
+#     parser = argparse.ArgumentParser(description=&quot;Start the CLI Service&quot;)
+#     # parser.add_argument(&quot;--config-ip&quot;, type=str, required=True, help=&quot;IP address of the configuration service&quot;)
+#     # parser.add_argument(&quot;--host&quot;, type=str, default=&quot;0.0.0.0&quot;, help=&quot;Host IP for service&quot;)
+#     # parser.add_argument(&quot;--port&quot;, type=int, default=5002, help=&quot;Port for service&quot;)
+
+#     # args = parser.parse_args()
+#     # CONFIG_SERVICE_IP = args.config_ip
+    import uvicorn
+    uvicorn.run(app, host=&quot;0.0.0.0&quot;, port=8001)</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

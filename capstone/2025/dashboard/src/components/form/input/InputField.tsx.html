@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>dashboard · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="dashboard · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../index.html">
+                    <img src="../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../index.html">2025 archive</a> / <a href="../../../../repo-files.html">dashboard</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">components</a> / <a href="../index.html">form</a> / <a href="index.html">input</a> / <span>InputField.tsx</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/dashboard</code>, commit <code>5cc9b9ade3e8</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">82 lines · 2.3 KB · <a href="InputField.tsx">View raw file</a></p>
+            <pre class="code-view"><code>import type React from &quot;react&quot;;
+import type { FC } from &quot;react&quot;;
+
+interface InputProps {
+  type?: &quot;text&quot; | &quot;number&quot; | &quot;email&quot; | &quot;password&quot; | &quot;date&quot; | &quot;time&quot; | string;
+  id?: string;
+  name?: string;
+  placeholder?: string;
+  value?: string | number;
+  onChange?: (e: React.ChangeEvent&lt;HTMLInputElement&gt;) =&gt; void;
+  className?: string;
+  min?: string;
+  max?: string;
+  step?: number;
+  disabled?: boolean;
+  success?: boolean;
+  error?: boolean;
+  hint?: string;
+}
+
+const Input: FC&lt;InputProps&gt; = ({
+  type = &quot;text&quot;,
+  id,
+  name,
+  placeholder,
+  value,
+  onChange,
+  className = &quot;&quot;,
+  min,
+  max,
+  step,
+  disabled = false,
+  success = false,
+  error = false,
+  hint,
+}) =&gt; {
+  let inputClasses = ` h-11 w-full rounded-lg border appearance-none px-4 py-2.5 text-sm shadow-theme-xs placeholder:text-gray-400 focus:outline-hidden focus:ring-3  dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30 ${className}`;
+
+  if (disabled) {
+    inputClasses += ` text-gray-500 border-gray-300 opacity-40 bg-gray-100 cursor-not-allowed dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700 opacity-40`;
+  } else if (error) {
+    inputClasses += `  border-error-500 focus:border-error-300 focus:ring-error-500/20 dark:text-error-400 dark:border-error-500 dark:focus:border-error-800`;
+  } else if (success) {
+    inputClasses += `  border-success-500 focus:border-success-300 focus:ring-success-500/20 dark:text-success-400 dark:border-success-500 dark:focus:border-success-800`;
+  } else {
+    inputClasses += ` bg-transparent text-gray-800 border-gray-300 focus:border-brand-300 focus:ring-brand-500/20 dark:border-gray-700 dark:text-white/90  dark:focus:border-brand-800`;
+  }
+
+  return (
+    &lt;div className=&quot;relative&quot;&gt;
+      &lt;input
+        type={type}
+        id={id}
+        name={name}
+        placeholder={placeholder}
+        value={value}
+        onChange={onChange}
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        className={inputClasses}
+      /&gt;
+
+      {hint &amp;&amp; (
+        &lt;p
+          className={`mt-1.5 text-xs ${
+            error
+              ? &quot;text-error-500&quot;
+              : success
+              ? &quot;text-success-500&quot;
+              : &quot;text-gray-500&quot;
+          }`}
+        &gt;
+          {hint}
+        &lt;/p&gt;
+      )}
+    &lt;/div&gt;
+  );
+};
+
+export default Input;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../main.js"></script>
+</body>
+
+</html>

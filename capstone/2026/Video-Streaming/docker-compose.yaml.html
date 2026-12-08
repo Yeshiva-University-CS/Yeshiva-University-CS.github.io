@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2026 archive</a> / <a href="index.html">Video-Streaming</a> / <span>docker-compose.yaml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">207 lines · 5.3 KB · <a href="docker-compose.yaml">View raw file</a></p>
+            <pre class="code-view"><code>services:
+  upload-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: upload-service
+    ports:
+      - &quot;8080:8080&quot;
+    env_file:
+      - .env
+    environment:
+      PG_URL: jdbc:postgresql://postgres:5432/${PG_DB}
+      MINIO_ENDPOINT: http://minio:9000
+      RABBITMQ_HOST: rabbitmq
+      SERVICE_MODE: upload
+      STATUS_PORT: 8081
+    command:
+      - /bin/sh
+      - -c
+      - |
+          if [ -f .env ]; then
+            if grep -q &#x27;^CONTAINER_ID=&#x27; .env; then
+              sed -i &quot;s/^CONTAINER_ID=.*/CONTAINER_ID=$$HOSTNAME/&quot; .env
+            else
+              echo &quot;CONTAINER_ID=$$HOSTNAME&quot; &gt;&gt; .env
+            fi
+          else
+            echo &quot;CONTAINER_ID=$$HOSTNAME&quot; &gt; .env
+          fi
+          exec java -jar /app/upload-service.jar
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  processing-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: processing-service
+    ports:
+      - &quot;8082:8082&quot;
+    env_file:
+      - .env
+    environment:
+      PG_URL: jdbc:postgresql://postgres:5432/${PG_DB}
+      PG_USER: ${PG_USER}
+      PG_PASSWORD: ${PG_PASSWORD}
+      MINIO_ENDPOINT: http://minio:9000
+      RABBITMQ_HOST: rabbitmq
+      SERVICE_MODE: processing
+      RABBITMQ_STATUS_QUEUE: processing.events.queue
+      RABBITMQ_STATUS_BINDING: upload.status.*
+      RABBITMQ_TASK_QUEUE: ${RABBITMQ_TASK_QUEUE}
+      RABBITMQ_TASK_BINDING: ${RABBITMQ_TASK_BINDING}
+      PROCESSING_SPOOL_ROOT: /app/processing-spool
+    volumes:
+      - processing_spool:/app/processing-spool
+    healthcheck:
+      test:
+        [
+          &quot;CMD-SHELL&quot;,
+          &quot;python3 -c \&quot;import urllib.request; urllib.request.urlopen(&#x27;http://localhost:8082/health&#x27;, timeout=2)\&quot; || exit 1&quot;
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    command:
+      - /bin/sh
+      - -c
+      - exec java -jar /app/processing-service.jar
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    restart: unless-stopped
+
+  status-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: status-service
+    ports:
+      - &quot;8081:8081&quot;
+    env_file:
+      - .env
+    environment:
+      PG_URL: jdbc:postgresql://postgres:5432/${PG_DB}
+      RABBITMQ_HOST: rabbitmq
+      SERVICE_MODE: status
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  streaming-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: streaming-service
+    ports:
+      - &quot;8083:8083&quot;
+    env_file:
+      - .env
+    environment:
+      PG_URL: jdbc:postgresql://postgres:5432/${PG_DB}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9000}
+      STREAMING_PORT: 8083
+    command:
+      - /bin/sh
+      - -c
+      - |
+          exec java -jar /app/streaming-service.jar
+    depends_on:
+      minio:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: video-streaming-rabbitmq
+    ports:
+      - &quot;5672:5672&quot;    # AMQP port
+      - &quot;15672:15672&quot;  # Management UI
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: [ &quot;CMD&quot;, &quot;rabbitmq-diagnostics&quot;, &quot;ping&quot; ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: quay.io/minio/minio
+    container_name: minio-dev
+    ports:
+      - &quot;9000:9000&quot;
+      - &quot;9001:9001&quot;
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address &quot;:9001&quot;
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: video-streaming-postgres
+    ports:
+      - &quot;5432:5432&quot;
+    environment:
+      POSTGRES_USER: ${PG_USER}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: ${PG_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./upload-service/docs/db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: [ &quot;CMD-SHELL&quot;, &quot;pg_isready -U ${PG_USER} -d ${PG_DB}&quot; ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  node-watcher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: node-watcher
+    env_file:
+      - .env
+    environment:
+      PG_URL: jdbc:postgresql://postgres:5432/${PG_DB}
+      RABBITMQ_HOST: rabbitmq
+      WATCH_CONTAINER_NAME_PREFIX: upload-service,processing-service
+      FAILURE_REASON: container_died
+      UPDATE_DB_STATUS: &quot;true&quot;
+      PYTHONUNBUFFERED: &quot;1&quot;
+      DEBUG_EVENTS: &quot;true&quot;
+      DEDUP_WINDOW_SECONDS: &quot;3&quot;
+    entrypoint: [&quot;python3&quot;, &quot;/app/node-watcher/watcher.py&quot;]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  rabbitmq_data:
+  minio_data:
+  postgres_data:
+  processing_spool:
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

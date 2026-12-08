@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">DistributedSecretsVault</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">capstone</a> / <a href="../index.html">DistributedSecretsVault</a> / <a href="index.html">controller</a> / <span>InternalController.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">158 lines · 6.9 KB · <a href="InternalController.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.DistributedSecretsVault.controller;
+
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretKey;
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretPart;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.DeletePrepareRequest;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.PostPrepareRequest;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.PutPrepareRequest;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.RepairPrepareRequest;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.DeletePrepareHandler;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.InternalGetService;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.PostPrepareHandler;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.PutPrepareHandler;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.RepairPrepareHandler;
+
+import java.util.Map;
+import java.util.UUID;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Internal REST controller for node-to-node communication.
+ * &lt;p&gt;
+ * Endpoints under {@code /internal} are called by peer nodes during the
+ * prepare phase of distributed operations and for fetching individual shards.
+ * These endpoints are &lt;b&gt;not&lt;/b&gt; intended for external client use.
+ * &lt;p&gt;
+ * Commit messages are delivered via Kafka rather than HTTP, so there are no
+ * commit endpoints here.
+ *
+ * @see edu.yu.capstone.DistributedSecretsVault.service.internal
+ */
+@RestController
+@RequestMapping(&quot;/internal&quot;)
+public class InternalController {
+
+    private final InternalGetService internalGetService;
+    private final PostPrepareHandler postPrepareHandler;
+    private final PutPrepareHandler putPrepareHandler;
+    private final DeletePrepareHandler deletePrepareHandler;
+    private final RepairPrepareHandler repairPrepareHandler;
+
+    /**
+     * Constructs the controller with all prepare handlers and the internal get service.
+     */
+    public InternalController(InternalGetService internalGetService,
+            PostPrepareHandler postPrepareHandler,
+            PutPrepareHandler putPrepareHandler,
+            DeletePrepareHandler deletePrepareHandler,
+            RepairPrepareHandler repairPrepareHandler) {
+        this.internalGetService = internalGetService;
+        this.postPrepareHandler = postPrepareHandler;
+        this.putPrepareHandler = putPrepareHandler;
+        this.deletePrepareHandler = deletePrepareHandler;
+        this.repairPrepareHandler = repairPrepareHandler;
+    }
+
+    /**
+     * Retrieves a single shard from this node&#x27;s local Redis, optionally at a specific version.
+     *
+     * @param id      the secret name
+     * @param user    the secret owner
+     * @param version optional version; if omitted, the latest version is returned
+     * @return the {@link SecretPart} stored on this node
+     */
+    @GetMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;SecretPart&gt; getSecretPart(@PathVariable String id,
+            @RequestParam(value = &quot;user&quot;) String user,
+            @RequestParam(value = &quot;version&quot;, required = false) Long version) {
+        return internalGetService.getVersion(user, id, version);
+    }
+
+    /**
+     * Retrieves all version shards from this node&#x27;s local Redis.
+     *
+     * @param id   the secret name
+     * @param user the secret owner
+     * @return map of version numbers to {@link SecretPart}s
+     */
+    @GetMapping(&quot;/{id}/all&quot;)
+    public ResponseEntity&lt;Map&lt;Long, SecretPart&gt;&gt; getAllVersions(@PathVariable String id,
+            @RequestParam(value = &quot;user&quot;) String user) {
+        return internalGetService.getAllVersions(user, id);
+    }
+
+    /**
+     * Handles a prepare request for a distributed create (POST) operation.
+     * Buffers the shard locally and returns 204 No Content as an ACK.
+     *
+     * @param request the prepare request containing the shard and operation ID
+     * @return HTTP 204 No Content on success
+     */
+    @PostMapping(&quot;/prepare&quot;)
+    public ResponseEntity&lt;Void&gt; preparePost(@RequestBody PostPrepareRequest request) {
+        postPrepareHandler.handle(request);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Handles a prepare request for a distributed update (PUT) operation.
+     * Buffers the updated shard locally and returns 204 No Content as an ACK.
+     *
+     * @param request the prepare request containing the updated shard and operation ID
+     * @return HTTP 204 No Content on success
+     */
+    @PutMapping(&quot;/prepare&quot;)
+    public ResponseEntity&lt;Void&gt; preparePut(@RequestBody PutPrepareRequest request) {
+        putPrepareHandler.handle(request);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Handles a prepare request for a read-repair operation.
+     * Buffers the repair shard locally and returns 204 No Content as an ACK.
+     *
+     * @param request the repair prepare request containing the shard
+     * @return HTTP 204 No Content on success
+     */
+    @PostMapping(&quot;/repair/prepare&quot;)
+    public ResponseEntity&lt;Void&gt; prepareRepair(@RequestBody RepairPrepareRequest request) {
+        repairPrepareHandler.handle(request);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Handles a prepare request for a distributed delete operation.
+     * Buffers the delete intent locally and returns 204 No Content as an ACK.
+     * &lt;p&gt;
+     * Unlike other prepare endpoints, delete uses query parameters instead of
+     * a JSON body because HTTP DELETE with a body is not universally supported.
+     *
+     * @param originatorNodeId the node that initiated the delete
+     * @param operationId      UUID correlating this prepare to the eventual commit
+     * @param secretKeyOwnerId owner of the secret to delete
+     * @param secretKeyName    name of the secret to delete
+     * @return HTTP 204 No Content on success
+     */
+    @DeleteMapping(&quot;/prepare&quot;)
+    public ResponseEntity&lt;Void&gt; prepareDelete(
+            @RequestParam(&quot;originatorNodeId&quot;) String originatorNodeId,
+            @RequestParam(&quot;operationId&quot;) UUID operationId,
+            @RequestParam(&quot;secretKeyOwnerId&quot;) String secretKeyOwnerId,
+            @RequestParam(&quot;secretKeyName&quot;) String secretKeyName) {
+        SecretKey secretKey = new SecretKey(secretKeyOwnerId, secretKeyName);
+        DeletePrepareRequest request = new DeletePrepareRequest(originatorNodeId, operationId, secretKey);
+        deletePrepareHandler.handle(request);
+        return ResponseEntity.noContent().build();
+    }
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

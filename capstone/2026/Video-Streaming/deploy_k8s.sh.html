@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2026 archive</a> / <a href="index.html">Video-Streaming</a> / <span>deploy_k8s.sh</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">89 lines · 3.2 KB · <a href="deploy_k8s.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env bash
+# deploy_k8s.sh — Deploy the video streaming platform to Kubernetes via Helm.
+# Reads secrets from .env (already gitignored), passes them to Helm.
+#
+# Usage:
+#   ./deploy_k8s.sh              # helm install (first time)
+#   ./deploy_k8s.sh upgrade      # helm upgrade (after changes)
+#   ./deploy_k8s.sh uninstall    # helm uninstall
+set -euo pipefail
+
+SCRIPT_DIR=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)&quot;
+ENV_FILE=&quot;${SCRIPT_DIR}/.env&quot;
+CHART_DIR=&quot;${SCRIPT_DIR}/k8s&quot;
+RELEASE_NAME=&quot;vs&quot;
+
+# ── Load .env ──────────────────────────────────────────────────
+if [[ ! -f &quot;$ENV_FILE&quot; ]]; then
+  echo &quot;ERROR: .env file not found at $ENV_FILE&quot;
+  echo &quot;Copy .env.example to .env and fill in your secrets.&quot;
+  exit 1
+fi
+
+source_env() {
+  local key=&quot;$1&quot;
+  local val
+  val=$(grep &quot;^${key}=&quot; &quot;$ENV_FILE&quot; | head -1 | cut -d&#x27;=&#x27; -f2-)
+  if [[ -z &quot;$val&quot; ]]; then
+    echo &quot;ERROR: $key not found in .env&quot;
+    exit 1
+  fi
+  echo &quot;$val&quot;
+}
+
+PG_USER=$(source_env PG_USER)
+PG_PASSWORD=$(source_env PG_PASSWORD)
+RABBITMQ_USER=$(source_env RABBITMQ_USER)
+RABBITMQ_PASS=$(source_env RABBITMQ_PASS)
+RABBITMQ_ERLANG_COOKIE=$(source_env RABBITMQ_ERLANG_COOKIE)
+MINIO_ACCESS_KEY=$(source_env MINIO_ACCESS_KEY)
+MINIO_SECRET_KEY=$(source_env MINIO_SECRET_KEY)
+
+# ── Helm secret overrides ─────────────────────────────────────
+SECRETS=(
+  --set &quot;secrets.pgUser=${PG_USER}&quot;
+  --set &quot;secrets.pgPassword=${PG_PASSWORD}&quot;
+  --set &quot;secrets.rabbitmqUser=${RABBITMQ_USER}&quot;
+  --set &quot;secrets.rabbitmqPass=${RABBITMQ_PASS}&quot;
+  --set &quot;secrets.rabbitmqErlangCookie=${RABBITMQ_ERLANG_COOKIE}&quot;
+  --set &quot;secrets.minioAccessKey=${MINIO_ACCESS_KEY}&quot;
+  --set &quot;secrets.minioSecretKey=${MINIO_SECRET_KEY}&quot;
+)
+
+# ── Execute ────────────────────────────────────────────────────
+ACTION=&quot;${1:-install}&quot;
+
+# ── Build &amp; push autoscaler image (Python) ─────────────────────
+AUTOSCALER_IMAGE=&quot;tanigross/video-streaming-autoscaler:1.0&quot;
+if command -v docker &amp;&gt;/dev/null; then
+  echo &quot;Building autoscaler Docker image: ${AUTOSCALER_IMAGE}...&quot;
+  docker build -t &quot;$AUTOSCALER_IMAGE&quot; &quot;${SCRIPT_DIR}/autoscaler&quot;
+  docker push &quot;$AUTOSCALER_IMAGE&quot;
+  echo &quot;Autoscaler image pushed.&quot;
+else
+  echo &quot;WARN: docker not found — skipping autoscaler image build. Pre-push the image manually.&quot;
+fi
+
+case &quot;$ACTION&quot; in
+  install)
+    echo &quot;Installing Helm release &#x27;${RELEASE_NAME}&#x27;...&quot;
+    helm install &quot;$RELEASE_NAME&quot; &quot;$CHART_DIR&quot; &quot;${SECRETS[@]}&quot; &quot;${@:2}&quot;
+    echo &quot;&quot;
+    echo &quot;Done! Run &#x27;minikube tunnel&#x27; in another terminal to access services.&quot;
+    echo &quot;  Upload:    http://localhost:8080&quot;
+    echo &quot;  Status:    http://localhost:8081&quot;
+    echo &quot;  Streaming: http://localhost:8083&quot;
+    ;;
+  upgrade)
+    echo &quot;Upgrading Helm release &#x27;${RELEASE_NAME}&#x27;...&quot;
+    helm upgrade &quot;$RELEASE_NAME&quot; &quot;$CHART_DIR&quot; &quot;${SECRETS[@]}&quot; &quot;${@:2}&quot;
+    ;;
+  uninstall)
+    echo &quot;Uninstalling Helm release &#x27;${RELEASE_NAME}&#x27;...&quot;
+    helm uninstall &quot;$RELEASE_NAME&quot;
+    ;;
+  *)
+    echo &quot;Usage: $0 {install|upgrade|uninstall}&quot;
+    exit 1
+    ;;
+esac
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

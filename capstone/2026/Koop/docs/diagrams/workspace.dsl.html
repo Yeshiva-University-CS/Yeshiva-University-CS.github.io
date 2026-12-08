@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">Koop</a> / <a href="../index.html">docs</a> / <a href="index.html">diagrams</a> / <span>workspace.dsl</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">202 lines · 16.3 KB · <a href="workspace.dsl">View raw file</a></p>
+            <pre class="code-view"><code>workspace &quot;Distributed Object Store&quot; &quot;An S3-compatible distributed object store using erasure encoding for redundancy.&quot; {
+
+    !docs docs
+
+    model {
+
+        # ── External Actors ──────────────────────────────────────────────
+        client = person &quot;Application Client&quot; &quot;Any application that talks to the store via the standard S3 HTTP API (PUT, GET, DELETE, multipart upload, bucket ops).&quot;
+
+        # ── Software System ───────────────────────────────────────────────
+        objectStore = softwareSystem &quot;Distributed Object Store&quot; &quot;S3-compatible pluggable backend. Objects are split into shards and distributed across erasure sets so the system can tolerate losing up to k nodes per set.&quot; {
+
+            # ── Containers (Level 2) ─────────────────────────────────────
+
+            queryProcessor = container &quot;Query Processor (QP)&quot; &quot;Stateless request router. Accepts S3 API calls, streams object data to storage nodes, publishes ordered commit messages to the sequencer, and waits for quorum ACKs before replying to the client. Maintains a local discovery cache (NodeHealthTracker) refreshed by a background NodeHealthProbe (GET /health every 5s) to skip nodes known to be down without changing the quorum denominator.&quot; &quot;Java 21 / HTTP&quot; &quot;Service&quot; {
+                
+                javalinGateway = component &quot;S3 API Gateway&quot; &quot;Javalin web server accepting S3-compatible HTTP requests and routing them (Main.java).&quot; &quot;Java 21 / Javalin&quot;
+                storageWorkerService = component &quot;Storage Worker Service&quot; &quot;Adapter bridging the S3 interface to the internal distributed backend. Generates Request IDs (UUIDs).&quot; &quot;Java 21&quot;
+                multipartManager = component &quot;Multipart Upload Manager&quot; &quot;Manages multipart upload lifecycle (initiate, upload part, complete, abort).&quot; &quot;Java 21&quot;
+                storageWorker = component &quot;Storage Worker&quot; &quot;Coordinates quorum reads/writes, manages shard streaming to storage nodes.&quot; &quot;Java 21&quot;
+                erasureCoder = component &quot;Erasure Coder&quot; &quot;Encodes data into m data + k parity shards (PUT) and reconstructs streams from shards (GET).&quot; &quot;Backblaze Reed-Solomon&quot;
+                commitCoordinator = component &quot;Commit Coordinator&quot; &quot;Publishes ordered commit messages to the sequencer after physical write quorum is reached.&quot; &quot;Java 21&quot;
+                nodeHealthTracker = component &quot;Node Health Tracker&quot; &quot;Thread-safe cache tracking node liveness state machine (HEALTHY, SUSPECT, DOWN).&quot; &quot;Java 21&quot;
+                nodeHealthProbe = component &quot;Node Health Probe&quot; &quot;Background worker issuing GET /health to nodes every 5s to update the tracker.&quot; &quot;Java 21 / HttpClient&quot;
+
+            }
+
+            sequencer = container &quot;Sequencer&quot; &quot;Pub/Sub system (Kafka, KRaft mode) used for per-partition ordering of all mutating operations (PutMessage, DeleteMessage, CreateBucketMessage, DeleteBucketMessage, MultipartCommitMessage) and for gossip-cluster watermark dissemination used by garbage collection.&quot; &quot;Kafka / PubSub&quot; &quot;Message Broker&quot;
+
+            etcd = container &quot;etcd&quot; &quot;Distributed configuration store (3-node quorum). Holds the partition-spread map (partition → erasure set) and the erasure-set map (erasure set → machine IPs). Read by QP on startup and watched for changes.&quot; &quot;etcd&quot; &quot;DataStore&quot;
+
+            cache = container &quot;Multipart Upload Cache&quot; &quot;Tracks in-flight multipart upload sessions: upload ID → object key, parts uploaded so far, cached part sizes. Checked on Upload-Part and Complete-Multipart-Upload to validate completeness before committing.&quot; &quot;Redis / in-memory store&quot; &quot;DataStore&quot;
+
+            erasureSet1 = container &quot;Erasure Set 1&quot; &quot;Logical group of 9 storage nodes (configurable; docker-compose uses 6). Objects hashed to partitions 0–8 are sharded across these nodes. Tolerates up to k = n − m simultaneous node failures (default m=6 data + k=3 parity in system tests; m=4 data + k=2 parity in docker-compose).&quot; &quot;Erasure Set&quot; &quot;Cluster&quot; {
+
+                storageNode1  = component &quot;Storage Node 1&quot;  &quot;Stores one erasure shard per object (partition_{p}/{key}/{id}). Each storage node runs the Kafka commit consumer, the GossipService, the GarbageCollectorWorker, and the BlobDeletionWorker.&quot; &quot;Java 21 / HTTP&quot;
+                storageNode2  = component &quot;Storage Node 2&quot;  &quot;Stores one erasure shard per object (partition_{p}/{key}/{id}).&quot; &quot;Java 21 / HTTP&quot;
+                storageNode3  = component &quot;Storage Node 3&quot;  &quot;Stores one erasure shard per object (partition_{p}/{key}/{id}).&quot; &quot;Java 21 / HTTP&quot;
+                storageNode4  = component &quot;Storage Node 4&quot;  &quot;Stores one erasure shard per object (partition_{p}/{key}/{id}).&quot; &quot;Java 21 / HTTP&quot;
+                storageNode5  = component &quot;Storage Node 5&quot;  &quot;Stores one erasure shard per object (partition_{p}/{key}/{id}).&quot; &quot;Java 21 / HTTP&quot;
+                storageNode6  = component &quot;Storage Node 6&quot;  &quot;Stores one erasure shard per object (partition_{p}/{key}/{id}).&quot; &quot;Java 21 / HTTP&quot;
+                storageNode7  = component &quot;Storage Node 7&quot;  &quot;Stores one erasure shard per object (partition_{p}/{key}/{id}).&quot; &quot;Java 21 / HTTP&quot;
+                storageNode8  = component &quot;Storage Node 8&quot;  &quot;Stores one erasure shard per object (partition_{p}/{key}/{id}).&quot; &quot;Java 21 / HTTP&quot;
+                storageNode9  = component &quot;Storage Node 9&quot;  &quot;Stores one erasure shard per object (partition_{p}/{key}/{id}).&quot; &quot;Java 21 / HTTP&quot;
+
+                gossipService = component &quot;Gossip Service&quot; &quot;Runs on every storage node. Periodically broadcasts watermark messages (last applied sequence number per partition, lowest sequence number of any in-flight GET) to the gossip-cluster topic so peers can compute the cluster-wide safe-to-GC watermark.&quot; &quot;Java 21 / Kafka&quot;
+
+                gcWorker = component &quot;Garbage Collector Worker&quot; &quot;Runs on every storage node. Consumes gossip-derived watermarks and scans the RocksDB op_log / metadata / gc_cursors column families for records below the cluster watermark, then schedules obsolete shards for deletion.&quot; &quot;Java 21&quot;
+
+                blobDeleter = component &quot;Blob Deletion Worker&quot; &quot;Runs on every storage node. Drains the pending_deletes column family asynchronously and physically removes shard files from disk, decoupling client DELETE latency from on-disk cleanup.&quot; &quot;Java 21&quot;
+
+                rocksDB1 = component &quot;RocksDB Instance&quot; &quot;Embedded KV store on each storage node. Column families: op_log (seq# → (key, op)), metadata (key → (seq#, shard path / multipart keys, size)), buckets (bucket → (partition, seq#, deleted)), uncommitted_writes, repair_queue, pending_deletes (drained by BlobDeletionWorker), gc_cursors. PUT / DELETE / bucket ops commit related writes atomically across families.&quot; &quot;RocksDB&quot;
+            }
+
+            erasureSet2 = container &quot;Erasure Set 2&quot; &quot;Logical group of 9 storage nodes. Objects hashed to partitions 9–17 land here. Tolerates 3 simultaneous node failures (m=6 data + k=3 parity).&quot; &quot;Erasure Set&quot; &quot;Cluster&quot;
+
+            erasureSet3 = container &quot;Erasure Set 3&quot; &quot;Logical group of 9 storage nodes. Objects hashed to partitions 18–26 land here. Tolerates 3 simultaneous node failures (m=6 data + k=3 parity).&quot; &quot;Erasure Set&quot; &quot;Cluster&quot;
+        }
+
+        # ── Relationships – Level 1 (Context) ────────────────────────────
+        client      -&gt; objectStore &quot;Sends S3 API requests (PUT, GET, DELETE, bucket ops, multipart)&quot; &quot;HTTPS / S3 protocol&quot;
+        objectStore -&gt; client      &quot;Returns S3 responses (data, ACKs, error codes)&quot;
+
+        # ── Relationships – Level 2 (Container) ──────────────────────────
+
+        # QP ↔ external config
+        queryProcessor -&gt; etcd         &quot;Reads partition-spread &amp; erasure-set config on startup; watches for changes&quot; &quot;gRPC&quot;
+
+        # QP ↔ sequencer
+        queryProcessor -&gt; sequencer    &quot;Publishes ordered commit messages (PUT / DELETE / CreateBucket / DeleteBucket / MultipartCommit) to partition-keyed topics&quot; &quot;Pub/Sub protocol&quot;
+
+        # QP ↔ storage nodes (data plane)
+        queryProcessor -&gt; erasureSet1  &quot;Streams erasure-encoded shards; sends GET requests; waits for quorum ACKs; probes GET /health every 5s (NodeHealthProbe → NodeHealthTracker)&quot; &quot;HTTP&quot;
+        queryProcessor -&gt; erasureSet2  &quot;Streams erasure-encoded shards; sends GET requests; waits for quorum ACKs; probes GET /health every 5s&quot; &quot;HTTP&quot;
+        queryProcessor -&gt; erasureSet3  &quot;Streams erasure-encoded shards; sends GET requests; waits for quorum ACKs; probes GET /health every 5s&quot; &quot;HTTP&quot;
+
+        # Sequencer → storage nodes (control plane: commits + gossip)
+        sequencer -&gt; erasureSet1       &quot;Delivers per-partition commit messages (PUT / DELETE / bucket / multipart) and gossip-cluster watermarks; nodes subscribe per erasure set&quot; &quot;Pub/Sub&quot;
+        sequencer -&gt; erasureSet2       &quot;Delivers per-partition commit messages and gossip-cluster watermarks&quot; &quot;Pub/Sub&quot;
+        sequencer -&gt; erasureSet3       &quot;Delivers per-partition commit messages and gossip-cluster watermarks&quot; &quot;Pub/Sub&quot;
+
+        # Storage nodes ↔ each other (repair + gossip)
+        erasureSet1 -&gt; erasureSet1     &quot;Peer-to-peer repair broadcast: node requests missing ops (seq gaps) from siblings; also publishes watermark gossip on the gossip-cluster topic so the cluster can converge on a safe GC cursor&quot; &quot;HTTP + Pub/Sub&quot;
+
+        # QP ↔ multipart cache
+        queryProcessor -&gt; cache        &quot;Creates upload session; atomically reserves part numbers; records part sizes; validates completeness on Complete; cleans up on Abort&quot; &quot;Redis protocol&quot;
+
+        # ACKs back to QP
+        erasureSet1 -&gt; queryProcessor  &quot;ACKs after atomically writing shard + RocksDB metadata; responds 200 to health probes&quot; &quot;HTTP&quot;
+        erasureSet2 -&gt; queryProcessor  &quot;ACKs after atomically writing shard + RocksDB metadata; responds 200 to health probes&quot; &quot;HTTP&quot;
+        erasureSet3 -&gt; queryProcessor  &quot;ACKs after atomically writing shard + RocksDB metadata; responds 200 to health probes&quot; &quot;HTTP&quot;
+
+        # ── Relationships – Level 3 (Component, QP internals) ────────────
+        client -&gt; javalinGateway &quot;Sends S3 API requests&quot; &quot;HTTPS / S3 protocol&quot;
+        javalinGateway -&gt; storageWorkerService &quot;Delegates S3 bucket and object operations&quot; &quot;in-process&quot;
+        javalinGateway -&gt; nodeHealthTracker &quot;Queries node status counts for GET /health&quot; &quot;in-process&quot;
+        storageWorkerService -&gt; storageWorker &quot;Delegates standard storage operations (PUT/GET/DELETE)&quot; &quot;in-process&quot;
+        storageWorkerService -&gt; multipartManager &quot;Delegates multipart operations&quot; &quot;in-process&quot;
+        multipartManager -&gt; storageWorker &quot;Uses worker for raw chunk uploads&quot; &quot;in-process&quot;
+        storageWorker -&gt; erasureCoder &quot;Uses to shard data on PUT and reconstruct on GET&quot; &quot;in-process&quot;
+        storageWorker -&gt; commitCoordinator &quot;Publishes ordered commit messages after shard quorum&quot; &quot;in-process&quot;
+        storageWorker -&gt; nodeHealthTracker &quot;Filters out DOWN nodes before establishing quorum&quot; &quot;in-process&quot;
+        nodeHealthProbe -&gt; nodeHealthTracker &quot;Records probe successes and failures&quot; &quot;in-process&quot;
+
+        # Links connecting QP components to external systems (explicit links for the component view)
+        commitCoordinator -&gt; sequencer &quot;Publishes ordered commit messages&quot; &quot;Pub/Sub protocol&quot;
+        multipartManager -&gt; cache &quot;Tracks in-flight multipart upload sessions&quot; &quot;Redis protocol&quot;
+        storageWorker -&gt; etcd &quot;Reads partition-spread &amp; erasure-set config&quot; &quot;gRPC&quot;
+        nodeHealthProbe -&gt; etcd &quot;Reads cluster topology to discover storage nodes&quot; &quot;gRPC&quot;
+        storageWorker -&gt; erasureSet1 &quot;Streams shards; sends GET requests&quot; &quot;HTTP&quot;
+        nodeHealthProbe -&gt; erasureSet1 &quot;Probes GET /health every 5s&quot; &quot;HTTP&quot;
+
+        # ── Relationships – Level 3 (Component, ES1 internals) ───────────
+        storageNode1 -&gt; rocksDB1 &quot;Atomically writes op_log + metadata + (optionally) bucket + pending_deletes entries via a single WriteBatch&quot; &quot;RocksDB API&quot;
+        storageNode2 -&gt; rocksDB1 &quot;Atomically writes shard metadata across column families&quot; &quot;RocksDB API&quot;
+        storageNode3 -&gt; rocksDB1 &quot;Atomically writes shard metadata across column families&quot; &quot;RocksDB API&quot;
+
+        # Repair path (representative)
+        storageNode1 -&gt; storageNode2 &quot;Broadcasts repair request for missed seq# range&quot; &quot;HTTP&quot;
+        storageNode1 -&gt; storageNode3 &quot;Broadcasts repair request for missed seq# range&quot; &quot;HTTP&quot;
+
+        # Gossip / GC / blob-delete component wiring (representative — same pattern on every node)
+        storageNode1 -&gt; gossipService &quot;Hosts the gossip publisher/subscriber loop&quot; &quot;in-process&quot;
+        storageNode1 -&gt; gcWorker      &quot;Hosts the GC scan loop&quot; &quot;in-process&quot;
+        storageNode1 -&gt; blobDeleter   &quot;Hosts the async pending_deletes drainer&quot; &quot;in-process&quot;
+        gossipService -&gt; sequencer    &quot;Publishes watermark messages to the gossip-cluster topic; subscribes to peer watermarks&quot; &quot;Pub/Sub&quot;
+        gcWorker      -&gt; rocksDB1     &quot;Reads op_log + metadata + gc_cursors; writes pending_deletes for shards below the cluster watermark&quot; &quot;RocksDB API&quot;
+        blobDeleter   -&gt; rocksDB1     &quot;Drains pending_deletes; deletes shard files from disk&quot; &quot;RocksDB API&quot;
+    }
+
+    # ── Views ─────────────────────────────────────────────────────────────
+    views {
+
+        # Level 1 – System Context
+        systemContext objectStore &quot;SystemContext&quot; {
+            include *
+            autoLayout lr
+            title &quot;Level 1 – System Context: Distributed Object Store&quot;
+            description &quot;The application client calls the store using the standard S3 API. Internally the store routes, sequences, durably shards every object, gossips watermarks, and asynchronously garbage-collects obsolete shards.&quot;
+        }
+
+        # Level 2 – Containers
+        container objectStore &quot;Containers&quot; {
+            include *
+            autoLayout lr
+            title &quot;Level 2 – Containers: Distributed Object Store&quot;
+            description &quot;Major runtime processes and data stores. QP is the S3 entry point and runs the discovery-cache probe. Sequencer carries commit messages and gossip watermarks. Storage nodes persist shards. etcd holds cluster configuration. Multipart cache tracks in-flight uploads.&quot;
+        }
+
+        # Level 3 – Components (zoom into Query Processor)
+        component queryProcessor &quot;Components_QueryProcessor&quot; {
+            include *
+            autoLayout tb
+            title &quot;Level 3 – Components: Query Processor&quot;
+            description &quot;Inside the stateless Query Processor (API Gateway). Shows request routing from the Javalin entry point through storage services, multipart tracking, erasure coding, and health probing.&quot;
+        }
+
+        # Level 3 – Components (zoom into Erasure Set 1)
+        component erasureSet1 &quot;Components_ErasureSet1&quot; {
+            include *
+            autoLayout tb
+            title &quot;Level 3 – Components: Erasure Set 1&quot;
+            description &quot;Inside a single erasure set. Each of the 9 storage nodes holds one shard per object (partition_{p}/{key}/{id}) and runs the GossipService, GarbageCollectorWorker, and BlobDeletionWorker against its own RocksDB instance.&quot;
+        }
+
+        # ── Styles ────────────────────────────────────────────────────────
+        styles {
+            element &quot;Person&quot; {
+                shape Person
+                background #1168bd
+                color #ffffff
+            }
+            element &quot;Software System&quot; {
+                background #1168bd
+                color #ffffff
+            }
+            element &quot;Container&quot; {
+                background #438dd5
+                color #ffffff
+            }
+            element &quot;Component&quot; {
+                background #85bbf0
+                color #000000
+            }
+            element &quot;DataStore&quot; {
+                shape Cylinder
+                background #f5a623
+                color #000000
+            }
+            element &quot;Cluster&quot; {
+                shape RoundedBox
+                background #2d6a4f
+                color #ffffff
+            }
+            relationship &quot;* &quot; {
+                thickness 2
+            }
+        }
+
+        theme default
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

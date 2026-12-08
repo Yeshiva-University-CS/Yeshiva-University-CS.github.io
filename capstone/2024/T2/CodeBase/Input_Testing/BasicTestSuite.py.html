@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>T2 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/T2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="T2 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/T2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">T2</a> / <a href="../index.html">CodeBase</a> / <a href="index.html">Input_Testing</a> / <span>BasicTestSuite.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/T2</code>, commit <code>df8d8b567232</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">58 lines · 2.2 KB · <a href="BasicTestSuite.py">View raw file</a></p>
+            <pre class="code-view"><code>import pandas as pd
+import requests
+import random
+import uuid
+
+# Global Variables
+WEB_ADDRESS = &#x27;http://127.0.0.1:5000/register&#x27;  # This should be changed as needed
+data_collection = pd.DataFrame(columns=[&#x27;clientID&#x27;, &#x27;startingBalance&#x27;, &#x27;txnID&#x27;])
+
+class TestSuite:
+    
+    def create_register_request(self):
+        client_id = random.randint(1000, 9999)  # Randomized client ID
+        starting_balance = round(random.uniform(1000.00, 5000.00), 2)  # Randomized starting balance
+
+        # Create request payload
+        payload = {
+            &#x27;clientID&#x27;: client_id,
+            &#x27;startingBalance&#x27;: starting_balance
+        }
+
+        # Send HTTP request
+        response = requests.post(WEB_ADDRESS, json=payload)
+        response_data = response.json()
+
+        # Add to pandas collection
+        tx_id = response_data.get(&#x27;txnID&#x27;)  # Assuming the JSON response has a &#x27;txnID&#x27; field
+        global data_collection
+        new_data = {&#x27;clientID&#x27;: client_id, &#x27;startingBalance&#x27;: starting_balance, &#x27;txnID&#x27;: tx_id}
+        data_collection = data_collection.append(new_data, ignore_index=True)
+        print(new_data + &quot;\n&quot;)
+
+    def save_collection_to_csv(self, filename=&quot;data_collection.csv&quot;):
+        global data_collection
+        data_collection.to_csv(filename, index=False)
+
+    def merge_and_compare_csvs(self, csv_files, reference_csv):
+        # Combine multiple CSV files
+        combined_df = pd.concat([pd.read_csv(f) for f in csv_files], ignore_index=True)
+
+        # Load the reference CSV file
+        reference_df = pd.read_csv(reference_csv)
+
+        # Combine all data for comparison
+        all_data = pd.concat([combined_df, reference_df]).drop_duplicates(keep=False)
+
+        # Identify the source of each non-duplicate row
+        all_data[&#x27;Source&#x27;] = all_data.apply(lambda row: &#x27;Combined&#x27; if row in combined_df.values else &#x27;Reference&#x27;, axis=1)
+
+        # Save the non-duplicates to a new CSV file
+        all_data.to_csv(&#x27;non_duplicates.csv&#x27;, index=False)
+
+# Usage Example
+if __name__ == &quot;__main__&quot;:
+    test = TestSuite()
+    [test.create_register_request() for _ in range(0,10)]
+    test.save_collection_to_csv()
+    #test.merge_and_compare_csvs([&#x27;file1.csv&#x27;, &#x27;file2.csv&#x27;], &#x27;reference.csv&#x27;)
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

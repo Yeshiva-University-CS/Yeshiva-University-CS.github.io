@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Ubarber · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-B/Ubarber from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="Ubarber · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-B/Ubarber from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2023 archive</a> / <a href="../index.html">Ubarber</a> / <a href="index.html">html</a> / <span>script.js</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/YCCS-DS-Capstone-Group-B/Ubarber" target="_blank" rel="noopener">YCCS-DS-Capstone-Group-B/Ubarber</a>, commit <code>f6c4396d0b90</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">115 lines · 4.5 KB · <a href="script.js">View raw file</a></p>
+            <pre class="code-view"><code>const profileForm = document.getElementById(&#x27;profile-form&#x27;);
+const optionButtons = document.getElementById(&#x27;option-buttons&#x27;);
+const addScheduleButton = document.getElementById(&#x27;add-schedule&#x27;);
+const createProfileHeader = document.getElementById(&#x27;formHeader&#x27;);
+const bookedAppointmentsButton = document.getElementById(&#x27;booked-appointments&#x27;);
+const nearbyBarbersButton = document.getElementById(&#x27;nearby-barbers&#x27;);
+const allBarbersButton = document.getElementById(&#x27;all-barbers&#x27;);
+const bookAppointmentButton = document.getElementById(&#x27;book-appointment&#x27;);
+const cancelAppointmentButton = document.getElementById(&#x27;cancel-appointment&#x27;);
+const viewBookedAppointmentsButton = document.getElementById(&#x27;booked-appointments&#x27;);
+const findAppointmentButton = document.getElementById(&#x27;find-appointment&#x27;);
+const viewBookedAppointmentsPage = document.getElementById(&#x27;view-booked-appointments-page&#x27;);
+const addSchedulePage = document.getElementById(&#x27;add-schedule-page&#x27;);
+const nearbyBarbersPage = document.getElementById(&#x27;nearby-barbers-page&#x27;);
+const allBarbersPage = document.getElementById(&#x27;all-barbers-page&#x27;);
+const bookAppointmentPage = document.getElementById(&#x27;book-appointment-page&#x27;);
+const cancelAppointmentPage = document.getElementById(&#x27;cancel-appointment-page&#x27;);
+const findAppointmentPage = document.getElementById(&#x27;find-appointment-page&#x27;);
+const logo = document.getElementById(&#x27;logo-pic&#x27;);
+
+profileForm.addEventListener(&#x27;submit&#x27;, (event) =&gt; {
+    event.preventDefault();
+    profileForm.style.display = &#x27;none&#x27;; // hide the form
+    createProfileHeader.style.display = &#x27;none&#x27;;
+    logo.style.display = &#x27;none&#x27;; // hide the logo
+    optionButtons.style.display = &#x27;block&#x27;; // show the option buttons
+    registerType = &quot;&quot;;
+    if (document.getElementById(&#x27;barber&#x27;).checked) {
+        addScheduleButton.style.display = &#x27;block&#x27;;
+        nearbyBarbersButton.style.display = &#x27;none&#x27;;
+        allBarbersButton.style.display = &#x27;none&#x27;;
+        findAppointmentButton.style.display = &#x27;none&#x27;;
+        registerType = &quot;registerBarber&quot;;
+    }
+    else {
+        registerType = &quot;registerClient&quot;;
+    }
+
+    const profileType = document.querySelector(&#x27;input[name=&quot;profile-type&quot;]:checked&#x27;).value;
+    const id = document.getElementById(&#x27;id&#x27;).value;
+    const email = document.getElementById(&#x27;email&#x27;).value;
+    const firstName = document.getElementById(&#x27;firstname&#x27;).value;
+    const middleName = document.getElementById(&#x27;middlename&#x27;).value;
+    const lastName = document.getElementById(&#x27;lastname&#x27;).value;
+    const location = document.getElementById(&#x27;location&#x27;).value;
+
+    const formData = {
+        profileType,
+        id,
+        email,
+        firstName,
+        middleName,
+        lastName,
+        location,
+    };
+
+    const requestOptions = {
+        method: &#x27;POST&#x27;,
+        headers: {
+            &#x27;Content-Type&#x27;: &#x27;application/json&#x27;,
+            &#x27;Access-Control-Allow-Origin&#x27;: &#x27;*&#x27;,
+            // &#x27;Origin&#x27;: &#x27;http://127.0.0.1:5500&#x27; // set the &quot;Origin&quot; header explicitly
+        },
+        mode: &#x27;cors&#x27;,
+        body: JSON.stringify(formData)
+    };
+
+    fetch(`http://localhost:8081/${registerType}`, requestOptions)
+        .then(response =&gt; response.json())
+        .then(data =&gt; console.log(data))
+        .catch(error =&gt; console.error(error))
+});
+
+viewBookedAppointmentsButton.addEventListener(&#x27;click&#x27;, (event) =&gt; {
+    event.preventDefault();
+    optionButtons.style.display = &#x27;none&#x27;;
+    viewBookedAppointmentsPage.style.display = &#x27;block&#x27;;
+});
+
+addScheduleButton.addEventListener(&#x27;click&#x27;, (event) =&gt; {
+    event.preventDefault();
+    optionButtons.style.display = &#x27;none&#x27;;
+    addSchedulePage.style.display = &#x27;block&#x27;;
+});
+
+nearbyBarbersButton.addEventListener(&#x27;click&#x27;, (event) =&gt; {
+    event.preventDefault();
+    optionButtons.style.display = &#x27;none&#x27;;
+    nearbyBarbersPage.style.display = &#x27;block&#x27;;
+});
+
+allBarbersButton.addEventListener(&#x27;click&#x27;, (event) =&gt; {
+    event.preventDefault();
+    optionButtons.style.display = &#x27;none&#x27;;
+    allBarbersPage.style.display = &#x27;block&#x27;;
+});
+
+bookAppointmentButton.addEventListener(&#x27;click&#x27;, (event) =&gt; {
+    event.preventDefault();
+    optionButtons.style.display = &#x27;none&#x27;;
+    bookAppointmentPage.style.display = &#x27;block&#x27;;
+});
+
+cancelAppointmentButton.addEventListener(&#x27;click&#x27;, (event) =&gt; {
+    event.preventDefault();
+    optionButtons.style.display = &#x27;none&#x27;;
+    cancelAppointmentPage.style.display = &#x27;block&#x27;;
+});
+
+findAppointmentButton.addEventListener(&#x27;click&#x27;, (event) =&gt; {
+    event.preventDefault();
+    optionButtons.style.display = &#x27;none&#x27;;
+    findAppointmentPage.style.display = &#x27;block&#x27;;
+});
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

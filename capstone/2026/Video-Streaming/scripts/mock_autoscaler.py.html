@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">scripts</a> / <span>mock_autoscaler.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">181 lines · 6.6 KB · <a href="mock_autoscaler.py">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;
+mock_autoscaler.py — Simulates the autoscaler publishing NodeStatusEvent messages
+to a locally running Docker Compose stack. Use this to test the frontend cluster
+dashboard without needing a real Kubernetes cluster.
+
+Usage:
+  # Default: connect to localhost RabbitMQ, simulate 12 nodes, animate scaling
+  python3 scripts/mock_autoscaler.py
+
+  # Custom RabbitMQ host/port
+  RABBITMQ_HOST=192.168.1.10 RABBITMQ_USER=admin RABBITMQ_PASS=REDACTED \
+    python3 scripts/mock_autoscaler.py
+
+  # Point at the k3s cluster&#x27;s RabbitMQ directly (needs port-forward or LoadBalancer)
+  RABBITMQ_HOST=&lt;lb-ip&gt; python3 scripts/mock_autoscaler.py
+
+What it does:
+  - On startup: publishes initial state (2 active, 10 cordoned)
+  - Every 5 s: bumps fake queue depth, occasionally activates / deactivates a node
+  - Prints each event it sends so you can see what the browser should be receiving
+&quot;&quot;&quot;
+
+import json
+import math
+import os
+import random
+import signal
+import sys
+import time
+
+try:
+    import pika
+except ImportError:
+    print(&quot;ERROR: pika is not installed. Run: pip install pika&quot;)
+    sys.exit(1)
+
+# ── Config ──────────────────────────────────────────────────────────────────
+RABBITMQ_HOST     = os.environ.get(&quot;RABBITMQ_HOST&quot;, &quot;localhost&quot;)
+RABBITMQ_PORT     = int(os.environ.get(&quot;RABBITMQ_PORT&quot;, &quot;5672&quot;))
+RABBITMQ_USER     = os.environ.get(&quot;RABBITMQ_USER&quot;, os.environ.get(&quot;RABBITMQ_DEFAULT_USER&quot;, &quot;guest&quot;))
+RABBITMQ_PASS     = os.environ.get(&quot;RABBITMQ_PASS&quot;, os.environ.get(&quot;RABBITMQ_DEFAULT_PASS&quot;, &quot;REDACTED&quot;))
+RABBITMQ_VHOST    = os.environ.get(&quot;RABBITMQ_VHOST&quot;, &quot;/&quot;)
+RABBITMQ_EXCHANGE = os.environ.get(&quot;RABBITMQ_EXCHANGE&quot;, &quot;upload.events&quot;)
+ROUTING_KEY       = &quot;upload.cluster.node_status&quot;
+
+TOTAL_NODES       = int(os.environ.get(&quot;TOTAL_NODES&quot;, &quot;12&quot;))
+MIN_ACTIVE        = int(os.environ.get(&quot;MIN_ACTIVE_NODES&quot;, &quot;2&quot;))
+INTERVAL_SECONDS  = float(os.environ.get(&quot;MOCK_INTERVAL&quot;, &quot;5&quot;))
+
+# ── Node names ──────────────────────────────────────────────────────────────
+NODE_NAMES = [f&quot;worker-{i+1:02d}&quot; for i in range(TOTAL_NODES)]
+
+# ── State ────────────────────────────────────────────────────────────────────
+# Start with MIN_ACTIVE nodes active, rest cordoned
+node_states = {}
+for i, name in enumerate(NODE_NAMES):
+    node_states[name] = &quot;active&quot; if i &lt; MIN_ACTIVE else &quot;cordoned&quot;
+
+tick = 0
+_stop = False
+
+
+def _handle_signal(sig, _):
+    global _stop
+    print(f&quot;\nReceived signal {sig} — stopping.&quot;)
+    _stop = True
+
+
+signal.signal(signal.SIGINT, _handle_signal)
+signal.signal(signal.SIGTERM, _handle_signal)
+
+
+def simulated_queue_depth(t: int) -&gt; int:
+    &quot;&quot;&quot;
+    Produces a sine-wave queue depth that peaks around 80 and dips near 0,
+    roughly cycling every 60 ticks (~5 minutes at 5s interval).
+    &quot;&quot;&quot;
+    raw = (math.sin(t / 10.0) + 1.0) / 2.0  # 0..1
+    return int(raw * 80)
+
+
+def maybe_scale(queue_depth: int) -&gt; None:
+    &quot;&quot;&quot;Simulate autoscaler scale decisions based on queue depth.&quot;&quot;&quot;
+    global node_states
+    active = [n for n, s in node_states.items() if s == &quot;active&quot;]
+    cordoned = [n for n, s in node_states.items() if s == &quot;cordoned&quot;]
+
+    if queue_depth &gt;= 20 and cordoned:
+        node = cordoned[0]
+        node_states[node] = &quot;active&quot;
+        print(f&quot;  [scale-up]  uncordoned {node} (queue={queue_depth})&quot;)
+    elif queue_depth &lt;= 5 and len(active) &gt; MIN_ACTIVE:
+        node = active[-1]
+        node_states[node] = &quot;cordoned&quot;
+        print(f&quot;  [scale-down] cordoned {node} (queue={queue_depth})&quot;)
+
+
+def build_payload(queue_depth: int) -&gt; dict:
+    nodes = [{&quot;name&quot;: n, &quot;state&quot;: s} for n, s in node_states.items()]
+    active_count = sum(1 for s in node_states.values() if s == &quot;active&quot;)
+    return {
+        &quot;jobId&quot;: &quot;__cluster__&quot;,
+        &quot;taskId&quot;: &quot;node_status&quot;,
+        &quot;type&quot;: &quot;node_status&quot;,
+        &quot;nodes&quot;: nodes,
+        &quot;queueDepth&quot;: queue_depth,
+        &quot;activeCount&quot;: active_count,
+        &quot;totalCount&quot;: TOTAL_NODES,
+    }
+
+
+def main():
+    global tick, _stop
+
+    print(f&quot;Connecting to RabbitMQ at {RABBITMQ_HOST}:{RABBITMQ_PORT}...&quot;)
+    try:
+        credentials = pika.PlainCredentials(RABBITMQ_USER, RABBITMQ_PASS)
+        params = pika.ConnectionParameters(
+            host=RABBITMQ_HOST,
+            port=RABBITMQ_PORT,
+            virtual_host=RABBITMQ_VHOST,
+            credentials=credentials,
+            heartbeat=60,
+            connection_attempts=5,
+            retry_delay=2,
+        )
+        conn = pika.BlockingConnection(params)
+        ch = conn.channel()
+        ch.exchange_declare(exchange=RABBITMQ_EXCHANGE, exchange_type=&quot;topic&quot;, durable=True)
+        print(f&quot;Connected. Publishing to exchange &#x27;{RABBITMQ_EXCHANGE}&#x27; key &#x27;{ROUTING_KEY}&#x27; every {INTERVAL_SECONDS}s&quot;)
+        print(f&quot;Open http://localhost:8080 to see the cluster dashboard update.\n&quot;)
+        print(&quot;Press Ctrl+C to stop.\n&quot;)
+    except Exception as exc:
+        print(f&quot;ERROR: Could not connect to RabbitMQ: {exc}&quot;)
+        print(&quot;Make sure Docker Compose is running: docker compose up -d&quot;)
+        sys.exit(1)
+
+    while not _stop:
+        queue_depth = simulated_queue_depth(tick)
+        maybe_scale(queue_depth)
+        payload = build_payload(queue_depth)
+
+        active_count = payload[&quot;activeCount&quot;]
+        active_names = [n[&quot;name&quot;] for n in payload[&quot;nodes&quot;] if n[&quot;state&quot;] == &quot;active&quot;]
+        print(f&quot;[tick={tick:4d}] queue={queue_depth:3d}  active={active_count}/{TOTAL_NODES}  nodes={active_names}&quot;)
+
+        body = json.dumps(payload).encode(&quot;utf-8&quot;)
+        try:
+            ch.basic_publish(
+                exchange=RABBITMQ_EXCHANGE,
+                routing_key=ROUTING_KEY,
+                body=body,
+                properties=pika.BasicProperties(content_type=&quot;application/json&quot;),
+            )
+        except Exception as exc:
+            print(f&quot;  [warn] publish failed: {exc} — reconnecting...&quot;)
+            try:
+                conn.close()
+            except Exception:
+                pass
+            try:
+                conn = pika.BlockingConnection(params)
+                ch = conn.channel()
+                ch.exchange_declare(exchange=RABBITMQ_EXCHANGE, exchange_type=&quot;topic&quot;, durable=True)
+            except Exception as exc2:
+                print(f&quot;  [error] reconnect failed: {exc2}&quot;)
+
+        tick += 1
+        time.sleep(INTERVAL_SECONDS)
+
+    try:
+        conn.close()
+    except Exception:
+        pass
+    print(&quot;Mock autoscaler stopped.&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

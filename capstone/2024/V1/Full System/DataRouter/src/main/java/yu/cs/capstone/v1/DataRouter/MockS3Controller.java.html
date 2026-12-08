@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V1 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V1 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../../../index.html">V1</a> / <a href="../../../../../../../../../index.html">Full System</a> / <a href="../../../../../../../../index.html">DataRouter</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">yu</a> / <a href="../../../index.html">cs</a> / <a href="../../index.html">capstone</a> / <a href="../index.html">v1</a> / <a href="index.html">DataRouter</a> / <span>MockS3Controller.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V1</code>, commit <code>ae239434c9a9</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">113 lines · 4.5 KB · <a href="MockS3Controller.java">View raw file</a></p>
+            <pre class="code-view"><code>package yu.cs.capstone.v1.DataRouter;
+
+import jakarta.servlet.http.HttpServletRequest;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+
+import java.io.*;
+import java.util.concurrent.ExecutionException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+@RestController
+public class MockS3Controller {
+    @Autowired
+    private DataRouter dataRouter;
+
+    private static final Logger logger = LogManager.getLogger();
+
+    @PutMapping(&quot;/{bucket}/{key}&quot;)
+    public ResponseEntity&lt;String&gt; putObject(@PathVariable String bucket, @PathVariable String key, HttpServletRequest request) {
+        logger.info(&quot;Received put request —— bucket: {}, key: {}&quot;, bucket, key);
+        String decodedLengthHeader = request.getHeader(&quot;x-amz-decoded-content-length&quot;);
+
+        try {
+            if (decodedLengthHeader != null) {
+                return handleMultipartUpload(bucket, key, request);
+            } else {
+                // The request is a single part upload
+                int contentLength = Integer.parseInt(request.getHeader(&quot;content-length&quot;));
+                return dataRouter.handlePut(bucket, key, contentLength, request.getInputStream()).get();
+            }
+        } catch (IOException e) {
+            return new ResponseEntity&lt;&gt;(&quot;Error: &quot; + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+        } catch (ExecutionException | InterruptedException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private ResponseEntity&lt;String&gt; handleMultipartUpload(String bucket, String key, HttpServletRequest request)
+            throws ExecutionException, InterruptedException, IOException {
+        // The request is a multipart upload
+        logger.debug(&quot;Multipart upload detected&quot;);
+        int contentLength = Integer.parseInt(request.getHeader(&quot;x-amz-decoded-content-length&quot;));
+
+        // Save the file
+        try (BufferedInputStream inputStream = new BufferedInputStream(request.getInputStream());
+             PipedOutputStream pos = new PipedOutputStream();
+             PipedInputStream pis = new PipedInputStream(pos)) {
+
+            var result = dataRouter.handlePut(bucket, key, contentLength, pis);
+
+            Pattern pattern = Pattern.compile(&quot;([0-9a-fA-F]+);chunk-signature=[0-9a-fA-F]+\r\n&quot;);
+            String line;
+
+            while (!(line = readLine(inputStream)).isEmpty()) {
+                Matcher matcher = pattern.matcher(line);
+                if (matcher.matches()) {
+                    int chunkSize = Integer.parseInt(matcher.group(1), 16);
+                    logger.debug(&quot;Reading chunk — size: {}&quot;, chunkSize);
+                    if (chunkSize == 0) {
+                        break;
+                    }
+                    byte[] buffer = inputStream.readNBytes(chunkSize);
+                    pos.write(buffer);
+                    // Read the trailing \r\n after the chunk data
+                    inputStream.read(new byte[2]);
+                }
+            }
+            pos.close();
+
+            return result.get();
+        }
+    }
+
+    private String readLine(InputStream inputStream) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        int c;
+        while ((c = inputStream.read()) != -1) {
+            sb.append((char) c);
+            if (c == &#x27;\n&#x27;) {
+                break;
+            }
+        }
+        return sb.toString();
+    }
+
+
+    @GetMapping(&quot;/{bucket}/{key}&quot;)
+    public ResponseEntity&lt;StreamingResponseBody&gt; getObject(@PathVariable String bucket, @PathVariable String key) {
+        logger.info(&quot;Received get request —— bucket: {}, key: {}&quot;, bucket, key);
+
+        // Check if the bucket exists
+        if (!dataRouter.objectExists(bucket, key)) {
+            logger.info(&quot;Requested file does not exist —— bucket: {}, key: {}&quot;, bucket, key);
+            return new ResponseEntity&lt;&gt;(HttpStatus.NOT_FOUND);
+        }
+
+        StreamingResponseBody stream = dataRouter.handleGet(bucket, key);
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .body(stream);
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

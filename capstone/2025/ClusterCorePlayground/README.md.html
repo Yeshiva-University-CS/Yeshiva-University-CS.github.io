@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">ClusterCorePlayground</a> / <span>README.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="README.md">View raw file</a></p>
+            <article class="markdown-body">
+<p>Compose Up: docker compose -f docker-compose-cp.yml up --force-recreate --build</p>
+<p>Compose Down: docker compose -f docker-compose-cp.yml down --volumes --remove-orphans</p>
+<p>This is for the control plane. Make sure to switch the file to docker-compose-worker.yml for the workers</p>
+<h1 id="etcd-key-structure-overview">etcd Key Structure Overview</h1>
+<p>This document outlines the hierarchical key structure used in etcd for managing services, nodes, and their associated metrics. The structure provides a clear mapping for each key, its value, and how they are organized in the system.</p>
+<h2 id="cluster-manager"><strong>Cluster Manager</strong></h2>
+<p>The cluster manager organizes different states of services and nodes:</p>
+<pre><code>/nodes
+│   └── /node&lt;name&gt;
+│       ├── /deploy_requested
+│       │   └── &lt;KEY: unique service id&gt; || &lt;VALUE: service instance obj&gt;
+│       ├── /deployed
+│       │   └── &lt;KEY: unique service id&gt; || &lt;VALUE: service instance obj&gt;
+│       ├── /start_requested
+│       │   └── &lt;KEY: unique service id&gt; || &lt;VALUE: service instance obj&gt;
+│       ├── /started
+│       │   └── &lt;KEY: unique service id&gt; || &lt;VALUE: service instance obj&gt;
+│       ├── /stop_requested
+│       │   └── &lt;KEY: unique service id&gt; || &lt;VALUE: service instance obj&gt;
+│       └── /stopped
+│           └── &lt;KEY: unique service id&gt; || &lt;VALUE: service instance obj&gt;
+</code></pre>
+<h3 id="key-description"><strong>Key Description</strong></h3>
+<ul>
+<li><strong><code>/nodes/node&lt;n&gt;</code></strong>: Represents a specific node in the cluster.</li>
+<li><strong><code>/deploy_requested</code></strong>, <strong><code>/deployed</code></strong>, <strong><code>/start_requested</code></strong>, <strong><code>/started</code></strong>, <strong><code>/stop_requested</code></strong>, <strong><code>/stopped</code></strong>: Represents the states of services with associated unique service IDs.</li>
+</ul>
+<hr>
+<h2 id="services"><strong>Services</strong></h2>
+<p>The services section manages the service names and their associated details.</p>
+<pre><code>/services
+└── /&lt;service_name&gt;
+    └── &lt;KEY: unique service name&gt; || &lt;VALUE: service instance obj&gt;
+</code></pre>
+<h3 id="key-description_1"><strong>Key Description</strong></h3>
+<ul>
+<li><strong><code>/services/&lt;service_name&gt;</code></strong>: Represents a unique service with its service name as the key and a service object value.</li>
+</ul>
+<hr>
+<h2 id="node-metrics"><strong>Node Metrics</strong></h2>
+<p>The node metrics provide detailed usage statistics, including CPU, RAM, disk usage, and heartbeat information for each service instance on a node.</p>
+<pre><code>/nodes
+└── /node&lt;name&gt;
+    └── /service_metrics
+        └── &lt;KEY: unique service id&gt; || &lt;VALUE: Resources object&gt;
+    └── /node_metrics
+        └── KEY: /current_usage || &lt;VALUE: Resources object&gt;
+        └── KEY: /specs || &lt;VALUE: Resources object&gt;
+        └── KEY: /booked_resources || &lt;VALUE: Resources object&gt;
+</code></pre>
+<h3 id="key-description_2"><strong>Key Description</strong></h3>
+<ul>
+<li><strong><code>/Nodes/node&lt;n&gt;</code></strong>: Represents a specific node.</li>
+<li><strong><code>/service_metrics/&lt;id&gt;</code></strong>: Represents an individual service instance with its metrics.</li>
+<li><strong><code>/node_metrics/current_usage</code></strong>: Contains the resource usage metrics such as CPU, RAM, disk usage, for the node.</li>
+<li><strong><code>/node_metrics/specs</code></strong>: Contains the specs such as CPU, RAM, disk usage, for the machine.</li>
+<li><strong><code>/node_metrics/booked_resources</code></strong>: Contains information about the booked resources (by services deployed or deploy_requested) such as CPU, RAM, disk usage, for the node.</li>
+</ul>
+<hr>
+<h2 id="example-structure-in-etcd"><strong>Example Structure in etcd</strong></h2>
+<p>To provide a clearer understanding, here's an example of what the key structure might look like:</p>
+<pre><code>/nodes
+├── /node1
+    └── /node_metrics
+        └── KEY: /current_usage || VALUE:
+        {&quot;cpu&quot;: 0, &quot;ram&quot;: 0, &quot;disk&quot;: 0}
+        └── KEY: /specs || VALUE:
+        {&quot;cpu&quot;: 8, &quot;ram&quot;: 15, &quot;disk&quot;: 97}
+        └── KEY: /booked_resources || VALUE:
+        {&quot;cpu&quot;: 4, &quot;ram&quot;: 8, &quot;disk&quot;: 10}
+
+├── /node2
+    └── /node_metrics
+        └── KEY: /current_usage || VALUE:
+        {&quot;cpu&quot;: 2, &quot;ram&quot;: 3, &quot;disk&quot;: 53}
+        └── KEY: /specs || VALUE:
+        {&quot;cpu&quot;: 4, &quot;ram&quot;: 8, &quot;disk&quot;: 5}
+        └── KEY: /booked_resources || VALUE:
+        {&quot;cpu&quot;: 1, &quot;ram&quot;: 2, &quot;disk&quot;: 50}
+    └── /started
+        └── KEY: website.com-node2-1 || VALUE:
+        {&quot;unique_id&quot;: &quot;website.com-node2-1&quot;,
+        &quot;status&quot;: &quot;started&quot;,
+        &quot;service_name&quot;: &quot;website.com&quot;,
+        &quot;image_url&quot;: &quot;//dkfkfngfngngfj&quot;,
+        &quot;number_of_replicas&quot;: 1,
+        &quot;requested_resources&quot;: {
+            &quot;cpu&quot;: 1,
+            &quot;ram&quot;: 2,
+            &quot;disk&quot;: 50
+        }
+    }
+
+
+/services
+└── /website.com
+    └── KEY: &quot;website.com-node2-1&quot; || VALUE:
+    {&quot;unique_id&quot;: &quot;website.com-node2-1&quot;,
+        &quot;status&quot;: &quot;started&quot;,
+        &quot;service_name&quot;: &quot;website.com&quot;,
+        &quot;image_url&quot;: &quot;//dkfkfngfngngfj&quot;,
+        &quot;number_of_replicas&quot;: 1,
+        &quot;requested_resources&quot;: {
+            &quot;cpu&quot;: 1,
+            &quot;ram&quot;: 2,
+            &quot;disk&quot;: 50
+        }
+    }
+
+</code></pre>
+<hr>
+<h2 id="summary"><strong>Summary</strong></h2>
+<p>This structure is designed to organize services, nodes, and their metrics in a clear and easily accessible way. By leveraging a hierarchical key structure, it enables efficient tracking of service states, node statuses, and resource utilization.</p>
+<p>Feel free to adjust or expand on this structure based on your specific use case. This setup ensures that each service and node is easily identifiable and their metrics are systematically recorded.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V3 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V3 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">V3</a> / <a href="../index.html">deployment</a> / <a href="index.html">upload</a> / <span>deployment.yml</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V3</code>, commit <code>0c206260bc18</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">103 lines · 4.0 KB · <a href="deployment.yml">View raw file</a></p>
+            <pre class="code-view"><code>  version: &#x27;3.8&#x27;
+
+  services:
+    haproxy2:
+      image: haproxy:latest
+      ports:
+        - &quot;3001:3001&quot;
+      volumes:
+        - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    sender1:
+      #image: lsnow987/sender:v318
+      image: gpolster/partitioner:v77
+      hostname: sender1
+      # expose:
+      #   - &quot;3001&quot;
+      # ports:
+      # ports:
+      #   - target: 3001
+      #     published: 3001
+      #     mode: host
+      environment:
+        - RABBITMQ_HOST=192.168.1.168 # RabbitMQ server hostname or IP
+        - RABBITMQ_PORT=5672 # RabbitMQ port
+        - RABBITMQ_USERNAME=guest # RabbitMQ username
+        - RABBITMQ_PASSWORD=REDACTED # RabbitMQ password
+        - RABBITMQ_QUEUE_NAME=video-processing-queue # RabbitMQ queue name
+        - RABBITMQ_LOGGER_QUEUE_NAME=mongo-log-queue # mongo logs queue name
+        - AWS_PUSH_BUCKET=transcoded-video-bucket-1
+        - AWS_PULL_BUCKET=unprocessed-video-bucket-1
+        - AWS_ENDPOINT=http://192.168.1.168:4700
+        - TASK_DELAY=10000
+        - SEGMENT_DURATION=6 # seconds
+  #      - VIDEO_PATH=/Users/gadi/YUCS/V3/VideoUpload/DraftDay.mp4 # paste file path here
+        - VIDEO_PATH=/app/GadiTestVideo.mp4
+        - MONGO_BASE_URL=http://192.168.1.9:8080
+
+        #- RABBITMQ_LOGGER_QUEUE_NAME=mongo-log-queue # mongo logs queue name
+        #- IS_DB_SETUP=false # Flag indicating if database setup is needed
+        #- MONGODB_HOST=123.456.789 # MongoDB server hostname or IP
+      deploy:
+        replicas: 1
+    sender2:
+      #image: lsnow987/sender:v318
+      image: gpolster/partitioner:v77
+      hostname: sender2
+      # expose:
+      #   - &quot;3001&quot;
+      # ports:
+      # ports:
+      #   - target: 3001
+      #     published: 3001
+      #     mode: host
+      environment:
+        - RABBITMQ_HOST=192.168.1.168 # RabbitMQ server hostname or IP
+        - RABBITMQ_PORT=5672 # RabbitMQ port
+        - RABBITMQ_USERNAME=guest # RabbitMQ username
+        - RABBITMQ_PASSWORD=REDACTED # RabbitMQ password
+        - RABBITMQ_QUEUE_NAME=video-processing-queue # RabbitMQ queue name
+        - RABBITMQ_LOGGER_QUEUE_NAME=mongo-log-queue
+        - AWS_PUSH_BUCKET=transcoded-video-bucket-1
+        - AWS_PULL_BUCKET=unprocessed-video-bucket-1
+        - AWS_ENDPOINT=http://192.168.1.168:4700
+        - TASK_DELAY=10000
+        - SEGMENT_DURATION=6 # seconds
+  #      - VIDEO_PATH=/Users/gadi/YUCS/V3/VideoUpload/DraftDay.mp4 # paste file path here
+        - VIDEO_PATH=/app/GadiTestVideo.mp4
+        - MONGO_BASE_URL=http://192.168.1.9:8080
+        #- RABBITMQ_LOGGER_QUEUE_NAME=mongo-log-queue # mongo logs queue name
+        #- IS_DB_SETUP=false # Flag indicating if database setup is needed
+        #- MONGODB_HOST=123.456.789 # MongoDB server hostname or IP
+      deploy:
+        replicas: 1
+    sender3:
+      #image: lsnow987/sender:v318
+      image: gpolster/partitioner:v77
+      hostname: sender3
+      # expose:
+      #   - &quot;3001&quot;
+      # ports:
+      # ports:
+      #   - target: 3001
+      #     published: 3001
+      #     mode: host
+      environment:
+        - RABBITMQ_HOST=192.168.1.168 # RabbitMQ server hostname or IP
+        - RABBITMQ_PORT=5672 # RabbitMQ port
+        - RABBITMQ_USERNAME=guest # RabbitMQ username
+        - RABBITMQ_PASSWORD=REDACTED # RabbitMQ password
+        - RABBITMQ_QUEUE_NAME=video-processing-queue # RabbitMQ queue name
+        - RABBITMQ_LOGGER_QUEUE_NAME=mongo-log-queue
+        - AWS_PUSH_BUCKET=transcoded-video-bucket-1
+        - AWS_PULL_BUCKET=unprocessed-video-bucket-1
+        - AWS_ENDPOINT=http://192.168.1.168:4700
+        - TASK_DELAY=10000
+        - SEGMENT_DURATION=6 # seconds
+  #      - VIDEO_PATH=/Users/gadi/YUCS/V3/VideoUpload/DraftDay.mp4 # paste file path here
+        - VIDEO_PATH=/app/GadiTestVideo.mp4
+        - MONGO_BASE_URL=http://192.168.1.9:8080
+        #- RABBITMQ_LOGGER_QUEUE_NAME=mongo-log-queue # mongo logs queue name
+        #- IS_DB_SETUP=false # Flag indicating if database setup is needed
+        #- MONGODB_HOST=123.456.789 # MongoDB server hostname or IP
+      deploy:
+        replicas: 1</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

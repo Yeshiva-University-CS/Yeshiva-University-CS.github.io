@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">scripts</a> / <span>setup-keys.sh</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">82 lines · 1.8 KB · <a href="setup-keys.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env bash
+
+set -euo pipefail
+
+SSH_KEY=&quot;${SSH_KEY:-${HOME}/.ssh/cluster_key}&quot;
+SSH_OPTS=(-o StrictHostKeyChecking=accept-new)
+
+if [[ -f &quot;$SSH_KEY&quot; ]]; then
+  SSH_OPTS=(-i &quot;$SSH_KEY&quot; &quot;${SSH_OPTS[@]}&quot;)
+fi
+
+CONTROL_PLANES=(
+  &quot;192.168.8.11&quot;
+  &quot;192.168.8.12&quot;
+  &quot;192.168.8.13&quot;
+)
+
+WORKER_NODES=(
+  &quot;192.168.8.101&quot;
+  &quot;192.168.8.102&quot;
+  &quot;192.168.8.103&quot;
+  &quot;192.168.8.104&quot;
+  &quot;192.168.8.105&quot;
+  &quot;192.168.8.106&quot;
+  #&quot;192.168.8.108&quot;
+  &quot;192.168.8.109&quot;
+  &quot;192.168.8.110&quot;
+  &quot;192.168.8.111&quot;
+  &quot;192.168.8.112&quot;
+)
+
+NODES=(&quot;${CONTROL_PLANES[@]}&quot; &quot;${WORKER_NODES[@]}&quot;)
+
+resolve_pub_key_path() {
+  local candidate
+  for candidate in \
+    &quot;${PUB_KEY_PATH:-}&quot; \
+    &quot;${SSH_KEY}.pub&quot; \
+    &quot;${HOME}/.ssh/id_ed25519.pub&quot; \
+    &quot;${HOME}/.ssh/id_rsa.pub&quot;; do
+    [[ -n &quot;$candidate&quot; &amp;&amp; -f &quot;$candidate&quot; ]] &amp;&amp; {
+      printf &#x27;%s\n&#x27; &quot;$candidate&quot;
+      return 0
+    }
+  done
+  return 1
+}
+
+PUB_KEY_PATH=&quot;$(resolve_pub_key_path || true)&quot;
+
+if [[ -z &quot;${PUB_KEY_PATH}&quot; ]]; then
+  echo &quot;ERROR: no public SSH key found.&quot; &gt;&amp;2
+  echo &quot;Looked for: ${SSH_KEY}.pub, ~/.ssh/id_ed25519.pub, ~/.ssh/id_rsa.pub&quot; &gt;&amp;2
+  exit 1
+fi
+
+PUB_KEY=&quot;$(&lt;&quot;${PUB_KEY_PATH}&quot;)&quot;
+
+for ip in &quot;${NODES[@]}&quot;; do
+  echo
+  echo &quot;&gt;&gt;&gt; Authorizing key on ${ip}...&quot;
+
+  if ssh &quot;${SSH_OPTS[@]}&quot; &quot;sack@${ip}&quot; \
+    &quot;mkdir -p ~/.ssh &amp;&amp; chmod 700 ~/.ssh &amp;&amp; touch ~/.ssh/authorized_keys &amp;&amp; chmod 600 ~/.ssh/authorized_keys &amp;&amp; if ! grep -qxF &#x27;${PUB_KEY}&#x27; ~/.ssh/authorized_keys; then echo &#x27;${PUB_KEY}&#x27; &gt;&gt; ~/.ssh/authorized_keys; fi&quot;; then
+    echo &quot;OK: ${ip}&quot;
+  else
+    echo &quot;Failed to authorize key on ${ip}&quot; &gt;&amp;2
+  fi
+done
+
+echo
+echo &quot;&gt;&gt;&gt; Verifying passwordless SSH...&quot;
+for ip in &quot;${NODES[@]}&quot;; do
+  if ssh &quot;${SSH_OPTS[@]}&quot; -o BatchMode=yes &quot;sack@${ip}&quot; &quot;hostname&quot; &gt;/dev/null; then
+    echo &quot;OK: ${ip}&quot;
+  else
+    echo &quot;Verification FAILED on ${ip}&quot; &gt;&amp;2
+  fi
+done
+
+echo
+echo &quot;&gt;&gt;&gt; Key distribution complete.&quot;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">velocitytrading</a> / <a href="../index.html">errorcases</a> / <a href="index.html">cluster</a> / <span>ClusterError10MMCrashDuringQuoteReplaceTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">928 lines · 46.1 KB · <a href="ClusterError10MMCrashDuringQuoteReplaceTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.errorcases.cluster;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.*;
+import edu.yu.velocitytrading.model.*;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+
+import java.io.*;
+import java.net.URI;
+import java.net.http.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * k3s/Kubernetes variant of
+ * {@code edu.yu.velocitytrading.errorcases.local.LocalError10MMCrashDuringQuoteReplaceTest}.
+ *
+ * &lt;p&gt;Same end-to-end assertions for error case 10, but talks to a running
+ * k3s cluster via NodePorts instead of bringing up a docker-compose stack.
+ * The dead pod is deliberately not waited-on for restart — the cluster must
+ * self-recover via HA failover (PR #88) just like in the local variant.
+ *
+ * &lt;p&gt;Pre-conditions (must hold before invoking this test):
+ * &lt;ol&gt;
+ *   &lt;li&gt;Build offline image bundle and import on every k3s node.&lt;/li&gt;
+ *   &lt;li&gt;{@code kubectl apply -k k8s/} — the manifests already include the
+ *       {@code fault-injection} profile (see {@code k8s/market-maker.yaml}),
+ *       which makes the {@link
+ *       edu.yu.velocitytrading.marketmaker.FaultInjectionController} endpoint
+ *       reachable. The injector stays disarmed until this test arms it.&lt;/li&gt;
+ * &lt;/ol&gt;
+ *
+ * &lt;p&gt;Opt-in: {@code -Dcluster.k8s.it=true}.
+ *
+ * &lt;p&gt;Tunables (system properties):
+ * &lt;ul&gt;
+ *   &lt;li&gt;{@code cluster.k8s.host}      host that exposes NodePorts (default: localhost)&lt;/li&gt;
+ *   &lt;li&gt;{@code cluster.k8s.namespace} k8s namespace (default: market-maker)&lt;/li&gt;
+ *   &lt;li&gt;{@code kubectl}               kubectl binary path (default: kubectl)&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+@EnabledIfSystemProperty(named = &quot;cluster.k8s.it&quot;, matches = &quot;true&quot;)
+class ClusterError10MMCrashDuringQuoteReplaceTest {
+
+    /** NodePort -&gt; StatefulSet pod name, for the 7 MM nodes. */
+    private static final SortedMap&lt;Integer, String&gt; MM_PORT_TO_POD;
+    static {
+        SortedMap&lt;Integer, String&gt; m = new TreeMap&lt;&gt;();
+        m.put(30081, &quot;mm-0&quot;);
+        m.put(30082, &quot;mm-1&quot;);
+        m.put(30083, &quot;mm-2&quot;);
+        m.put(30084, &quot;mm-3&quot;);
+        m.put(30085, &quot;mm-4&quot;);
+        m.put(30086, &quot;mm-5&quot;);
+        m.put(30087, &quot;mm-6&quot;);
+        MM_PORT_TO_POD = Collections.unmodifiableSortedMap(m);
+    }
+
+    private static final Set&lt;String&gt; SEED_SYMBOLS = new TreeSet&lt;&gt;(List.of(
+            &quot;AAPL&quot;, &quot;MSFT&quot;, &quot;GOOG&quot;, &quot;TSLA&quot;, &quot;NVDA&quot;, &quot;AMZN&quot;, &quot;META&quot;));
+
+    // The crash target is the pod that StatefulSet scale-down removes first
+    // (highest ordinal). We then scale `sts/mm` to TARGET_REPLICAS so kubelet
+    // won&#x27;t recreate it — that&#x27;s the closest k3s analogue to the local
+    // docker-compose scenario where the dead container stays dead. The symbol
+    // we crash mid-replace is whichever one this pod currently owns; it&#x27;s
+    // resolved from /marketmaker/status at runtime instead of being hardcoded
+    // because symbol→pod assignment depends on the cluster&#x27;s hash sharding.
+    private static final String TARGET_POD = &quot;mm-6&quot;;
+    private static final int TARGET_PORT = 30087;
+    private static final int TARGET_REPLICAS = 6;
+    private static final int FULL_REPLICAS = 7;
+
+    private static final int WARMUP_WAVES = 4;
+    private static final long WAVE_INTERVAL_MS = 1500;
+    /** Orders per symbol per wave when calling /publisher/submit-orders. */
+    private static final int ORDERS_PER_SYMBOL_PER_WAVE = 2;
+
+    // NodePorts defined in k8s/*.yaml — mirror ClusterIntegrationWithSystemK8sTest.
+    private static final int TRADING_STATE_PORT = 30180;
+    private static final int EXCHANGE_PORT      = 30181;
+    private static final int EXPOSURE_RES_PORT  = 30182;
+    private static final int PUBLISHER_PORT     = 30183;
+
+    private static final String HOST = System.getProperty(&quot;cluster.k8s.host&quot;, &quot;localhost&quot;);
+    private static final String NS   = System.getProperty(&quot;cluster.k8s.namespace&quot;, &quot;market-maker&quot;);
+    private static final String KUBECTL = System.getProperty(&quot;kubectl&quot;, &quot;kubectl&quot;);
+
+    // SSH the kubectl invocations to the control-plane node where KUBECONFIG
+    // is actually configured. Without this, running the test from a dev box
+    // produces silent &quot;Error from server (NotFound)&quot; failures because kubectl
+    // is talking to the wrong API server. Set -Dkubectl.ssh=&quot;&quot; to disable
+    // (i.e. when running the test on cp1 itself).
+    private static final String KUBECTL_SSH = System.getProperty(&quot;kubectl.ssh&quot;,
+            &quot;ssh sack@192.168.8.11&quot;);
+    private static final String KUBECTL_REMOTE = System.getProperty(&quot;kubectl.remote&quot;,
+            &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl&quot;);
+
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+    @BeforeAll
+    static void waitForStack() throws Exception {
+        System.out.println(&quot;[ERR10-k8s] host=&quot; + HOST + &quot; namespace=&quot; + NS);
+
+        awaitHealthy(&quot;trading-state&quot;,        TRADING_STATE_PORT, &quot;/health&quot;,               Duration.ofMinutes(5));
+        awaitHealthy(&quot;exposure-reservation&quot;, EXPOSURE_RES_PORT,  &quot;/health&quot;,               Duration.ofMinutes(5));
+        awaitHealthy(&quot;exchange&quot;,             EXCHANGE_PORT,      &quot;/health&quot;,               Duration.ofMinutes(5));
+        awaitHealthy(&quot;external-publisher&quot;,   PUBLISHER_PORT,     &quot;/health&quot;,               Duration.ofMinutes(5));
+
+        for (Map.Entry&lt;Integer, String&gt; e : MM_PORT_TO_POD.entrySet()) {
+            awaitHealthy(e.getValue(), e.getKey(), &quot;/marketmaker/status&quot;, Duration.ofMinutes(5));
+        }
+
+        System.out.println(&quot;[ERR10-k8s] waiting for 7-node cluster convergence...&quot;);
+        awaitCondition(Duration.ofMinutes(8),
+                ClusterError10MMCrashDuringQuoteReplaceTest::allNodesConverged,
+                &quot;cluster did not converge within 8 minutes&quot;);
+        System.out.println(&quot;[ERR10-k8s] full stack up.&quot;);
+    }
+
+    /** Pod we last identified as the crash target — dumped on any test failure. */
+    private static String diagnosticTarget;
+
+    @Test
+    void marketMakerCrashDuringQuoteReplaceLeavesBoundedOrphanAndRecovers() throws Exception {
+        try {
+            runScenario();
+        } catch (Throwable t) {
+            // Dump diagnostics for whichever MM we last identified as the
+            // crash target, so failures past the crash point still surface
+            // the FAULT-INJECTION log lines we need to root-cause.
+            if (diagnosticTarget != null) {
+                dumpMmDiagnostics(diagnosticTarget);
+            }
+            throw t;
+        }
+    }
+
+    private void runScenario() throws Exception {
+        // 1. Seed bootstrap quotes for every symbol so the assigned MMs have
+        //    something to replace.
+        System.out.println(&quot;[ERR10-k8s] seeding bootstrap quotes...&quot;);
+        List&lt;String&gt; seedList = new ArrayList&lt;&gt;(SEED_SYMBOLS);
+        List&lt;UUID&gt; bootstrapIds = seedQuotes(seedList);
+        Set&lt;UUID&gt; bootstrapQuoteIds = new HashSet&lt;&gt;(bootstrapIds);
+        assertEquals(SEED_SYMBOLS.size(), bootstrapQuoteIds.size(),
+                &quot;publisher must return one quoteId per symbol&quot;);
+
+        System.out.println(&quot;[ERR10-k8s] warmup: driving &quot; + WARMUP_WAVES + &quot; waves to force initial replace cycles...&quot;);
+        for (int wave = 1; wave &lt;= WARMUP_WAVES; wave++) {
+            driveOneWave(wave);
+            Thread.sleep(WAVE_INTERVAL_MS);
+        }
+
+        // 2. Pick the crash target: whichever symbol the highest-ordinal pod
+        //    (TARGET_POD) currently owns. We crash that pod and then
+        //    `kubectl scale sts/mm --replicas=TARGET_REPLICAS`, which removes
+        //    the highest-ordinal pod and prevents kubelet from recreating it —
+        //    the closest k3s analogue to local docker-compose leaving the dead
+        //    container down.
+        //
+        //    Edge case: the ZK leader latch is FIFO-by-join-time and the
+        //    cluster leader gets *no* symbol assignments. If startup-order
+        //    racing or a post-convergence leader transfer leaves TARGET_POD
+        //    holding the leader latch, it&#x27;ll own nothing and the test can&#x27;t
+        //    proceed. ensureTargetIsWorker() detects that by inspecting the
+        //    leaderId reported by /cluster/status; if TARGET_POD is the
+        //    leader, it `kubectl delete pod` the leader so it rejoins at the
+        //    back of the latch queue, then waits for the cluster to settle.
+        diagnosticTarget = TARGET_POD;
+        ensureTargetIsWorker();
+        String targetSymbol = awaitTargetSymbol();
+        assertNotNull(targetSymbol,
+                TARGET_POD + &quot; owns no symbols after warmup; cannot pick a crash target. &quot;
+                        + &quot;Either symbols &lt; pods or rebalancing is still in progress.&quot;);
+        System.out.println(&quot;[ERR10-k8s] crash target: &quot; + TARGET_POD + &quot; owns &quot; + targetSymbol);
+
+        // Wait for the MM-published quote to land in the exchange for the
+        // target symbol. Without this, the orphan-window assertion below
+        // might catch a bootstrap quote that the MM never owned.
+        final String symbol = targetSymbol;
+        awaitCondition(Duration.ofSeconds(30), () -&gt; {
+            Quote q = currentExchangeQuote(symbol);
+            return q != null &amp;&amp; !bootstrapQuoteIds.contains(q.quoteId());
+        }, &quot;no MM-generated quote for &quot; + targetSymbol + &quot; after &quot; + WARMUP_WAVES + &quot; waves&quot;);
+
+        Quote preCrashQuote = currentExchangeQuote(targetSymbol);
+        assertNotNull(preCrashQuote, &quot;pre-crash exchange must hold a quote for &quot; + targetSymbol);
+        assertNotEquals(true, bootstrapQuoteIds.contains(preCrashQuote.quoteId()),
+                &quot;pre-crash quote must be MM-generated, not bootstrap: &quot; + preCrashQuote);
+        System.out.println(&quot;[ERR10-k8s] pre-crash quote: &quot; + preCrashQuote);
+
+        // 4. Snapshot the global exposure state. Post-crash the release call
+        //    fired by the FaultInjector must drop the active reservation
+        //    count by exactly 1 (this symbol&#x27;s reservation), proving the
+        //    documented &quot;release before crash&quot; half of error case 10.
+        ExposureState preCrashExposure = currentExposure();
+        assertNotNull(preCrashExposure, &quot;exposure-reservation /exposure must return state pre-crash&quot;);
+        int preCrashActive = preCrashExposure.activeReservations();
+        System.out.println(&quot;[ERR10-k8s] pre-crash exposure: &quot; + preCrashExposure);
+        assertTrue(preCrashActive &gt;= 1,
+                &quot;pre-crash there must be at least one active reservation; got &quot; + preCrashActive);
+
+        // 5. Arm the fault injector on TARGET_POD. The next time it processes
+        //    a replace cycle for targetSymbol it will release the reservation
+        //    and halt.
+        armFaultInjector(TARGET_PORT, targetSymbol);
+        System.out.println(&quot;[ERR10-k8s] armed &quot; + TARGET_POD + &quot; to crash on next replace of &quot; + targetSymbol);
+
+        // 6. Drive wide orders on the target symbol until TARGET_POD dies (or
+        //    the timeout elapses). A single order isn&#x27;t reliable: it may not
+        //    cross, the quote may expire and be replaced between observation
+        //    and submission, or the exchange may reject it transiently.
+        //    Sustained pressure guarantees at least one fill once the MM
+        //    republishes a fresh quote, which produces a position update →
+        //    replace cycle → hook fires.
+        long crashTriggerMillis = System.currentTimeMillis();
+        boolean crashed = driveOrdersUntilCrash(TARGET_PORT, TARGET_POD, targetSymbol,
+                Duration.ofSeconds(60));
+        if (!crashed) {
+            // Dump diagnostic info into the test output BEFORE failing,
+            // so the user can see the FAULT-INJECTION log lines without
+            // having to kubectl into a pod that may have already restarted.
+            dumpMmDiagnostics(TARGET_POD);
+            fail(&quot;owner pod &quot; + TARGET_POD
+                    + &quot; did not appear unhealthy within 60s of arm — fault injector may not have fired. &quot;
+                    + &quot;Check that the fault-injection profile is active on the MM (k8s/market-maker.yaml) &quot;
+                    + &quot;and that position updates for &quot; + targetSymbol + &quot; are reaching this pod.&quot;);
+        }
+        long crashObservedMillis = System.currentTimeMillis();
+        System.out.println(&quot;[ERR10-k8s] &quot; + TARGET_POD + &quot; confirmed unhealthy (~&quot; +
+                (crashObservedMillis - crashTriggerMillis) + &quot;ms after first trigger)&quot;);
+
+        // 7. Scale `sts/mm` to TARGET_REPLICAS so kubelet won&#x27;t restart the
+        //    crashed pod. StatefulSet scale-down always removes the highest
+        //    ordinal first, which is exactly TARGET_POD. Without this, the
+        //    cluster would briefly drop to N-1 members then return to N as
+        //    the pod restarts, never reaching the &quot;permanent loss&quot; state
+        //    we&#x27;re testing recovery against. @AfterAll restores the replica
+        //    count.
+        System.out.println(&quot;[ERR10-k8s] scaling sts/mm to &quot; + TARGET_REPLICAS
+                + &quot; so kubelet won&#x27;t recreate &quot; + TARGET_POD + &quot;...&quot;);
+        scaleMmStatefulSet(TARGET_REPLICAS);
+
+        // 8. Observe the *documented* error-case-10 inconsistency: the
+        //    pre-crash quote is still in the exchange while the reservation
+        //    backing it has been released. The window opens the moment the
+        //    FaultInjector&#x27;s release call returns and closes when either
+        //    (a) the orphan quote&#x27;s TTL fires, or (b) HA failover reassigns
+        //    the symbol and the new owner republishes (which also requests
+        //    a fresh reservation). We poll on 100ms granularity for up to
+        //    5 seconds so a fast HA failover doesn&#x27;t beat us to the punch.
+        boolean leakObserved = pollOrphanWithoutReservation(
+                targetSymbol, preCrashQuote.quoteId(), preCrashActive,
+                Duration.ofSeconds(5));
+        ExposureState postCrashExposure = currentExposure();
+        if (leakObserved) {
+            System.out.println(&quot;[ERR10-k8s] CONFIRMED error-case-10 invariant violation: &quot;
+                    + &quot;exchange held orphan quoteId=&quot; + preCrashQuote.quoteId()
+                    + &quot; while activeReservations &lt; &quot; + preCrashActive
+                    + &quot; (proves release-then-crash sequence)&quot;);
+        } else {
+            // HA failover beat the observation window — strictly better than
+            // the documented ≤30s TTL bound. We can&#x27;t *prove* the leak in
+            // this run, but the FAULT-INJECTION log lines in the dead pod
+            // show the release call did fire. Print them so a CI reviewer
+            // can verify out-of-band.
+            System.out.println(&quot;[ERR10-k8s] leak window not directly observed at 100ms granularity &quot;
+                    + &quot;(HA failover faster than measurement). FaultInjector logs follow:&quot;);
+            dumpMmDiagnostics(TARGET_POD);
+        }
+        System.out.println(&quot;[ERR10-k8s] post-crash exposure: &quot; + postCrashExposure);
+
+        Quote orphanQuote = currentExchangeQuote(targetSymbol);
+        assertNotNull(orphanQuote,
+                &quot;exchange must still hold *some* quote for &quot; + targetSymbol
+                        + &quot; immediately after crash (either the orphan or a fresh &quot;
+                        + &quot;post-HA-failover replacement)&quot;);
+        boolean orphanObserved = preCrashQuote.quoteId().equals(orphanQuote.quoteId());
+        if (orphanObserved) {
+            System.out.println(&quot;[ERR10-k8s] orphan quote confirmed (still the pre-crash quoteId): &quot;
+                    + orphanQuote);
+        } else {
+            // HA failover (PR #88) reassigned the target symbol to another
+            // MM, which republished a fresh quote before we could query.
+            // The inconsistency window was strictly shorter than the
+            // documented 30s TTL bound — strictly better than error case
+            // 10&#x27;s worst case.
+            System.out.println(&quot;[ERR10-k8s] orphan already replaced before query — HA failover faster than orphan-window measurement&quot;
+                    + &quot; (pre=&quot; + preCrashQuote.quoteId() + &quot; now=&quot; + orphanQuote.quoteId() + &quot;)&quot;);
+        }
+
+        // 9. ASSERT — TTL bound (only meaningful if we actually observed
+        //    the orphan; if HA failover already replaced it, the window
+        //    was strictly shorter than the documented bound and there&#x27;s
+        //    nothing to wait for).
+        if (orphanObserved) {
+            long ttlDeadline = orphanQuote.expiresAt() + 2_000L; // small safety margin
+            long waitForTtl = Math.max(0L, ttlDeadline - System.currentTimeMillis());
+            System.out.println(&quot;[ERR10-k8s] waiting &quot; + waitForTtl + &quot;ms for orphan TTL to elapse...&quot;);
+            Thread.sleep(waitForTtl);
+            assertTrue(orphanQuote.expiresAt() &lt; System.currentTimeMillis(),
+                    &quot;orphan quote must be past its TTL by now: expiresAt=&quot; + orphanQuote.expiresAt()
+                            + &quot; now=&quot; + System.currentTimeMillis());
+            System.out.println(&quot;[ERR10-k8s] orphan quote TTL elapsed (expiresAt was &quot;
+                    + orphanQuote.expiresAt() + &quot;)&quot;);
+
+            // After the TTL: two valid states.
+            //   (a) The orphan quote (same quoteId) is still in the
+            //       exchange. FillOrderDispatcher must reject orders
+            //       against it (FillOrderDispatcher.java:55).
+            //   (b) HA failover finally kicked in and the orphan was
+            //       replaced sometime during our wait — the bound held.
+            Quote postTtlQuote = currentExchangeQuote(targetSymbol);
+            if (postTtlQuote != null &amp;&amp; orphanQuote.quoteId().equals(postTtlQuote.quoteId())) {
+                System.out.println(&quot;[ERR10-k8s] orphan still resident in exchange — verifying rejection&quot;);
+                assertExpiredQuoteRejectsOrders(targetSymbol, orphanQuote.quoteId());
+            } else {
+                System.out.println(&quot;[ERR10-k8s] orphan replaced via HA failover during TTL wait: &quot;
+                        + postTtlQuote);
+            }
+        } else {
+            System.out.println(&quot;[ERR10-k8s] skipping TTL/rejection checks — orphan never observed (HA failover beat us to it)&quot;);
+        }
+
+        // 10. Recovery via HA failover: TARGET_POD is permanently gone
+        //     (scale-down at step 7). The cluster must detect the failure,
+        //     evict the dead node, and reassign targetSymbol to a surviving
+        //     MM on its own.
+        System.out.println(&quot;[ERR10-k8s] waiting for cluster to evict &quot; + TARGET_POD
+                + &quot; and converge to &quot; + TARGET_REPLICAS + &quot; members...&quot;);
+        awaitCondition(Duration.ofMinutes(4),
+                () -&gt; clusterConvergedExcluding(TARGET_PORT),
+                &quot;cluster did not evict &quot; + TARGET_POD + &quot; and reconverge within 4 minutes&quot;);
+
+        // 11. Wait for some surviving MM to take ownership of targetSymbol.
+        System.out.println(&quot;[ERR10-k8s] waiting for HA reassignment of &quot; + targetSymbol + &quot;...&quot;);
+        awaitCondition(Duration.ofMinutes(2),
+                () -&gt; ownerPortOrMinusOne(symbol, TARGET_PORT) != -1,
+                targetSymbol + &quot; was not reassigned to a different MM within 2 minutes&quot;);
+        int newOwnerPort = ownerPortOrMinusOne(targetSymbol, TARGET_PORT);
+        String newOwnerPod = MM_PORT_TO_POD.get(newOwnerPort);
+        System.out.println(&quot;[ERR10-k8s] &quot; + targetSymbol + &quot; reassigned to &quot; + newOwnerPod
+                + &quot; on port &quot; + newOwnerPort);
+
+        // 12. ASSERT — recovery: the new owner of targetSymbol must publish
+        //     a fresh MM quote on its own. AssignmentListener bootstraps a
+        //     quote for newly-assigned symbols by fetching the current
+        //     position from trading-state, so the new owner doesn&#x27;t need a
+        //     fill to produce its first quote — which is essential here
+        //     because the orphan in the exchange is expired and would
+        //     reject any order before a new quote replaces it.
+        awaitCondition(Duration.ofSeconds(30), () -&gt; {
+            Quote q = currentExchangeQuote(symbol);
+            return q != null
+                    &amp;&amp; !preCrashQuote.quoteId().equals(q.quoteId())
+                    &amp;&amp; q.expiresAt() &gt; System.currentTimeMillis();
+        }, &quot;after HA failover, the new owner of &quot; + targetSymbol
+                + &quot; did not publish a fresh MM quote within 30s — cluster did not self-recover&quot;);
+
+        Quote recoveryQuote = currentExchangeQuote(targetSymbol);
+        System.out.println(&quot;[ERR10-k8s] recovery quote: &quot; + recoveryQuote);
+        System.out.println(&quot;[ERR10-k8s] post-recovery exposure (informational): &quot; + currentExposure());
+    }
+
+    /**
+     * Return the first symbol currently assigned to the MM listening on
+     * {@code port}, or null if none. Used to dynamically pick a crash target
+     * after warmup so the test doesn&#x27;t depend on a hash-based assumption
+     * about which pod owns AAPL.
+     */
+    private static String firstSymbolOwnedBy(int port) throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + port + &quot;/marketmaker/status&quot;))
+                .timeout(Duration.ofSeconds(5))
+                .GET().build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) return null;
+        JsonNode body = JSON.readTree(resp.body());
+        JsonNode assigned = body.path(&quot;assigned&quot;);
+        if (!assigned.isArray() || assigned.isEmpty()) return null;
+        return assigned.get(0).asText();
+    }
+
+    private static void scaleMmStatefulSet(int replicas) throws Exception {
+        String out = runKubectlCapturing(TimeUnit.SECONDS.toMillis(30),
+                &quot;scale&quot;, &quot;sts/mm&quot;, &quot;-n&quot;, NS, &quot;--replicas=&quot; + replicas);
+        System.out.println(&quot;[ERR10-k8s] kubectl scale sts/mm --replicas=&quot; + replicas + &quot;: &quot;
+                + out.trim());
+    }
+
+    /**
+     * Inspect /cluster/status on any responsive MM and return the leader&#x27;s
+     * nodeId, or null if no quorum/leader currently visible.
+     */
+    private static String currentLeaderId() {
+        for (int port : MM_PORT_TO_POD.keySet()) {
+            JsonNode status = clusterStatusOrNull(port);
+            if (status == null) continue;
+            String lid = status.path(&quot;leaderId&quot;).asText(null);
+            if (lid != null &amp;&amp; !lid.isBlank()) return lid;
+        }
+        return null;
+    }
+
+    /**
+     * If {@link #TARGET_POD} currently holds the cluster leader latch it
+     * receives no symbol assignments (only workers are assigned), and the
+     * crash-target selection further down would fail with a confusing
+     * &quot;owns no symbols&quot; message.
+     *
+     * &lt;p&gt;Delete the pod via kubectl so it loses the latch. The StatefulSet
+     * recreates it; on rejoin it lands at the back of the FIFO leader latch
+     * queue, so a different pod is elected leader and TARGET_POD becomes an
+     * eligible worker again. Then we wait for the cluster to converge and
+     * for TARGET_POD&#x27;s status endpoint to come back.
+     *
+     * &lt;p&gt;No-op if TARGET_POD is already a worker.
+     */
+    private static void ensureTargetIsWorker() throws Exception {
+        String leader = currentLeaderId();
+        if (leader == null) {
+            System.out.println(&quot;[ERR10-k8s] no leader visible yet — relying on outer awaitCondition to converge&quot;);
+            return;
+        }
+        if (!TARGET_POD.equals(leader)) {
+            System.out.println(&quot;[ERR10-k8s] &quot; + TARGET_POD + &quot; is a worker (leader=&quot; + leader + &quot;) — proceeding&quot;);
+            return;
+        }
+        System.out.println(&quot;[ERR10-k8s] &quot; + TARGET_POD + &quot; currently holds the leader latch — &quot;
+                + &quot;deleting the pod to drop it (a different pod will take over so &quot; + TARGET_POD
+                + &quot; can be assigned a symbol)&quot;);
+        String out = runKubectlCapturing(TimeUnit.SECONDS.toMillis(30),
+                &quot;delete&quot;, &quot;pod&quot;, TARGET_POD, &quot;-n&quot;, NS, &quot;--wait=true&quot;);
+        System.out.println(&quot;[ERR10-k8s]   &quot; + out.trim());
+
+        // StatefulSet recreates the pod under the same name and stable
+        // network identity. Wait for the readiness probe to pass before
+        // checking the cluster again.
+        awaitHealthy(TARGET_POD, TARGET_PORT, &quot;/marketmaker/status&quot;, Duration.ofMinutes(5));
+
+        // Wait for re-election to settle (leader is no longer TARGET_POD).
+        awaitCondition(Duration.ofMinutes(2), () -&gt; {
+            String lid = currentLeaderId();
+            return lid != null &amp;&amp; !TARGET_POD.equals(lid);
+        }, &quot;after deleting &quot; + TARGET_POD + &quot;, the cluster did not elect a different leader within 2m&quot;);
+        System.out.println(&quot;[ERR10-k8s] re-election complete; new leader=&quot; + currentLeaderId());
+    }
+
+    /**
+     * Poll {@link #firstSymbolOwnedBy} until {@link #TARGET_POD} reports an
+     * assigned symbol, or the timeout elapses. Returns the symbol, or null on
+     * timeout. Used right after {@link #ensureTargetIsWorker}, which
+     * guarantees TARGET_POD is *eligible* for assignment but not that the
+     * Coordinator has already issued one — the rebalance znode write and the
+     * AssignmentListener pickup are async.
+     */
+    private static String awaitTargetSymbol() {
+        Instant deadline = Instant.now().plus(Duration.ofMinutes(2));
+        while (Instant.now().isBefore(deadline)) {
+            try {
+                String s = firstSymbolOwnedBy(TARGET_PORT);
+                if (s != null) return s;
+            } catch (Exception ignored) {
+                // transient HTTP error — retry
+            }
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        }
+        return null;
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void restoreReplicaCount() {
+        try {
+            System.out.println(&quot;[ERR10-k8s] @AfterAll: restoring sts/mm to &quot; + FULL_REPLICAS + &quot; replicas&quot;);
+            scaleMmStatefulSet(FULL_REPLICAS);
+        } catch (Exception e) {
+            System.err.println(&quot;[ERR10-k8s] failed to restore sts/mm replica count: &quot; + e);
+        }
+    }
+
+    // ---------- per-test helpers ----------
+
+    private static void driveOneWave(int wave) {
+        int accepted = submitOrdersViaPublisher(ORDERS_PER_SYMBOL_PER_WAVE,
+                new ArrayList&lt;&gt;(SEED_SYMBOLS));
+        System.out.println(&quot;[ERR10-k8s] wave &quot; + wave + &quot;: exchange accepted &quot; + accepted + &quot; orders&quot;);
+    }
+
+    /**
+     * Print diagnostic information about the owner MM pod into
+     * {@code System.out} so the JUnit report captures it.
+     *
+     * &lt;p&gt;Three sections, each answering a specific question about why the
+     * fault injector might not have fired:
+     * &lt;ol&gt;
+     *   &lt;li&gt;{@code env | grep SPRING_PROFILES_ACTIVE} — is the
+     *       {@code fault-injection} profile actually active inside the
+     *       pod? (If not, neither the controller nor the injector bean
+     *       exist; the arm endpoint should have returned 404 but if it
+     *       returned 200 against a stale image this is the smoking gun.)&lt;/li&gt;
+     *   &lt;li&gt;{@code curl /test/fault-injection/status} from inside the
+     *       pod — is the injector still armed for the target symbol?
+     *       If yes, the hook never reached {@code consumeIfArmed}. If null,
+     *       the hook fired but didn&#x27;t halt (shouldn&#x27;t be possible).&lt;/li&gt;
+     *   &lt;li&gt;FAULT-INJECTION log lines — answers whether {@code generateQuote}
+     *       even ran for the armed symbol on this MM.&lt;/li&gt;
+     * &lt;/ol&gt;
+     */
+    private static void dumpMmDiagnostics(String pod) {
+        System.out.println(&quot;\n[ERR10-k8s] ============ DIAGNOSTICS for &quot; + pod + &quot; ============&quot;);
+
+        System.out.println(&quot;[ERR10-k8s] ---- SPRING_PROFILES_ACTIVE inside pod ----&quot;);
+        runKubectlOut(TimeUnit.SECONDS.toMillis(15),
+                &quot;exec&quot;, &quot;-n&quot;, NS, pod, &quot;--&quot;, &quot;sh&quot;, &quot;-c&quot;,
+                &quot;env | grep SPRING_PROFILES_ACTIVE || echo &#x27;&lt;not set&gt;&#x27;&quot;);
+
+        System.out.println(&quot;[ERR10-k8s] ---- /test/fault-injection/status (from inside) ----&quot;);
+        runKubectlOut(TimeUnit.SECONDS.toMillis(15),
+                &quot;exec&quot;, &quot;-n&quot;, NS, pod, &quot;--&quot;, &quot;sh&quot;, &quot;-c&quot;,
+                &quot;wget -qO- http://localhost:8080/test/fault-injection/status &quot;
+                        + &quot;|| echo &#x27;&lt;endpoint unreachable — profile likely not active&gt;&#x27;&quot;);
+
+        System.out.println(&quot;[ERR10-k8s] ---- kubectl logs --tail=500 ----&quot;);
+        runKubectlOut(TimeUnit.SECONDS.toMillis(30),
+                &quot;logs&quot;, &quot;--tail=500&quot;, &quot;-n&quot;, NS, pod);
+
+        System.out.println(&quot;[ERR10-k8s] ============ END DIAGNOSTICS ============\n&quot;);
+    }
+
+    private static void runKubectlOut(long timeoutMs, String... args) {
+        try {
+            String out = runKubectlCapturing(timeoutMs, args);
+            System.out.println(out);
+        } catch (Exception e) {
+            System.out.println(&quot;[diagnostics error: &quot; + e + &quot;]&quot;);
+        }
+    }
+
+    /**
+     * Hammer the exchange with wide orders on {@code symbol}, alternating
+     * BUY and SELL across the MM&#x27;s spread, until {@code mmAlive(ownerPort)}
+     * returns false or {@code timeout} elapses. Returns true on crash.
+     *
+     * &lt;p&gt;Two complications justify the loop rather than a single fire-and-poll:
+     * &lt;ol&gt;
+     *   &lt;li&gt;The MM republishes quotes frequently; a fill won&#x27;t happen unless
+     *       our order arrives while a fresh quote is live. A burst makes
+     *       this near-certain.&lt;/li&gt;
+     *   &lt;li&gt;Once the MM publishes its next quote after we arm, that publish
+     *       call hits the hook and crashes — but only if a position update
+     *       actually triggers a replace cycle. We drive fills to guarantee
+     *       updates.&lt;/li&gt;
+     * &lt;/ol&gt;
+     */
+    private static boolean driveOrdersUntilCrash(int ownerPort, String ownerPod,
+                                                 String symbol, Duration timeout)
+            throws InterruptedException {
+        Instant deadline = Instant.now().plus(timeout);
+        int sent = 0;
+        int accepted = 0;
+        List&lt;String&gt; oneSymbol = List.of(symbol);
+        while (Instant.now().isBefore(deadline)) {
+            if (!mmAlive(ownerPort)) {
+                System.out.println(&quot;[ERR10-k8s] &quot; + ownerPod + &quot; stopped responding after &quot;
+                        + sent + &quot; trigger orders (&quot; + accepted + &quot; accepted)&quot;);
+                return true;
+            }
+            accepted += submitOrdersViaPublisher(1, oneSymbol);
+            sent++;
+            // Brief pause between orders so the MM has time to receive the
+            // position update, enter the replace cycle, and hit the hook.
+            Thread.sleep(250);
+        }
+        System.out.println(&quot;[ERR10-k8s] driveOrdersUntilCrash giving up after &quot; + sent
+                + &quot; orders (&quot; + accepted + &quot; accepted); &quot; + ownerPod + &quot; still alive&quot;);
+        return false;
+    }
+
+    /**
+     * Iterate MM ports and ask each {@code GET /marketmaker/status} who owns
+     * {@code symbol}. The first MM whose {@code assigned} set contains the
+     * symbol wins. Symbol→node assignment is deterministic (sharding by
+     * hash) so this returns the same MM run-to-run for the same symbol.
+     */
+    private static int findOwnerPort(String symbol) throws Exception {
+        for (Map.Entry&lt;Integer, String&gt; e : MM_PORT_TO_POD.entrySet()) {
+            int port = e.getKey();
+            try {
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + port + &quot;/marketmaker/status&quot;))
+                        .timeout(Duration.ofSeconds(3))
+                        .GET().build();
+                HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() != 200) continue;
+                JsonNode body = JSON.readTree(resp.body());
+                JsonNode assigned = body.path(&quot;assigned&quot;);
+                if (!assigned.isArray()) continue;
+                for (JsonNode s : assigned) {
+                    if (symbol.equals(s.asText())) return port;
+                }
+            } catch (Exception ignored) {
+                // try next port
+            }
+        }
+        return -1;
+    }
+
+    private static void armFaultInjector(int mmPort, String symbol) throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + mmPort
+                        + &quot;/test/fault-injection/arm-quote-replace-crash?symbol=&quot; + symbol))
+                .timeout(Duration.ofSeconds(5))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, resp.statusCode(),
+                &quot;POST /test/fault-injection/arm-quote-replace-crash must return 200 &quot;
+                        + &quot;(profile fault-injection should be active on the MM); body=&quot; + resp.body());
+    }
+
+    /**
+     * Try to catch the error-case-10 inconsistency: the pre-crash quote
+     * still resident in the exchange AND the global reservation count
+     * dropped from {@code preCrashActive}. Both conditions must hold
+     * simultaneously in a single poll — observing them across separate
+     * polls would not rule out a fast &quot;orphan replaced THEN new
+     * reservation created&quot; sequence and wouldn&#x27;t prove the leak.
+     *
+     * &lt;p&gt;100ms granularity, capped at {@code timeout}. Returns true the
+     * first poll that catches the inconsistency.
+     */
+    private static boolean pollOrphanWithoutReservation(String symbol,
+                                                       UUID preCrashQuoteId,
+                                                       int preCrashActive,
+                                                       Duration timeout)
+            throws InterruptedException {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            Quote q = currentExchangeQuote(symbol);
+            ExposureState e = currentExposure();
+            if (q != null &amp;&amp; preCrashQuoteId.equals(q.quoteId())
+                    &amp;&amp; e != null &amp;&amp; e.activeReservations() &lt; preCrashActive) {
+                return true;
+            }
+            Thread.sleep(100);
+        }
+        return false;
+    }
+
+    private static void assertExpiredQuoteRejectsOrders(String symbol, UUID orphanId) {
+        // Submit a single wide order via the publisher (which routes to the
+        // exchange leader). The check has to tolerate a tight race: HA
+        // self-recovery (AssignmentListener.bootstrapQuoteForNewlyAssigned)
+        // can publish a fresh, valid quote between our caller&#x27;s pre-check
+        // and the order landing at the exchange. If that happens, the order
+        // legitimately fills against the *new* quote and the orphan-rejection
+        // property no longer applies. We fail only when an order is accepted
+        // and the exchange still shows the orphan — that would mean the
+        // exchange failed to enforce the TTL bound.
+        int accepted = submitOrdersViaPublisher(1, List.of(symbol));
+        if (accepted == 0) return;
+        Quote afterSubmit = currentExchangeQuote(symbol);
+        assertTrue(afterSubmit == null || !orphanId.equals(afterSubmit.quoteId()),
+                &quot;order accepted while exchange still holds the expired orphan quote for &quot;
+                        + symbol + &quot; — exchange must enforce quote TTL bound&quot;);
+        System.out.println(&quot;[ERR10-k8s] order filled against post-recovery quote, not orphan: &quot;
+                + afterSubmit);
+    }
+
+    // ---------- generic helpers (mirror ClusterIntegrationWithSystemK8sTest) ----------
+
+    private static boolean allNodesConverged() {
+        int responding = 0;
+        Set&lt;String&gt; leaders = new HashSet&lt;&gt;();
+        for (int port : MM_PORT_TO_POD.keySet()) {
+            JsonNode status = clusterStatusOrNull(port);
+            if (status == null) return false;
+            responding++;
+            String lid = status.path(&quot;leaderId&quot;).asText(null);
+            if (lid == null) return false;
+            leaders.add(lid);
+            if (status.path(&quot;members&quot;).size() != MM_PORT_TO_POD.size()) return false;
+        }
+        return responding == MM_PORT_TO_POD.size() &amp;&amp; leaders.size() == 1;
+    }
+
+    /**
+     * Convergence check that excludes a known-dead MM. The remaining
+     * {@code MM_PORT_TO_POD.size() - 1} nodes must all respond, see
+     * each other (members count == survivors), and agree on a single leader.
+     */
+    private static boolean clusterConvergedExcluding(int excludedPort) {
+        int expected = MM_PORT_TO_POD.size() - 1;
+        int responding = 0;
+        Set&lt;String&gt; leaders = new HashSet&lt;&gt;();
+        for (int port : MM_PORT_TO_POD.keySet()) {
+            if (port == excludedPort) continue;
+            JsonNode status = clusterStatusOrNull(port);
+            if (status == null) return false;
+            responding++;
+            String lid = status.path(&quot;leaderId&quot;).asText(null);
+            if (lid == null) return false;
+            leaders.add(lid);
+            if (status.path(&quot;members&quot;).size() != expected) return false;
+        }
+        return responding == expected &amp;&amp; leaders.size() == 1;
+    }
+
+    /**
+     * Like {@link #findOwnerPort(String)} but returns -1 if the only owner
+     * is {@code excludedPort} (or if no owner exists yet) and swallows
+     * transient HTTP errors so it can be called from inside a polling lambda.
+     */
+    private static int ownerPortOrMinusOne(String symbol, int excludedPort) {
+        try {
+            int p = findOwnerPort(symbol);
+            return (p == excludedPort) ? -1 : p;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private static JsonNode clusterStatusOrNull(int port) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + port + &quot;/cluster/status&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readTree(resp.body());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean mmAlive(int port) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + port + &quot;/marketmaker/status&quot;))
+                    .timeout(Duration.ofSeconds(2))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            return resp.statusCode() == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static void awaitHealthy(String workload, int port, String path, Duration timeout) throws Exception {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            if (healthy(port, path)) {
+                System.out.println(&quot;[ERR10-k8s] &quot; + workload + &quot; healthy on &quot; + HOST + &quot;:&quot; + port);
+                return;
+            }
+            Thread.sleep(2000);
+        }
+        System.err.println(&quot;[ERR10-k8s] &quot; + workload + &quot; did not respond on &quot; + path + &quot; within &quot; + timeout);
+        boolean isPod = workload.startsWith(&quot;mm-&quot;);
+        String selectorArg = isPod ? workload : &quot;deploy/&quot; + workload;
+        System.err.println(&quot;---- kubectl describe &quot; + selectorArg + &quot; ----&quot;);
+        System.err.println(runKubectlCapturing(TimeUnit.SECONDS.toMillis(30),
+                &quot;describe&quot;, isPod ? &quot;pod&quot; : &quot;deploy&quot;, workload, &quot;-n&quot;, NS));
+        System.err.println(&quot;---- kubectl logs --tail=300 &quot; + selectorArg + &quot; ----&quot;);
+        System.err.println(runKubectlCapturing(TimeUnit.MINUTES.toMillis(1),
+                &quot;logs&quot;, &quot;--tail=300&quot;, &quot;-n&quot;, NS, selectorArg));
+        throw new AssertionError(workload + &quot; not healthy within &quot; + timeout);
+    }
+
+    private static boolean healthy(int port, String path) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + port + path))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            return resp.statusCode() == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String runKubectlCapturing(long timeoutMs, String... args) throws Exception {
+        // When kubectl.ssh is set (default), shell out to ssh and run the
+        // kubectl invocation on the control-plane node where KUBECONFIG is
+        // configured. Otherwise (kubectl.ssh=&quot;&quot;) run the local kubectl.
+        List&lt;String&gt; cmd = new ArrayList&lt;&gt;();
+        if (KUBECTL_SSH != null &amp;&amp; !KUBECTL_SSH.isBlank()) {
+            // ssh passes a single shell-string to the remote shell. Each
+            // kubectl arg must be POSIX-shell-quoted, otherwise args
+            // containing spaces (e.g. `sh -c &quot;wget -qO- http://...&quot;`) split
+            // on the remote side: `sh -c wget -qO- http://...` parses as
+            // `sh -c wget` with the rest as positional args, so wget runs
+            // with no URL and prints its usage page.
+            StringBuilder remote = new StringBuilder(KUBECTL_REMOTE);
+            for (String a : args) remote.append(&#x27; &#x27;).append(shellQuote(a));
+            for (String token : KUBECTL_SSH.split(&quot; +&quot;)) cmd.add(token);
+            cmd.add(remote.toString());
+        } else {
+            cmd.add(KUBECTL);
+            Collections.addAll(cmd, args);
+        }
+        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
+        Process p = pb.start();
+        StringBuilder output = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                output.append(line).append(&#x27;\n&#x27;);
+            }
+        }
+        if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
+            p.destroyForcibly();
+            output.append(&quot;[timed out waiting for kubectl command]\n&quot;);
+        }
+        return output.toString();
+    }
+
+    /**
+     * POSIX-shell-quote a single argument: wrap in single quotes and replace
+     * any embedded {@code &#x27;} with {@code &#x27;\&#x27;&#x27;}. Safe for any string content.
+     */
+    private static String shellQuote(String s) {
+        return &quot;&#x27;&quot; + s.replace(&quot;&#x27;&quot;, &quot;&#x27;\\&#x27;&#x27;&quot;) + &quot;&#x27;&quot;;
+    }
+
+    private static List&lt;UUID&gt; seedQuotes(List&lt;String&gt; symbols) throws Exception {
+        String body = JSON.writeValueAsString(symbols);
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + PUBLISHER_PORT + &quot;/publisher/seed-quotes&quot;))
+                .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                .timeout(Duration.ofSeconds(30))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            fail(&quot;seed-quotes returned &quot; + resp.statusCode() + &quot;: &quot; + resp.body());
+        }
+        return JSON.readValue(resp.body(), new TypeReference&lt;List&lt;UUID&gt;&gt;() {});
+    }
+
+    /**
+     * Submit orders through the external-publisher&#x27;s {@code /publisher/submit-orders}
+     * endpoint. The publisher resolves the current exchange leader from
+     * ZooKeeper and retries on transient 503s — using it means we never get
+     * killed by the round-robin Service alias dropping requests on follower
+     * replicas (which {@link edu.yu.velocitytrading.ha.LeaderGuardFilter} rejects
+     * with 503 for any mutating method).
+     *
+     * @return the number of orders the exchange accepted (HTTP 200).
+     */
+    private static int submitOrdersViaPublisher(int countPerSymbol, List&lt;String&gt; symbols) {
+        try {
+            String body = JSON.writeValueAsString(symbols);
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + PUBLISHER_PORT
+                            + &quot;/publisher/submit-orders?count=&quot; + countPerSymbol))
+                    .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                    .timeout(Duration.ofSeconds(30))
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return 0;
+            return Integer.parseInt(resp.body().trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static Quote currentExchangeQuote(String symbol) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + EXCHANGE_PORT + &quot;/quotes/&quot; + symbol))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readValue(resp.body(), Quote.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static ExposureState currentExposure() {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + EXPOSURE_RES_PORT + &quot;/exposure&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readValue(resp.body(), ExposureState.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void awaitCondition(Duration timeout, BooleanSupplier condition, String failureMessage) {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            if (condition.getAsBoolean()) return;
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        throw new AssertionError(failureMessage);
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

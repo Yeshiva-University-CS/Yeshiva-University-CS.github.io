@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../index.html">
+                    <img src="../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../index.html">2026 archive</a> / <a href="../../../../../index.html">Koop</a> / <a href="../../../../index.html">system-tests</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">test</a> / <a href="../index.html">java</a> / <a href="index.html">koop</a> / <span>DockerComposeS3E2EIT.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">323 lines · 13.6 KB · <a href="DockerComposeS3E2EIT.java">View raw file</a></p>
+            <pre class="code-view"><code>package koop;
+
+import org.junit.jupiter.api.*;
+import org.testcontainers.containers.ComposeContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
+import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
+import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.core.sync.ResponseTransformer;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3AsyncClient;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.model.*;
+import software.amazon.awssdk.services.s3.multipart.MultipartConfiguration;
+import software.amazon.awssdk.transfer.s3.S3TransferManager;
+import software.amazon.awssdk.transfer.s3.model.CompletedFileUpload;
+import software.amazon.awssdk.transfer.s3.model.FileUpload;
+import software.amazon.awssdk.transfer.s3.model.UploadFileRequest;
+
+import java.io.File;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Testcontainers
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+public class DockerComposeS3E2EIT {
+
+    private static final String BUCKET = &quot;e2e-bucket&quot;;
+    private S3Client s3;
+    private S3AsyncClient asyncS3;
+    private S3TransferManager transferManager;
+
+    @Container
+    public static ComposeContainer environment =
+            new ComposeContainer(new File(&quot;../docker-compose.yml&quot;))
+                    .withBuild(true);
+
+    private static void log(String msg) {
+        System.out.printf(&quot;[%s] [E2E-LOG] %s%n&quot;, LocalTime.now().withNano(0), msg);
+    }
+
+    @BeforeAll
+    void setupS3Client() {
+        log(&quot;======================================================&quot;);
+        log(&quot;PHASE: SETUP &amp; BOOTSTRAP&quot;);
+        log(&quot;======================================================&quot;);
+        log(&quot;1. Testcontainers is spinning up docker-compose.yml...&quot;);
+        log(&quot;2. Bypassing SOCAT proxy. Connecting directly to localhost:9001&quot;);
+
+        String host = &quot;127.0.0.1&quot;;
+        Integer port = 9001;
+
+        URI endpoint = URI.create(&quot;http://&quot; + host + &quot;:&quot; + port);
+        StaticCredentialsProvider creds = StaticCredentialsProvider.create(
+                AwsBasicCredentials.create(&quot;fake-access-key&quot;, &quot;fake-secret-key&quot;));
+        S3Configuration s3Config = S3Configuration.builder()
+                .pathStyleAccessEnabled(true)
+                .chunkedEncodingEnabled(false)
+                .build();
+
+        s3 = S3Client.builder()
+                .endpointOverride(endpoint)
+                .credentialsProvider(creds)
+                .region(Region.US_EAST_1)
+                .serviceConfiguration(s3Config)
+                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
+                .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
+                .build();
+
+        asyncS3 = S3AsyncClient.builder()
+                .endpointOverride(endpoint)
+                .credentialsProvider(creds)
+                .region(Region.US_EAST_1)
+                .serviceConfiguration(s3Config)
+                .multipartEnabled(true)
+                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
+                .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
+                .multipartConfiguration(MultipartConfiguration.builder()
+                        .thresholdInBytes(1024 * 1024L)
+                        .minimumPartSizeInBytes(1024 * 1024L)
+                        .build())
+                .overrideConfiguration(ClientOverrideConfiguration.builder()
+                .addExecutionInterceptor(new UnsignedPayloadInterceptor()) // Bypasses the hash requirement
+                .build())
+                .build();
+
+        transferManager = S3TransferManager.builder()
+                .s3Client(asyncS3)
+                .build();
+
+        log(&quot;3. Polling the Gateway S3 API to check if it is awake (Max 3 minutes)...&quot;);
+        long startTime = System.currentTimeMillis();
+        boolean isUp = false;
+
+        while (System.currentTimeMillis() - startTime &lt; 180_000) {
+            try {
+                s3.headBucket(HeadBucketRequest.builder().bucket(&quot;health-check-probe&quot;).build());
+                isUp = true;
+                break;
+            } catch (NoSuchBucketException e) {
+                isUp = true;
+                break;
+            } catch (Exception e) {
+                try { Thread.sleep(3000); } catch (InterruptedException ignored) {}
+            }
+        }
+
+        if (!isUp) {
+            throw new RuntimeException(&quot;Gateway API at port 9001 never responded.&quot;);
+        }
+
+        log(&quot;4. SUCCESS: Gateway API is online and accepting connections!&quot;);
+
+        log(&quot;5. Checking if base testing bucket &#x27;&quot; + BUCKET + &quot;&#x27; exists...&quot;);
+        try {
+            s3.headBucket(HeadBucketRequest.builder().bucket(BUCKET).build());
+            log(&quot;-&gt; Bucket already exists. Moving on.&quot;);
+        } catch (NoSuchBucketException e) {
+            log(&quot;-&gt; Bucket missing. Creating bucket &#x27;&quot; + BUCKET + &quot;&#x27; now...&quot;);
+            s3.createBucket(CreateBucketRequest.builder().bucket(BUCKET).build());
+            log(&quot;-&gt; Bucket created successfully.&quot;);
+        }
+        log(&quot;SETUP COMPLETE. Starting test suite.\n&quot;);
+    }
+
+    @AfterAll
+    void teardown() {
+        log(&quot;======================================================&quot;);
+        log(&quot;PHASE: TEARDOWN&quot;);
+        log(&quot;======================================================&quot;);
+        if (transferManager != null) transferManager.close();
+        if (asyncS3 != null) asyncS3.close();
+        if (s3 != null) {
+            log(&quot;Closing S3 Java Client connection...&quot;);
+            s3.close();
+        }
+        if (environment != null) {
+            log(&quot;Commanding Testcontainers to destroy the Docker Compose environment...&quot;);
+            environment.stop();
+            log(&quot;Environment destroyed successfully.&quot;);
+        }
+    }
+
+    @Test
+    void e2e_putObject_thenGetObject_roundTrip() {
+        log(&quot;\n--- TEST: Simple PUT -&gt; GET Round Trip ---&quot;);
+        byte[] data = new byte[2 * 1024 * 1024]; // 2 MB
+        new SecureRandom().nextBytes(data);
+        String key = &quot;roundtrip.bin&quot;;
+
+        log(&quot;Step 1: Dispatching PUT request to Gateway (2MB payload) for key: &quot; + key);
+        s3.putObject(
+                PutObjectRequest.builder().bucket(BUCKET).key(key).contentLength((long) data.length).build(),
+                RequestBody.fromBytes(data)
+        );
+        log(&quot;Step 1: PUT request acknowledged by Gateway.&quot;);
+
+        log(&quot;Step 2: Dispatching GET request to retrieve &quot; + key);
+        ResponseBytes&lt;GetObjectResponse&gt; response = s3.getObject(
+                GetObjectRequest.builder().bucket(BUCKET).key(key).build(),
+                ResponseTransformer.toBytes()
+        );
+
+        byte[] got = response.asByteArray();
+        log(&quot;Step 2: GET request returned &quot; + got.length + &quot; bytes.&quot;);
+
+        assertArrayEquals(data, got, &quot;GET should return exactly the bytes that were PUT&quot;);
+        log(&quot;--- TEST PASSED ---\n&quot;);
+    }
+
+    @Test
+    void e2e_putObject_thenDeleteObject_thenGet_returns404() {
+        log(&quot;\n--- TEST: PUT -&gt; DELETE -&gt; GET (404) ---&quot;);
+        byte[] data = &quot;delete-me-data&quot;.getBytes(StandardCharsets.UTF_8);
+        String key = &quot;delete-test.txt&quot;;
+
+        log(&quot;Step 1: Putting object &quot; + key);
+        s3.putObject(
+                PutObjectRequest.builder().bucket(BUCKET).key(key).contentLength((long) data.length).build(),
+                RequestBody.fromBytes(data)
+        );
+
+        log(&quot;Step 2: Sending DELETE command for &quot; + key);
+        s3.deleteObject(DeleteObjectRequest.builder().bucket(BUCKET).key(key).build());
+        log(&quot;Step 2: DELETE confirmed.&quot;);
+
+        log(&quot;Step 3: Sending GET request for deleted object (expecting 404 Exception)...&quot;);
+        NoSuchKeyException ex = assertThrows(NoSuchKeyException.class, () -&gt;
+                s3.getObject(GetObjectRequest.builder().bucket(BUCKET).key(key).build(), ResponseTransformer.toBytes())
+        );
+        log(&quot;Step 3: Gateway correctly returned 404 Status Code: &quot; + ex.statusCode());
+        assertEquals(404, ex.statusCode());
+        log(&quot;--- TEST PASSED ---\n&quot;);
+    }
+
+    @Test
+    void e2e_multipartUpload_fullLifecycle_thenGet() {
+        log(&quot;\n--- TEST: Full Multipart Upload Lifecycle ---&quot;);
+        String key = &quot;mpu-lifecycle.bin&quot;;
+        int partSize = 512 * 1024;
+        int numParts = 3;
+
+        byte[][] partData = new byte[numParts][];
+        for (int i = 0; i &lt; numParts; i++) {
+            partData[i] = new byte[partSize];
+            new SecureRandom().nextBytes(partData[i]);
+        }
+
+        log(&quot;Step 1: Sending CreateMultipartUpload request...&quot;);
+        CreateMultipartUploadResponse initResp = s3.createMultipartUpload(
+                CreateMultipartUploadRequest.builder().bucket(BUCKET).key(key).build()
+        );
+        String uploadId = initResp.uploadId();
+        log(&quot;Step 1: Received Upload ID from Gateway: &quot; + uploadId);
+
+        log(&quot;Step 2: Uploading &quot; + numParts + &quot; individual parts...&quot;);
+        for (int i = 0; i &lt; numParts; i++) {
+            log(&quot; -&gt; Sending Part &quot; + (i + 1) + &quot; (&quot; + partData[i].length + &quot; bytes)...&quot;);
+            s3.uploadPart(
+                    UploadPartRequest.builder().bucket(BUCKET).key(key).uploadId(uploadId).partNumber(i + 1).contentLength((long) partData[i].length).build(),
+                    RequestBody.fromBytes(partData[i])
+            );
+        }
+
+        log(&quot;Step 3: Sending CompleteMultipartUpload request to stitch parts together...&quot;);
+        List&lt;CompletedPart&gt; completedParts = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; numParts; i++) {
+            completedParts.add(CompletedPart.builder().partNumber(i + 1).build());
+        }
+
+        s3.completeMultipartUpload(
+                CompleteMultipartUploadRequest.builder().bucket(BUCKET).key(key).uploadId(uploadId)
+                        .multipartUpload(CompletedMultipartUpload.builder().parts(completedParts).build())
+                        .build()
+        );
+        log(&quot;Step 3: Multipart upload completed and finalized by Gateway.&quot;);
+
+        log(&quot;Step 4: Sending GET request to verify stitched file integrity...&quot;);
+        ResponseBytes&lt;GetObjectResponse&gt; getResp = s3.getObject(
+                GetObjectRequest.builder().bucket(BUCKET).key(key).build(),
+                ResponseTransformer.toBytes()
+        );
+
+        byte[] expected = new byte[numParts * partSize];
+        for (int i = 0; i &lt; numParts; i++) {
+            System.arraycopy(partData[i], 0, expected, i * partSize, partSize);
+        }
+
+        log(&quot;Step 4: Received &quot; + getResp.asByteArray().length + &quot; bytes. Verifying byte-by-byte match...&quot;);
+        assertArrayEquals(expected, getResp.asByteArray());
+        log(&quot;--- TEST PASSED ---\n&quot;);
+    }
+
+    @Test
+    void e2e_uploadFile_transferManager_roundTrip() throws Exception {
+        log(&quot;\n--- TEST: S3TransferManager.uploadFile (boto3 upload_file equivalent) ---&quot;);
+
+        byte[] data = new byte[5 * 1024 * 1024]; // 5 MB → 5 × 1 MB parts
+        new SecureRandom().nextBytes(data);
+        String key = &quot;transfer-manager-upload.bin&quot;;
+
+        Path tmpFile = Files.createTempFile(&quot;docker-transfer-&quot;, &quot;.bin&quot;);
+        try {
+            Files.write(tmpFile, data);
+
+            log(&quot;Step 1: S3TransferManager.uploadFile from &quot; + tmpFile);
+            FileUpload upload = transferManager.uploadFile(UploadFileRequest.builder()
+                    .putObjectRequest(r -&gt; r.bucket(BUCKET).key(key))
+                    .source(tmpFile)
+                    .build());
+
+            CompletedFileUpload completed = upload.completionFuture().join();
+            log(&quot;Step 1: Upload complete. HTTP status = &quot; + completed.response().sdkHttpResponse().statusCode());
+
+            log(&quot;Step 2: GET and verify &quot; + data.length + &quot; bytes&quot;);
+            ResponseBytes&lt;GetObjectResponse&gt; getResp = s3.getObject(
+                    GetObjectRequest.builder().bucket(BUCKET).key(key).build(),
+                    ResponseTransformer.toBytes()
+            );
+            assertArrayEquals(data, getResp.asByteArray(),
+                    &quot;Data downloaded after S3TransferManager.uploadFile must match source file&quot;);
+            log(&quot;--- TEST PASSED ---\n&quot;);
+        } finally {
+            Files.deleteIfExists(tmpFile);
+        }
+    }
+
+    @Test
+    @Disabled(&quot;Buggy will address&quot;)
+    void e2e_createThenDeleteBucket_headReturns404() {
+        log(&quot;\n--- TEST: Bucket Lifecycle (Create -&gt; Delete -&gt; Head) ---&quot;);
+        String bucket = &quot;lifecycle-&quot; + System.nanoTime();
+
+        log(&quot;Step 1: Sending CreateBucket request for: &quot; + bucket);
+        s3.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
+
+        log(&quot;Step 2: Sending DeleteBucket request for: &quot; + bucket);
+        s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket).build());
+
+        log(&quot;Step 3: Sending HeadBucket request (expecting 404 Exception)...&quot;);
+        NoSuchBucketException ex = assertThrows(NoSuchBucketException.class, () -&gt;
+                s3.headBucket(HeadBucketRequest.builder().bucket(bucket).build())
+        );
+        log(&quot;Step 3: Gateway correctly returned 404 Status Code: &quot; + ex.statusCode());
+        assertEquals(404, ex.statusCode());
+        log(&quot;--- TEST PASSED ---\n&quot;);
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../main.js"></script>
+</body>
+
+</html>

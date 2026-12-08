@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">exposurereservation</a> / <span>ExposureReservationServiceTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">329 lines · 12.6 KB · <a href="ExposureReservationServiceTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.exposurereservation;
+
+import edu.yu.velocitytrading.memory.Repository;
+import edu.yu.velocitytrading.model.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
+
+/**
+ * Tests for ExposureReservationService
+ *
+ * From requirements.md:
+ *   - Global exposure limit of ±100
+ *   - Exposure usage computed from quantities of currently active quotes
+ *   - Reservations are granted, reduced, or rejected
+ *   - Exposure capacity must be released when quote is filled/replaced/expired
+ *   - Capacity must not remain reserved for expired or replaced quotes
+ *
+ * From components.md:
+ *   - Grants, reduces, or rejects exposure reservations
+ *   - Updates reservations when a quote is partially or fully filled
+ *   - Releases reservations when a quote is replaced or expires
+ *   - Ensures capacity is not leaked after crashes, retries, or expirations
+ */
+class ExposureReservationServiceTest {
+
+    private Repository&lt;String, Reservation&gt; reservationRepository;
+    private ExposureReservationService service;
+
+    @SuppressWarnings(&quot;unchecked&quot;)
+    @BeforeEach
+    void setUp() {
+        reservationRepository = mock(Repository.class);
+        when(reservationRepository.getAll()).thenReturn(Collections.emptyList());
+        when(reservationRepository.get(anyString())).thenReturn(Optional.empty());
+        service = new ExposureReservationService(reservationRepository);
+    }
+
+    // Grant, full capacity available
+
+    @Test
+    void grantsFullyWhenCapacityAvailable() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 10, 10);
+
+        ReservationResponse response = service.createReservation(quote);
+
+        assertEquals(ReservationStatus.GRANTED, response.status());
+        assertEquals(10, response.grantedBidQuantity());
+        assertEquals(10, response.grantedAskQuantity());
+        assertNotNull(response.id());
+        verify(reservationRepository).put(any(Reservation.class));
+    }
+
+    @Test
+    void grantsFullCapacityOfExactly100() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 100, 100);
+
+        ReservationResponse response = service.createReservation(quote);
+
+        assertEquals(ReservationStatus.GRANTED, response.status());
+        assertEquals(100, response.grantedBidQuantity());
+        assertEquals(100, response.grantedAskQuantity());
+    }
+
+    @Test
+    void grantsZeroQuantityAsGranted() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 0, 0);
+
+        ReservationResponse response = service.createReservation(quote);
+
+        assertEquals(ReservationStatus.GRANTED, response.status());
+        assertEquals(0, response.grantedBidQuantity());
+        assertEquals(0, response.grantedAskQuantity());
+    }
+
+    // Partial, quote quantity is reduced deterministically to maximum allowed size
+
+    @Test
+    void grantsPartiallyWhenCapacityInsufficient() {
+        Reservation existing = new Reservation(&quot;GOOG&quot;, &quot;GOOG&quot;, 95, 95, 95, 95, ReservationStatus.GRANTED);
+        when(reservationRepository.getAll()).thenReturn(List.of(existing));
+
+        Quote quote = makeQuote(&quot;AAPL&quot;, 10, 10);
+        ReservationResponse response = service.createReservation(quote);
+
+        assertEquals(ReservationStatus.PARTIAL, response.status());
+        assertEquals(5, response.grantedBidQuantity(), &quot;Only 5 of 100 remaining&quot;);
+        assertEquals(5, response.grantedAskQuantity(), &quot;Only 5 of 100 remaining&quot;);
+    }
+
+    @Test
+    void grantsPartiallyWithExactly1UnitRemaining() {
+        Reservation existing = new Reservation(&quot;GOOG&quot;, &quot;GOOG&quot;, 99, 99, 99, 99, ReservationStatus.GRANTED);
+        when(reservationRepository.getAll()).thenReturn(List.of(existing));
+
+        Quote quote = makeQuote(&quot;AAPL&quot;, 50, 50);
+        ReservationResponse response = service.createReservation(quote);
+
+        assertEquals(ReservationStatus.PARTIAL, response.status());
+        assertEquals(1, response.grantedBidQuantity());
+        assertEquals(1, response.grantedAskQuantity());
+    }
+
+    // Denied, quote not publishe
+
+    @Test
+    void deniedWhenNoCapacityRemaining() {
+        Reservation existing = new Reservation(&quot;GOOG&quot;, &quot;GOOG&quot;, 100, 100, 100, 100, ReservationStatus.GRANTED);
+        when(reservationRepository.getAll()).thenReturn(List.of(existing));
+
+        Quote quote = makeQuote(&quot;AAPL&quot;, 10, 10);
+        ReservationResponse response = service.createReservation(quote);
+
+        assertEquals(ReservationStatus.DENIED, response.status());
+        assertEquals(0, response.grantedBidQuantity());
+        assertEquals(0, response.grantedAskQuantity());
+    }
+
+    @Test
+    void deniedWhenOverCapacity() {
+        Reservation existing = new Reservation(&quot;GOOG&quot;, &quot;GOOG&quot;, 120, 120, 120, 120, ReservationStatus.GRANTED);
+        when(reservationRepository.getAll()).thenReturn(List.of(existing));
+
+        Quote quote = makeQuote(&quot;AAPL&quot;, 10, 10);
+        ReservationResponse response = service.createReservation(quote);
+
+        assertEquals(ReservationStatus.DENIED, response.status());
+        assertEquals(0, response.grantedBidQuantity());
+        assertEquals(0, response.grantedAskQuantity());
+    }
+
+    // Global capacity is shared across all symbols
+
+    @Test
+    void multipleSymbolsShareGlobalCapacity() {
+        List&lt;Reservation&gt; existing = List.of(
+                new Reservation(&quot;AAPL&quot;, &quot;AAPL&quot;, 30, 30, 30, 30, ReservationStatus.GRANTED),
+                new Reservation(&quot;GOOG&quot;, &quot;GOOG&quot;, 40, 40, 40, 40, ReservationStatus.GRANTED)
+        );
+        when(reservationRepository.getAll()).thenReturn(existing);
+
+        Quote quote = makeQuote(&quot;MSFT&quot;, 50, 50);
+        ReservationResponse response = service.createReservation(quote);
+
+        assertEquals(ReservationStatus.PARTIAL, response.status());
+        assertEquals(30, response.grantedBidQuantity());
+        assertEquals(30, response.grantedAskQuantity());
+    }
+
+    @Test
+    void releasedReservationsDoNotCountTowardCapacity() {
+        List&lt;Reservation&gt; existing = List.of(
+                new Reservation(&quot;AAPL&quot;, &quot;AAPL&quot;, 50, 0, 50, 0, ReservationStatus.GRANTED),
+                new Reservation(&quot;GOOG&quot;, &quot;GOOG&quot;, 30, 30, 30, 30, ReservationStatus.GRANTED)
+        );
+        when(reservationRepository.getAll()).thenReturn(existing);
+
+        Quote quote = makeQuote(&quot;MSFT&quot;, 70, 70);
+        ReservationResponse response = service.createReservation(quote);
+
+        assertEquals(ReservationStatus.GRANTED, response.status());
+        assertEquals(70, response.grantedBidQuantity());
+        assertEquals(70, response.grantedAskQuantity());
+    }
+
+    @Test
+    void quoteReplacementReleasesOldReservationBeforeGrantingNew() {
+        Reservation current = new Reservation(&quot;AAPL&quot;, &quot;AAPL&quot;, 40, 25, 40, 10, ReservationStatus.PARTIAL);
+        when(reservationRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(current));
+
+        Quote quote = makeQuote(&quot;AAPL&quot;, 20, 20);
+        service.createReservation(quote);
+
+        ArgumentCaptor&lt;Reservation&gt; captor = ArgumentCaptor.forClass(Reservation.class);
+        verify(reservationRepository, times(2)).put(captor.capture());
+        List&lt;Reservation&gt; saved = captor.getAllValues();
+
+        assertEquals(0, saved.get(0).grantedBid());
+        assertEquals(0, saved.get(0).grantedAsk());
+        assertEquals(20, saved.get(1).grantedBid());
+        assertEquals(20, saved.get(1).grantedAsk());
+    }
+
+    // Apply fill, Exposure reserved: 40, Fill occurs: sell 10, Remaining reserved exposure: 30
+
+    @Test
+    void applyFillBuyReducesBidGrant() {
+        String symbol = &quot;AAPL&quot;;
+        Reservation reservation = new Reservation(symbol, symbol, 40, 40, 40, 40, ReservationStatus.GRANTED);
+        when(reservationRepository.get(symbol)).thenReturn(Optional.of(reservation));
+
+        int freed = service.applyFill(symbol, 10, Side.BUY);
+
+        assertEquals(10, freed);
+        ArgumentCaptor&lt;Reservation&gt; captor = ArgumentCaptor.forClass(Reservation.class);
+        verify(reservationRepository).put(captor.capture());
+        assertEquals(30, captor.getValue().grantedBid());
+        assertEquals(40, captor.getValue().grantedAsk());
+    }
+
+    @Test
+    void applyFillSellReducesAskGrant() {
+        String symbol = &quot;AAPL&quot;;
+        Reservation reservation = new Reservation(symbol, symbol, 40, 40, 40, 40, ReservationStatus.GRANTED);
+        when(reservationRepository.get(symbol)).thenReturn(Optional.of(reservation));
+
+        int freed = service.applyFill(symbol, 15, Side.SELL);
+
+        assertEquals(15, freed);
+        ArgumentCaptor&lt;Reservation&gt; captor = ArgumentCaptor.forClass(Reservation.class);
+        verify(reservationRepository).put(captor.capture());
+        assertEquals(40, captor.getValue().grantedBid());
+        assertEquals(25, captor.getValue().grantedAsk());
+    }
+
+    @Test
+    void applyFillThrowsWhenReservationNotFound() {
+        when(reservationRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class, () -&gt; service.applyFill(&quot;AAPL&quot;, 5, Side.BUY));
+    }
+
+    // Release, Exposure associated with an expired quote, must be released
+
+    @Test
+    void releaseFreesAllRemainingCapacity() {
+        String symbol = &quot;AAPL&quot;;
+        Reservation reservation = new Reservation(symbol, symbol, 30, 30, 30, 30, ReservationStatus.GRANTED);
+        when(reservationRepository.get(symbol)).thenReturn(Optional.of(reservation));
+
+        int freed = service.release(symbol);
+
+        assertEquals(60, freed);
+        ArgumentCaptor&lt;Reservation&gt; captor = ArgumentCaptor.forClass(Reservation.class);
+        verify(reservationRepository).put(captor.capture());
+        assertEquals(0, captor.getValue().grantedBid());
+        assertEquals(0, captor.getValue().grantedAsk());
+    }
+
+    @Test
+    void releaseAfterPartialFillFreesRemainder() {
+        String symbol = &quot;AAPL&quot;;
+        Reservation reservation = new Reservation(symbol, symbol, 30, 20, 30, 5, ReservationStatus.PARTIAL);
+        when(reservationRepository.get(symbol)).thenReturn(Optional.of(reservation));
+
+        int freed = service.release(symbol);
+
+        assertEquals(25, freed);
+    }
+
+    @Test
+    void releaseThrowsWhenReservationNotFound() {
+        when(reservationRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class, () -&gt; service.release(&quot;AAPL&quot;));
+    }
+
+
+    // Exposure state, debugging/verification endpoint
+
+    @Test
+    void exposureStateReflectsBidAndAskUsage() {
+        List&lt;Reservation&gt; reservations = List.of(
+                new Reservation(&quot;AAPL&quot;, &quot;AAPL&quot;, 20, 20, 20, 20, ReservationStatus.GRANTED),
+                new Reservation(&quot;GOOG&quot;, &quot;GOOG&quot;, 30, 15, 30, 10, ReservationStatus.PARTIAL),
+                new Reservation(&quot;MSFT&quot;, &quot;MSFT&quot;, 10, 0, 10, 0, ReservationStatus.DENIED)
+        );
+        when(reservationRepository.getAll()).thenReturn(reservations);
+
+        ExposureState state = service.getExposureState();
+
+        assertEquals(35, state.bidUsage(), &quot;20 + 15 + 0 = 35&quot;);
+        assertEquals(30, state.askUsage());
+        assertEquals(100, state.totalCapacity());
+        assertEquals(2, state.activeReservations(), &quot;Only 2 have granted &gt; 0&quot;);
+    }
+
+    // Reservation is persisted, state survives restarts
+
+    @Test
+    void reservationIsPersistedOnCreate() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 10, 10);
+
+        service.createReservation(quote);
+
+        ArgumentCaptor&lt;Reservation&gt; captor = ArgumentCaptor.forClass(Reservation.class);
+        verify(reservationRepository).put(captor.capture());
+
+        Reservation saved = captor.getValue();
+        assertEquals(&quot;AAPL&quot;, saved.id());
+        assertEquals(&quot;AAPL&quot;, saved.symbol());
+        assertEquals(10, saved.requestedBid());
+        assertEquals(10, saved.grantedBid());
+        assertEquals(10, saved.requestedAsk());
+        assertEquals(10, saved.grantedAsk());
+        assertEquals(ReservationStatus.GRANTED, saved.status());
+    }
+
+    @Test
+    void deniedReservationIsAlsoPersisted() {
+        Reservation existing = new Reservation(&quot;GOOG&quot;, &quot;GOOG&quot;, 100, 100, 100, 100, ReservationStatus.GRANTED);
+        when(reservationRepository.getAll()).thenReturn(List.of(existing));
+
+        Quote quote = makeQuote(&quot;AAPL&quot;, 10, 10);
+        service.createReservation(quote);
+
+        ArgumentCaptor&lt;Reservation&gt; captor = ArgumentCaptor.forClass(Reservation.class);
+        verify(reservationRepository).put(captor.capture());
+        Reservation saved = captor.getValue();
+
+        assertEquals(0, saved.grantedBid());
+        assertEquals(0, saved.grantedAsk());
+        assertEquals(ReservationStatus.DENIED, saved.status());
+    }
+
+
+    private Quote makeQuote(String symbol, int bidQty, int askQty) {
+        return new Quote(symbol, 99.0, bidQty, 101.0, askQty, UUID.randomUUID(),
+                System.currentTimeMillis() + 30_000);
+    }
+}
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

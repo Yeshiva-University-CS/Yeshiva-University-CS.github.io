@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">external</a> / <span>ExternalOrderPublisher.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">173 lines · 6.5 KB · <a href="ExternalOrderPublisher.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.external;
+
+import edu.yu.velocitytrading.model.ExternalOrder;
+import edu.yu.velocitytrading.model.Quote;
+import edu.yu.velocitytrading.model.Side;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.time.Duration;
+import java.util.Random;
+import java.util.List;
+import java.util.Arrays;
+
+/**
+ * External Order Publisher
+ *
+ * Generates and submits random buy/sell orders to the Exchange API.
+ * Purpose: Drive trading activity and test system under load and concurrency.
+ *
+ * Key Characteristics:
+ * - Stateless: Does NOT track positions, quotes, or any internal state
+ * - Concurrent: Issues orders across multiple symbols simultaneously
+ * - Adversarial: Generates orders that may hit expired quotes or bad prices
+ */
+public class ExternalOrderPublisher {
+
+    private static final Logger logger = LoggerFactory.getLogger(ExternalOrderPublisher.class);
+
+    // Configuration
+    private final String exchangeBaseUrl;
+    private final List&lt;String&gt; symbols;
+    private final Random random;
+    private PersistentHttpConnection httpConnection;
+    private boolean isShutdown;
+
+    private static final long RANDOM_SEED = 1234;
+
+    public ExternalOrderPublisher(String exchangeBaseUrl) throws IOException {
+        this.exchangeBaseUrl = exchangeBaseUrl;
+        this.symbols = Arrays.asList(&quot;AAPL&quot;, &quot;MSFT&quot;, &quot;GOOG&quot;, &quot;TSLA&quot;);
+        this.random = new Random(RANDOM_SEED);
+        this.isShutdown = false;
+    }
+
+    /**
+     * Submit an order to the Exchange.
+     * Calls POST /orders on Exchange API.
+     *
+     * @param order The ExternalOrder to submit
+     */
+    public void submitOrder(ExternalOrder order) {
+        if (this.httpConnection == null) {
+            throw new IllegalStateException(&quot;HTTP connection not initialized&quot;);
+        }
+
+        logger.info(&quot;Submitting {} order: {} x {} @ {}&quot;,
+                order.side(), order.symbol(), order.quantity(), order.limitPrice());
+
+        ObjectMapper mapper = JsonMapper.builder().findAndAddModules().build();
+
+        try {
+            String serializedOrder = mapper.writeValueAsString(order);
+            this.httpConnection.sendData(serializedOrder);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            logger.error(&quot;Failed to serialize order to JSON: {}&quot;, order, e);
+        }
+    }
+
+    /**
+     * Generate and send the initial version of the quotes for the symbols
+     */
+    public void sendInitialQuotes() throws IOException {
+        logger.info(&quot;Generating initial quote for symbols: {}&quot;, symbols);
+        HttpClient client = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_2)
+                .connectTimeout(Duration.ofSeconds(5))
+                .build();
+        for (String symbol : symbols) {
+            Quote quote = new Quote(
+                symbol,
+                100 + (random.nextDouble() * 10 - 5), 20,
+                100 + (random.nextDouble() * 10 - 5), 20,
+                java.util.UUID.randomUUID(), System.currentTimeMillis() + 30_000
+            );
+            logger.info(&quot;Sending quote for symbol: {}&quot;, symbol);
+            ObjectMapper mapper = JsonMapper.builder().findAndAddModules().build();
+            try {
+                String serializedQuote = mapper.writeValueAsString(quote);
+                HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(this.exchangeBaseUrl).resolve(&quot;/quotes/&quot; + symbol))
+                    .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                    .PUT(HttpRequest.BodyPublishers.ofString(serializedQuote))
+                    .build();
+                client.send(request, BodyHandlers.discarding());
+            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                logger.error(&quot;Failed to serialize quote to JSON: {}&quot;, e);
+            } catch (InterruptedException e) {
+                logger.error(&quot;Interrupted before quote could be sent&quot;, e);
+            }
+        }
+    }
+
+    /**
+     * Generate and submit random orders continuously.
+     * Creates a concurrent load by submitting orders for multiple symbols simultaneously.
+     */
+    public void startGeneratingOrders() throws IOException {
+        logger.info(&quot;Starting order generation for symbols: {}&quot;, symbols);
+
+        this.httpConnection = new PersistentHttpConnection(URI.create(this.exchangeBaseUrl).resolve(&quot;/orders&quot;));
+
+        while (!isShutdown) {
+            for (int i=0; i &lt; this.random.nextInt(20); i++) { // Generate 10 orders per batch
+                for (String symbol : symbols) {
+                    generateRandomOrder(symbol);
+                }
+            }
+            try {
+                Thread.sleep(500); // Sleep for 0.5 seconds between batches
+            } catch (InterruptedException e) {
+                logger.warn(&quot;Order generation interrupted: {}&quot;, e.getMessage());
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /**
+     * Generate a random order for the given symbol.
+     * Helper method to create random buy/sell orders for testing.
+     *
+     * @param symbol Symbol to generate order for
+     */
+    private void generateRandomOrder(String symbol) {
+        // Random buy or sell
+        Side side = random.nextBoolean() ? Side.BUY : Side.SELL;
+
+        // Random quantity between 1 and 20
+        int quantity = 1 + random.nextInt(20);
+
+        // Random price around reference price (simplified: 100 +/- 5)
+        double referencePrice = 100.00;
+        double priceOffset = (random.nextDouble() * 10) - 5; // -5 to +5
+        double limitPrice = Math.round((referencePrice + priceOffset) * 100.0) / 100.0; // Round to 2 decimals
+
+        // Create and submit the order
+        ExternalOrder order = new ExternalOrder(java.util.UUID.randomUUID(), symbol, quantity, limitPrice, side);
+        submitOrder(order);
+    }
+
+    /**
+     * Stop generating orders.
+     */
+    public void stop() {
+        logger.info(&quot;Stopping order generation&quot;);
+
+        // TODO: Implement graceful shutdown
+        // - Stop all order generation threads
+        // - Wait for in-flight requests to complete
+
+        this.isShutdown = true;
+        httpConnection.shutdown();
+        logger.info(&quot;Done generating. Success Rate: {}%&quot;,
+            String.format(&quot;%.2f&quot;, httpConnection.getSuccessRate() * 100)
+        );
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

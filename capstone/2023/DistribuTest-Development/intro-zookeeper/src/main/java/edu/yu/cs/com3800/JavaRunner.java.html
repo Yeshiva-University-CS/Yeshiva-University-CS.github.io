@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../../../../index.html">intro-zookeeper</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">cs</a> / <a href="index.html">com3800</a> / <span>JavaRunner.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">216 lines · 8.5 KB · <a href="JavaRunner.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.cs.com3800;
+
+import javax.tools.*;
+import java.io.*;
+import java.lang.reflect.Method;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Since this class has only one instance variable (target dir) and it is never changed after the constructor, this class&#x27;s code is threadsafe.
+ */
+public class JavaRunner {
+    /**
+     * Location for compiler to write class file to.
+     */
+    private Path targetDir;
+    private static final String PREFIX = &quot;JavaCompileAndRun-&quot;;
+
+    /**
+     * will create a temp dir as the target dir
+     *
+     * @throws IOException
+     */
+    public JavaRunner() throws IOException {
+        //adding nano time to reduce risk of two threads or JVMs running on the same machine using the same
+        //dir, compiling two Java classes with the same name, and one overriding the other
+        this.targetDir = Files.createTempDirectory(PREFIX + System.nanoTime());
+    }
+
+    /**
+     * @param targetDir dir in which class files will be compiled into
+     * @throws IllegalArgumentException if the path does not point to an existing directory
+     * @throws IOException if the needed subdirectory couldn&#x27;t be created
+     */
+    public JavaRunner(Path targetDir) throws IOException {
+        if (!targetDir.toFile().isDirectory()) {
+            throw new IllegalArgumentException(targetDir.toString() + &quot; is not a directory&quot;);
+        }
+        //adding subdirectory with nano time in name to reduce risk of two threads or JVMs running on the same machine
+        // using the same dir, compiling two Java classes with the same name, and one .class file overriding the other
+        Path subDir = targetDir.resolve(PREFIX + System.nanoTime());
+        Files.createDirectories(subDir);
+        this.targetDir = subDir;
+    }
+
+    /**
+     * Reads the source code from the InputStream, compiles it, and runs it. The code must not depend on any classes
+     * other than those in the standard JRE. The Java class whose source code is submitted must have a no-args constructor and a no-args method called
+     * &quot;run&quot; that returns a String. The run method will be called, and its return value returned.
+     *
+     * @param in
+     * @return
+     * @throws IllegalArgumentException
+     * @throws IOException
+     */
+    public String compileAndRun(InputStream in) throws IllegalArgumentException, IOException, ReflectiveOperationException {
+        //check validity of inputstream
+        if (in == null || in.available() == 0) {
+            throw new IllegalArgumentException(&quot;input stream in null or empty&quot;);
+        }
+        byte[] bytes = in.readAllBytes();
+        //compile it
+        ClassName name = compileFromString(new String(bytes));
+        //run it
+        return runClass(name);
+    }
+
+    /**
+     * See https://www.programcreek.com/java-api-examples/?api=javax.tools.JavaCompiler
+     * @param src
+     * @return ClassName of the compiled code
+     * @throws IllegalArgumentException
+     */
+    private ClassName compileFromString(String src) throws IllegalArgumentException {
+        src = src.trim();
+        ClassName name = getSourceClassName(src);
+
+        JavaFileObjectFromString srcStr = new JavaFileObjectFromString(name.canonicalName, src);
+        DiagnosticCollector&lt;JavaFileObject&gt; dc = new DiagnosticCollector&lt;JavaFileObject&gt;();
+        //compile it. Throw exception if compilation fails
+        if (!compile(this.targetDir, srcStr, dc)) {
+            String errors = &quot;&quot;;
+            for (Diagnostic&lt;? extends JavaFileObject&gt; diagnostic : dc.getDiagnostics()) {
+                errors += String.format(&quot;Error on line %d, column %d in %s%n&quot;, diagnostic.getLineNumber(), diagnostic.getColumnNumber(), diagnostic.getSource().toUri());
+            }
+            throw new IllegalArgumentException(&quot;Code did not compile:\n&quot; + errors);
+        }
+        return name;
+    }
+
+    /**
+     *
+     */
+    private boolean compile(Path destDir, JavaFileObjectFromString srcStr, DiagnosticCollector dc) {
+        //get compiler
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        StandardJavaFileManager fileManager = compiler.getStandardFileManager(dc, null, null);
+        //prepare files
+        ArrayList&lt;JavaFileObject&gt; files = new ArrayList&lt;&gt;(1);
+        files.add(srcStr);
+        //add destination dir option
+        List&lt;String&gt; options = new ArrayList&lt;&gt;();
+        if (destDir != null) {
+            options.add(&quot;-d&quot;);
+            options.add(destDir.toString());
+        }
+        //compile it
+        JavaCompiler.CompilationTask task = compiler.getTask(null, fileManager, dc, options, null, files);
+        return task.call();
+    }
+
+    /**
+     * get package, class, and canonical names out of the java source
+     *
+     * @param src
+     */
+    private ClassName getSourceClassName(String src) {
+        String pkgName = null;
+        String className = &quot;&quot;;
+        //get package className, if any
+        if (src.startsWith(&quot;package&quot;)) {
+            pkgName = src.substring(7, src.indexOf(&quot;;&quot;)).trim();
+        }
+        //get class className
+        //link to regex: https://regex101.com/r/vFwJHg/2/
+        Pattern classNamePattern = Pattern.compile(&quot;[\\s\\S]*public\\s+class\\s+([a-zA-Z_$][a-zA-Z\\d_$]*)[\\s\\S]*&quot;);
+        Matcher m = classNamePattern.matcher(src);
+        if (!m.matches()) {
+            throw new IllegalArgumentException(&quot;No class name found in code&quot;);
+        }
+        className = m.group(1);
+        String canonicalName = pkgName == null ? className : pkgName + &quot;.&quot; + className;
+        return new ClassName(pkgName, className, canonicalName);
+    }
+
+    /**
+     * Use our custom class loader to load the class we have compiled. Execute it using reflection.
+     */
+    private String runClass(ClassName name) throws ReflectiveOperationException {
+        try {
+            CompiledClassLoader loader = new CompiledClassLoader(name);
+            Class clazz = loader.findClass(name.canonicalName);
+            Object obj = clazz.getDeclaredConstructor().newInstance();
+            Method run = obj.getClass().getDeclaredMethod(&quot;run&quot;);
+            if (run.getReturnType() != String.class) {
+                throw new IllegalArgumentException(&quot;The return type of the class was &quot; + run.getReturnType() + &quot;, not java.lang.String&quot;);
+            }
+            return (String) run.invoke(obj);
+        }
+        catch (ReflectiveOperationException e) {
+            throw new ReflectiveOperationException(&quot;Could not create and run instance of class&quot;, e);
+        }
+    }
+
+    /**
+     * holds package, class, and canonical names of a java class
+     */
+    class ClassName {
+        String packageName;
+        String className;
+        String canonicalName;
+
+        ClassName(String packageName, String className, String canonicalName) {
+            this.packageName = packageName;
+            this.canonicalName = canonicalName;
+            this.className = className;
+        }
+    }
+
+    /**
+     * loads the class file that has been created by the compilation step in JavaCompileAndRun.compileAndRun
+     * see https://www.baeldung.com/java-classloaders
+     */
+    class CompiledClassLoader extends ClassLoader {
+        private ClassName name;
+
+        public CompiledClassLoader(ClassName name) {
+            super();
+            this.name = name;
+
+        }
+
+        @Override
+        public Class findClass(String name) throws ClassNotFoundException {
+            if (!name.equals(this.name.canonicalName)) {
+                throw new ClassNotFoundException();
+            }
+            byte[] b = loadClassFromFile();
+            return defineClass(name, b, 0, b.length);
+        }
+
+        /**
+         * reads bytes of className&#x27;s class file from the targetDir
+         *
+         * @return
+         */
+        private byte[] loadClassFromFile() {
+            String subpath = this.name.canonicalName.replace(&#x27;.&#x27;, File.separatorChar) + &quot;.class&quot;;
+            Path filePath = FileSystems.getDefault().getPath(JavaRunner.this.targetDir.toString(), subpath);
+            try {
+                byte[] bytes = Files.readAllBytes(filePath);
+                return bytes;
+            }
+            catch (Exception e) {
+                System.err.println(&quot;Could not load class from file &quot; + e.getMessage());
+                e.printStackTrace();
+            }
+            return null;
+        }
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

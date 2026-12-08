@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2026 archive</a> / <a href="../../../index.html">Koop</a> / <a href="../../index.html">docs</a> / <a href="../index.html">diagrams</a> / <a href="index.html">docs</a> / <span>04-architecture.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="04-architecture.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="system-architecture">System Architecture</h1>
+<h2 id="overview">Overview</h2>
+<p>KoopDB is a distributed object storage system designed for fault tolerance and scalability. It splits data into erasure-coded shards and distributes them across a cluster of independent storage nodes. No single node holds the complete file, yet the file can be retrieved even if multiple nodes fail.</p>
+<h3 id="core-components">Core Components</h3>
+<p>The architecture consists of four primary services:</p>
+<ol>
+<li>
+<p><strong>Query Processors (Gateway):</strong></p>
+<ul>
+<li><strong>Stateless Front-End:</strong> Accepts S3 API requests from clients.</li>
+<li><strong>Erasure Coding:</strong> Encodes incoming data into <code>m</code> data + <code>k = n − m</code> parity shards and distributes them to storage nodes. Reconstructs data from any <code>m</code> available shards on retrieval. (Variable naming matches <a href="../../../common-lib/src/main/java/com/github/koop/common/erasure/ErasureCoder.java.html"><code>ErasureCoder</code></a>: <code>m</code> = data shards, <code>k</code> = parity shards, <code>n = m + k</code> = total shards.)</li>
+<li><strong>Routing:</strong> Maps each <code>(bucket, key)</code> to a partition and to an erasure set using configuration loaded from Etcd (<code>erasure_set_configurations</code>, <code>partition_spread_configurations</code>).</li>
+<li><strong>Multipart Manager:</strong> Coordinates multipart upload sessions, tracking parts and publishing the final commit message.</li>
+<li><strong>Discovery Cache (<code>NodeHealthTracker</code> + <code>NodeHealthProbe</code>):</strong> Each QP maintains a local cache of storage-node liveness. A background probe issues <code>GET /health</code> to every known storage node every 5 s (2 s timeout) and drives a <code>HEALTHY → SUSPECT → DOWN</code> state machine. Data-path operations (<code>put</code>, <code>fetchShards</code>, <code>bucketExists</code>, <code>fetchListFromAnyNode</code>) consult the cache to <strong>skip</strong> DOWN nodes, eliminating the per-request connect-timeout penalty (today: a 10 s connect timeout on the data-path <code>HttpClient</code>) for known-dead peers. The cache is advisory only — quorum math is unchanged: DOWN nodes are skipped unconditionally, and if too few healthy nodes remain to meet quorum the operation fails fast rather than contacting written-off nodes. A DOWN-marked node is restored only by the background probe re-detecting it or by a later data-path request to it succeeding (opportunistic recovery).</li>
+</ul>
+</li>
+<li>
+<p><strong>Storage Nodes:</strong></p>
+<ul>
+<li><strong>Stateful Backend:</strong> Receives erasure-coded shards over HTTP and persists them to disk.</li>
+<li><strong>Storage Engine:</strong> Uses <strong>RocksDB</strong> (embedded key-value store) for the OpLog, object metadata (including each object's byte size, recorded on PUT so HEAD, GET, and ListObjectsV2 can report content length without re-reading shards and so multipart completion can validate part sizes), and bucket tables.</li>
+<li><strong>Operation Log:</strong> Maintains a per-partition, sequenced log of mutations (PUT, DELETE, bucket ops) used for repair.</li>
+<li><strong>Repair Worker Pool:</strong> Background workers (<code>RepairWorkerPool</code> in <code>StorageNodeServerV2</code>) detect missed sequence numbers when a node comes back online and replay them from peers to catch up.</li>
+<li><strong>Garbage Collector:</strong> A <code>GarbageCollectorWorker</code> per node walks the OpLog forward from a persistent <code>gc_cursor</code>, using a gossip-derived watermark to reap stale (superseded) versions in RocksDB transactions. A companion <code>BlobDeletionWorker</code> physically removes the blob bytes for keys the GC pass has marked obsolete.</li>
+<li><strong>Multipart Chunk Storage:</strong> Multipart parts are stored as ordinary shards under internal keys prefixed with <code>__mpu__:</code> on the same <code>/store/{partition}/{bucket}/&lt;key&gt;</code> path; on <code>CompleteMultipartUpload</code> the QP emits a <code>MultipartCommitMessage</code> whose payload lists the chunks rather than a single blob.</li>
+</ul>
+</li>
+<li>
+<p><strong>Kafka (Sequencer / Pub-Sub):</strong></p>
+<ul>
+<li>Provides total ordering of mutating operations on a per-partition basis.</li>
+<li>Query Processors publish ordered commit messages (<code>FileCommitMessage</code>, <code>MultipartCommitMessage</code>, <code>DeleteMessage</code>, <code>CreateBucketMessage</code>, <code>DeleteBucketMessage</code> — the full sealed list in <a href="../../../common-lib/src/main/java/com/github/koop/common/messages/Message.java.html"><code>Message</code></a>) to partition-keyed topics.</li>
+<li>Storage nodes consume those messages and apply the corresponding atomic RocksDB writes.</li>
+</ul>
+</li>
+<li>
+<p><strong>Coordination Cluster (Metadata &amp; State):</strong></p>
+<ul>
+<li><strong>Etcd (3-node quorum):</strong> Stores cluster topology, erasure-set configuration, and partition→erasure-set mapping. Acts as the source of truth for routing config; Query Processors and Storage Workers watch the relevant keys for changes.</li>
+<li><strong>Redis:</strong> Used by Query Processors to track multipart upload session state (active sessions, uploaded parts, cached part sizes). A <code>MemoryCacheClient</code> is available as an in-process substitute for dev/test.</li>
+</ul>
+</li>
+<li>
+<p><strong>Nginx Ingress (Kubernetes deployments only):</strong></p>
+<ul>
+<li>Acts as the public-facing entry point in the k8s deployments, exposed as a <code>NodePort</code> on <code>30080</code>. Its <code>upstream</code> points at the Query Processor <code>ClusterIP</code> Service (<code>query-processor.koopdb.svc.cluster.local:8080</code>), letting kube-proxy load-balance across the 3 QP pods. Request buffering and <code>client_max_body_size</code> are disabled so large object PUTs stream straight through to the QPs. Configured via the inline ConfigMap inside <a href="../../../k8s/07-nginx.yaml.html"><code>k8s/07-nginx.yaml</code></a> (which additionally applies a <code>limit_req_zone ... 10r/s burst=20</code> rate limit on <code>location /</code>) and <a href="../../../k8s-9/07-nginx.yaml.html"><code>k8s-9/07-nginx.yaml</code></a> (no rate limit). Not present in the local <code>docker-compose.yml</code> topology, where clients hit Query Processors on ports <code>9001-9003</code> directly.</li>
+</ul>
+</li>
+</ol>
+<h3 id="data-flow">Data Flow</h3>
+<h4 id="1-put-object">1. PUT Object</h4>
+<p>The system uses a two-stage write: shards are streamed first, and only after a write quorum acknowledges the shard upload is an ordered commit message published. This is <strong>not</strong> XA-style two-phase commit — there is no prepare/abort vote — but it does separate durable shard placement from the ordered metadata commit.</p>
+<ol>
+<li><strong>Client</strong> sends a <code>PUT /{bucket}/{key}</code> request to any Query Processor.</li>
+<li><strong>QP</strong> receives the data stream and erasure-encodes it into <code>n</code> total shards (<code>m</code> data + <code>k = n − m</code> parity). The defaults depend on deployment: the <code>docker-compose.yml</code> <code>etcd-seeder</code> block (used by the local dev stack <strong>and</strong> the system-tests cluster, since <a href="../../../system-tests/src/test/java/koop/DockerComposeS3E2EIT.java.html"><code>DockerComposeS3E2EIT</code></a> launches <code>../docker-compose.yml</code>) configures <code>n=6, m=4, k=2, write_quorum=5</code> (tolerates 2 node failures); the larger k8s deployments — <a href="../../../docker-compose.k8s.yml.html"><code>docker-compose.k8s.yml</code></a>, <a href="../../../docker-compose.k8s-local.yml.html"><code>docker-compose.k8s-local.yml</code></a>, and <a href="../../../k8s-9/index.html"><code>k8s-9/</code></a> — use <code>n=9, m=6, k=3, write_quorum=7</code> (tolerates 3 node failures). Both configurations are read from <code>erasure_set_configurations</code> in Etcd at startup.</li>
+<li><strong>QP</strong> looks up the partition's erasure set in Etcd and streams shards to the target storage nodes concurrently over HTTP (<code>PUT /store/{partition}/{bucket}/{key}</code>).</li>
+<li><strong>QP</strong> waits for at least <code>write_quorum</code> shard upload ACKs from the storage nodes.</li>
+<li><strong>QP</strong> publishes an ordered <code>FileCommitMessage</code> via Kafka to the partition's topic.</li>
+<li><strong>Storage Nodes</strong> consume the sequenced commit message and atomically write OpLog + Metadata in RocksDB.</li>
+<li><strong>QP</strong> waits for <code>write_quorum</code> commit ACKs and then responds <code>200 OK</code> to the client.</li>
+</ol>
+<h4 id="2-get-object">2. GET Object</h4>
+<ol>
+<li><strong>Client</strong> sends a <code>GET /{bucket}/{key}</code> request.</li>
+<li><strong>QP</strong> resolves the erasure set for the key and queries all <code>n</code> storage nodes for shard metadata.</li>
+<li><strong>QP</strong> picks the <strong>maximum reported version</strong> across responding nodes. If that version's record is a tombstone the request returns <code>404 NoSuchKey</code>; if no shards respond at all the request also returns <code>404</code>.</li>
+<li><strong>QP</strong> reconstructs the object via Reed-Solomon decoding from the shards at that max version. If fewer than <code>m</code> shards are available at the chosen version it falls back to an older version via <code>reconstructFromOlderVersion</code>; only an outright reconstruction failure surfaces as <code>500 InternalError</code>.</li>
+<li><strong>QP</strong> streams the data back to the client.</li>
+</ol>
+<h4 id="3-delete-bucket-ops">3. DELETE / Bucket Ops</h4>
+<p>DELETE, CreateBucket, and DeleteBucket follow the same Kafka-sequenced pattern as PUT: the QP publishes an ordered message, storage nodes consume it and apply an atomic RocksDB write (tombstone for deletes), and the client is acknowledged once a write quorum confirms the commit.</p>
+<h4 id="4-topology-configuration-updates">4. Topology / Configuration Updates</h4>
+<ul>
+<li>Topology and erasure-set changes are written to <strong>Etcd</strong>.</li>
+<li>Query Processors (and storage nodes where applicable) watch Etcd keys for changes and refresh their internal routing tables on update.</li>
+</ul>
+<h4 id="5-repair">5. Repair</h4>
+<p>When a storage node restarts and catches up on Kafka messages that it missed, it compacts messages using the latest version of each key to prevent redundant repairs, and then repairs any missing blobs in the background with a persistent RocksDb queue.</p>
+<h2 id="diagram-reference">Diagram Reference</h2>
+<p>For a visual representation of these components and their interactions, see the <a href="../workspace.dsl.html">C4 Container Diagram</a> and the rendered SVG diagrams in the <code>docs/diagrams/</code> folder.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

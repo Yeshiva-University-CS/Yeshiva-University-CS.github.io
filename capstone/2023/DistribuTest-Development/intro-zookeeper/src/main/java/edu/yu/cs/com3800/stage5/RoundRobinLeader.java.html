@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../../../../../index.html">intro-zookeeper</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">cs</a> / <a href="../index.html">com3800</a> / <a href="index.html">stage5</a> / <span>RoundRobinLeader.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">414 lines · 18.2 KB · <a href="RoundRobinLeader.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.cs.com3800.stage5;
+
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import edu.yu.cs.com3800.*;
+import message.NodeMessage;
+import message.impl.NodeMessageImpl;
+
+import java.util.logging.*;
+import java.util.concurrent.*;
+import static java.util.logging.Level.*;
+import static edu.yu.cs.com3800.Message.MessageType.*;
+
+public class RoundRobinLeader extends ServerRole implements LoggingServer {
+
+	private ZooKeeperPeerServerImpl server;
+	private final int tcpPort;
+	private final String host;
+	private ServerSocket serverSocket;
+	private Logger logger;
+	private String logFileDir;
+	private static final int constant = 3;
+	private LinkedBlockingQueue&lt;InetSocketAddress&gt; workers;
+	private ThreadLocal&lt;Logger&gt; loggers;
+	private ExecutorService executor;
+	private final int parallelism;
+	private Map&lt;Long,Message&gt; requestsIDsWorkCompleted;
+	private volatile boolean shutdown;
+
+	public RoundRobinLeader(ZooKeeperPeerServerImpl server) throws IOException {
+		this.server = server;
+		this.tcpPort = server.getUdpPort() + 2;
+		this.host = server.getAddress().getHostName();
+		this.parallelism = Runtime.getRuntime().availableProcessors();
+		this.requestsIDsWorkCompleted = new ConcurrentHashMap&lt;&gt;();
+		this.logFileDir = server.getLogFileDir();
+		setName(&quot;RoundRobinLeader-tcp-port-&quot; + this.tcpPort);
+		setDaemon(true);
+		initLogging((this.logFileDir + File.separator + &quot;RoundRobinLeader-tcp-port-&quot; + this.tcpPort), getName());
+		initWorkers(server);
+		initServerSocket();
+		initThreadPool();
+		shutdown = false;
+	}
+
+	@Override
+	public void run() {
+		this.logger.info(&quot;Starting RoundRobinLeader-tcp-port-&quot; + this.tcpPort + &quot;...&quot;);
+		getLastWork();
+
+		while(!this.isInterrupted() &amp;&amp; !shutdown) {
+			try {
+				this.logger.info(&quot;Waiting for connection request from Gateway&quot;);
+				while (!shutdown) {
+					Socket gatewayConnection = this.serverSocket.accept();
+					this.logger.info(&quot;RoundRobinLeader ServerSocket accepted new connection&quot;);
+					executor.execute(new RoundRobinTaskScheduler(gatewayConnection));
+				}
+			} catch (Exception e) {
+				if (shutdown) break;
+				if (!this.isInterrupted()) this.logger.warning(&quot;Exception caught while trying to accept connection \n&quot; + Util.getStackTrace(e));
+			}
+		}
+		this.logger.warning(&quot;Exiting RoundRobinLeader...&quot;);
+	}
+
+	private void getLastWork() {
+		workers.forEach(worker -&gt; {
+			if (!server.isPeerDead(Util.getUdpAddressFromTcpAddress(worker))) {
+				executor.execute(requestCompletedWork(worker));
+			}
+		});
+	}
+
+	private Runnable requestCompletedWork(InetSocketAddress address) {
+		final InetSocketAddress worker = address;
+		return new Runnable() {
+			@Override
+			public void run() {
+				if (!shutdown) {
+					Socket socket = new Socket();
+					try {
+						try {
+							socket.connect(worker);
+							loggers.get().log(INFO, &quot;NEW_LEADER established connection to JavaRunnerFollower-on-tcp-&quot; + worker.getPort());
+						} catch (IOException e) {
+							throw new IOException(&quot;Unable to establish socket connection to JavaRunnerFollower-on-tcp-&quot; + worker.getPort());
+						}
+						try {
+							loggers.get().log(INFO, &quot;NEW_LEADER REQUESTING COMPLETED_WORK from JavaRunnerFollower-on-tcp-&quot; + worker.getPort());
+							Message msg = new Message(NEW_LEADER_GETTING_LAST_WORK, new byte[0], host, tcpPort, worker.getHostName(), worker.getPort(), -1);
+
+							NodeMessage nodeMsg = new NodeMessageImpl()
+									.addSourceHost(server.getAddress().getHostName())
+									.addSourcePort(server.getAddress().getPort())
+									.addDestinationHost(msg.getReceiverHost())
+									.addDestinationPort(msg.getReceiverPort())
+									.addState(server.getPeerStateInt())
+									.addPayload(msg.getNetworkPayload())
+									.addMessageType(msg.getMessageType().ordinal());
+									;
+
+							Util.writeToSocket(socket, nodeMsg.getNetworkPayload());
+						} catch (IOException e) {
+							throw new IOException(&quot;Unable to write to JavaRunnerFollower-on-tcp-&quot; + worker.getPort());
+						}
+						try {
+							byte[] bytes = Util.readAllBytesFromNetwork(server, socket, Util.getUdpAddressFromTcpAddress(worker));
+							if (!shutdown) {
+								NodeMessage nodeMsg = new NodeMessageImpl(bytes);
+								Message m = new Message(nodeMsg.getMessagePayload());
+								if (m.getRequestID() != -1) {
+									requestsIDsWorkCompleted.put(m.getRequestID(), m);
+									loggers.get().log(INFO, &quot;Received completed work for Request: &quot; + m.getRequestID() + &quot; from JavaRunnerFollower-on-tcp-&quot; + worker.getPort());
+								} else {
+									loggers.get().log(INFO, &quot;NO Completed WORK from JavaRunnerFollower-on-tcp-&quot; + worker.getPort());
+								}
+							}
+						} catch (IOException | DeadPeerException | ClassNotFoundException e) {
+							if (e instanceof IOException) throw new IOException(&quot;Unable to receive response from JavaRunnerFollower-on-tcp-&quot; + worker.getPort());
+						}
+					} catch (IOException e) {
+						loggers.get().log(WARNING, Util.getStackTrace(e));
+					} finally {
+						try {
+							socket.close();
+							loggers.get().log(INFO, &quot;Closed socket connection to JavaRunnerFollower-on-tcp-&quot; + worker.getPort());
+						} catch (IOException e) {
+							loggers.get().log(WARNING, Util.getStackTrace(e));
+						} finally {
+							try { workers.put(worker); } catch (InterruptedException ignored){}
+						}
+					}
+				}
+			}
+		};
+	}
+
+	@Override
+	public void shutdown() {
+		this.shutdown = true;
+		executor.shutdownNow();
+		try {
+			this.serverSocket.close();
+			logger.info(&quot;Closing ServerSocket-on-port-&quot; + this.tcpPort + &quot;...&quot;);
+		} catch (IOException e) {
+			logger.warning(&quot;IOException occurred while trying to close ServerSocket: \n&quot; + Util.getStackTrace(e));
+		} finally {
+			super.interrupt();
+		}
+		this.logger.warning(&quot;Shutting down...&quot;);
+	}
+
+	private class RoundRobinTaskScheduler implements Runnable {
+
+		private Socket gatewaySocket, workerSocket; // socket connection to the GatewayServer, socket connection to the JavaRunnerFollower
+		private InetSocketAddress gateway, worker; // address of the GatewayServer, address of the JavaRunnerFollower
+		private Message gatewayRequest, gatewayResponse; // RequestMessage from Gateway, Response Message
+		private Message request, response; // RequestMessage to JavaRunnerFollower, Response Message
+		private String gatewayHost, workerHost; // GatewayServer Host name, Host name of the JavaRunnerFollower
+		private int gatewayPort, workerPort; // GatewayServer port number, port number of the JavaRunnerFollower
+		private long requestID;
+
+		public RoundRobinTaskScheduler(Socket socket) { this.gatewaySocket = socket; }
+
+		@Override
+		public void run() {
+			try {
+				while(!shutdown) {
+					try {
+						readGatewayRequest(); // Read Request from GatewayServer
+						if (hasCompletedWork()) sendCompletedWork(); // If RoundRobinLeader has stored results of completed work for the Gateway request return the saved results
+						else scheduleWork(); // Otherwise assign work to JavaRunnerFollower to process request
+						break;
+					} catch (ShutdownException | IOException | ClassNotFoundException e) { break; }
+				}
+			} finally {
+				close();
+				if (worker != null) try { workers.put(worker); } catch (InterruptedException ignored) {}
+			}
+		}
+
+		// Read all bytes from GatewayServer socket connection and construct request message from the network payload
+		private void readGatewayRequest() throws ShutdownException, IOException, ClassNotFoundException {
+			if (shutdown) throw new ShutdownException();
+			while (!shutdown) {
+				try {
+					// Network payload.
+					byte[] bytes = Util.readFromSocket(gatewaySocket);
+
+					NodeMessage nodeMessage = new NodeMessageImpl(bytes);
+
+					this.gatewayRequest = new Message(nodeMessage.getMessagePayload());
+
+					this.requestID = this.gatewayRequest.getRequestID();
+					this.gatewayHost = this.gatewayRequest.getSenderHost();
+					this.gatewayPort = this.gatewayRequest.getSenderPort();
+					this.gateway = new InetSocketAddress(this.gatewayHost, this.gatewayPort);
+					loggers.get().log(INFO, &quot;RoundRobinLeader-on-tcp-port-&quot; + tcpPort + &quot; Received Request: &quot; + this.gatewayRequest.getRequestID() + &quot; From GatewayServer-on-tcp-port-&quot; + gateway.getHostName() +&quot; :&quot; + gateway.getPort());
+					break;
+				} catch (IOException e) {
+					if (shutdown) throw new ShutdownException();
+					loggers.get().log(Level.SEVERE, &quot;IOException occurred while reading Gateway Request message from socket &quot; + Util.getStackTrace(e));
+				}
+			}
+		}
+
+		private boolean hasCompletedWork() { return requestsIDsWorkCompleted.containsKey(gatewayRequest.getRequestID()); }
+
+		private void sendCompletedWork() throws ShutdownException {
+			if (shutdown) throw new ShutdownException();
+			this.gatewayResponse = requestsIDsWorkCompleted.get(gatewayRequest.getRequestID());
+			writeGatewayResponse(); // Write response to Gateway
+		}
+
+		private void scheduleWork() throws ShutdownException {
+			if (shutdown) throw new ShutdownException();
+			while (!shutdown) {
+				try {
+					getNextWorker(); // Choose the next JavaRunnerFollower using RoundRobin Scheduling
+					connectToWorkerSocket(); // Connect to worker Socket
+					sendWorkerRequest(); // Send Request Message to assigned JavaRunnerFollower
+					receiveWorkerResponse(); // Get response message from JavaRunnerFollower
+					writeGatewayResponse(); // Write response to Gateway
+					return; // If the peer isn&#x27;t dead and it&#x27;s after response was sent to Gateway, response successfully read from alive follower, break
+				} catch (DeadPeerException | NullPointerException | ShutdownException | IOException | ClassNotFoundException e) { // Each step, periodically checks if peerServer of the JavaRunnerFollower is reported failed, if failed re-assign work
+					if (shutdown) throw new ShutdownException();
+					if (e instanceof DeadPeerException) loggers.get().log(Level.WARNING, Util.getStackTrace(e));
+					else loggers.get().log(Level.SEVERE, Util.getStackTrace(e));
+				}
+			}
+		}
+
+		// Choose the next JavaRunnerFollower using RoundRobin Scheduling
+		private void getNextWorker() throws ShutdownException {
+			InetSocketAddress nextWorker;
+			while(!isInterrupted() &amp;&amp; !shutdown) {
+				try {
+					while (workers.isEmpty());
+					nextWorker = workers.take();
+					if (!nextWorker.equals(this.gateway)) {
+						this.worker = nextWorker;
+						this.workerHost = this.worker.getHostName();
+						this.workerPort = this.worker.getPort();
+						deadPeer();
+						break;
+					}
+				} catch (DeadPeerException | InterruptedException e) {
+					if (shutdown) throw new ShutdownException();
+				}
+			}
+		}
+
+		private void connectToWorkerSocket() throws DeadPeerException, ShutdownException {
+			if (this.gatewayRequest == null || this.worker == null) return;
+			if (shutdown) throw new ShutdownException();
+			try {
+				deadPeer(); // if worker is dead throws DeadPeerException
+				this.workerSocket = new Socket(); // Establish a connection with a JavaRunnerFollower
+				this.workerSocket.connect(worker);
+				loggers.get().log(Level.INFO,&quot;Connection established with next JavaRunnerFollower-on-port-&quot; + this.workerPort);
+				return;
+			} catch (IOException e) {
+				if (shutdown) throw new ShutdownException();
+			 	if (server.isPeerDead(Util.getUdpAddressFromTcpAddress(worker))) throw new DeadPeerException();
+				loggers.get().log(Level.WARNING, &quot;Connection could not be established with JavaRunnerFollower-on-port-&quot; + this.workerPort + &quot;\n&quot; + Util.getStackTrace(e));
+			}
+		}
+
+		// Send request message to be processed JavaRunnerFollower
+		private void sendWorkerRequest() throws DeadPeerException, ShutdownException {
+			if (shutdown) throw new ShutdownException();
+			if (this.gatewayRequest == null || this.worker == null || workerSocket == null) throw new DeadPeerException();
+
+			this.request = new Message(WORK, gatewayRequest.getMessageContents(), host, tcpPort, this.workerHost, this.workerPort, requestID); // Construct Request Message with work to send to JavaRunnerFollower
+			while (!shutdown) {
+				try {
+					deadPeer();
+
+					NodeMessage nodeMsg = new NodeMessageImpl()
+							.addSourceHost(server.getAddress().getHostName())
+							.addSourcePort(server.getAddress().getPort())
+							.addDestinationHost(request.getReceiverHost())
+							.addDestinationPort(request.getReceiverPort())
+							.addState(server.getPeerStateInt())
+							.addPayload(request.getNetworkPayload())
+							.addMessageType(request.getMessageType().ordinal());
+							
+
+					Util.writeToSocket(workerSocket, nodeMsg.getNetworkPayload());
+					loggers.get().log(Level.INFO,&quot;Sent (Request: &quot; + request.getRequestID() + &quot;) message send to JavaRunnerFollower-on-port-&quot; + request.getReceiverPort() + &quot; NodeMessage: &quot; + nodeMsg);
+					return;
+				} catch (IOException e) {
+					if (shutdown) throw new ShutdownException();
+					loggers.get().log(Level.SEVERE, &quot;IOException occurred while trying to connect and send request message to JavaRunnerFollower-on-tcp-port-&quot; + this.workerPort + &quot;: &quot; + Util.getStackTrace(e));
+				}
+			}
+		}
+
+		// Receive response message from JavaRunnerFollower
+		private void receiveWorkerResponse() throws DeadPeerException, ShutdownException, IOException, ClassNotFoundException {
+			if (shutdown) throw new ShutdownException();
+			loggers.get().log(Level.INFO, &quot;Waiting for response message from JavaRunnerFollower-on-tcp-port-&quot; + workerPort);
+			while (!shutdown) {
+				try {
+					byte[] bytes = Util.readAllBytesFromNetwork(server, this.workerSocket, Util.getUdpAddressFromTcpAddress(this.worker));
+
+					NodeMessage nodeMessage = new NodeMessageImpl(bytes);
+
+					response = new Message(nodeMessage.getMessagePayload());
+					requestsIDsWorkCompleted.put(response.getRequestID(), response);
+					loggers.get().log(Level.INFO,&quot;Received response (Request: &quot; + response.getRequestID() + &quot;) from JavaRunnerFollower-on-port-&quot; + response.getSenderPort() + &quot; NodeMessage: &quot;+ nodeMessage);
+					logger.log(INFO, loggers.get().getName() + &quot; - Received response (Request: &quot; + response.getRequestID() + &quot;) from JavaRunnerFollower-on-port-&quot; + response.getSenderPort());
+					this.gatewayResponse = new Message(response.getMessageType(), response.getMessageContents(), host, tcpPort, gatewayHost, gatewayPort, response.getRequestID(), response.getErrorOccurred());
+
+					cleanUpWorkerSocket();
+					return;
+				} catch (IOException | DeadPeerException e) {
+					if (shutdown) throw new ShutdownException();
+					deadPeer();
+					loggers.get().log(Level.SEVERE, &quot;IOException occurred while reading response from JavaRunnerFollower-on-tcp-port-&quot; + this.workerPort + &quot;: &quot; + Util.getStackTrace(e));
+				}
+			}
+		}
+
+		private void cleanUpWorkerSocket() { try { this.workerSocket.close(); } catch (Exception ignored) {}}
+
+		private void deadPeer() throws DeadPeerException { if (server.isPeerDead(Util.getUdpAddressFromTcpAddress(worker))) throw new DeadPeerException(&quot;During execution JavaRunnerFollower-on-tcp-port-&quot; + worker.getPort() + &quot; was reported dead. Re-assigning work to another JavaRunnerFollower&quot;); }
+
+		// Write response message to GatewayServer socket connection
+		private void writeGatewayResponse() throws ShutdownException {
+			if (shutdown) throw new ShutdownException();
+			while (!shutdown) {
+				try {
+					NodeMessage nodeMessage = new NodeMessageImpl()
+							.addSourceHost(server.getAddress().getHostName())
+							.addSourcePort(server.getAddress().getPort())
+							.addDestinationHost(this.gatewayResponse.getReceiverHost())
+							.addDestinationPort(this.gatewayResponse.getReceiverPort())
+							.addState(server.getPeerStateInt())
+							.addPayload(this.gatewayResponse.getNetworkPayload())
+							.addMessageType(this.gatewayResponse.getMessageType().ordinal());
+							
+
+					Util.writeToSocket(gatewaySocket, nodeMessage.getNetworkPayload());
+					loggers.get().log(FINE, &quot;Response (to Request:&quot; + gatewayResponse.getRequestID() + &quot;) Sent to GatewayServer-on-tcp-port-&quot; + this.gatewayPort);
+					logger.log(FINE, loggers.get().getName() + &quot; - Response (to Request:&quot; + gatewayResponse.getRequestID() + &quot;) Sent to GatewayServer-on-tcp-port-&quot; + this.gatewayPort);
+					return;
+				} catch (IOException e) {
+					if (shutdown) throw new ShutdownException();
+					loggers.get().log(SEVERE, &quot;IOException occurred while writing response to GatewayServer-on-tcp-port-&quot; + this.gatewayPort + &quot;: &quot; + Util.getStackTrace(e));
+				}
+			}
+		}
+
+		private void close() {
+			try {
+				workerSocket.close();
+				loggers.get().log(FINE, &quot;Closed socket Connection to JavaRunnerFollower-on-tcp-port-&quot; + worker.getPort());
+			} catch (Exception ignore) {}
+			try {
+				gatewaySocket.close();
+				loggers.get().log(FINE, &quot;Closed socket Connection to GatewayServer-on-tcp-port-&quot; + gateway.getPort());
+			} catch (Exception ignore) {}
+		}
+	}
+
+	private void initWorkers(ZooKeeperPeerServerImpl server) {
+		this.workers = new LinkedBlockingQueue&lt;&gt;();
+		for (Map.Entry&lt;Long,InetSocketAddress&gt; entry : server.getPeers().entrySet()) {
+			if (entry != null) {
+				InetSocketAddress worker = entry.getValue();
+				if (worker != null &amp;&amp; !server.isPeerDead(worker) &amp;&amp; !server.isObserver(entry.getKey())) workers.offer(Util.getTcpAddressFromUdpAddress(worker));
+			}
+		}
+	}
+
+	private void initThreadPool() {
+		int poolSize = constant * parallelism;
+		executor = Executors.newFixedThreadPool(poolSize);
+		this.logger.info(&quot;created ThreadPool of RoundRobinTaskSchedulers&quot;);
+		this.loggers = new ThreadLocalLogger(this.logFileDir + File.separator + &quot;RoundRobinLeader-tcp-port-&quot; + this.tcpPort + File.separator + &quot;RoundRobinTaskSchedulerThreads-&quot; + poolSize, RoundRobinTaskScheduler.class.getSimpleName() + &quot;-tcp-port-&quot; + this.tcpPort);
+	}
+
+	@Override
+	public Logger getLogger() { return this.logger; }
+
+	/**
+	 * initialize Logger
+	 * @Throws IOException is couldn&#x27;t create Logger
+	 */
+	private void initLogging(String path, String fileName) throws IOException { this.logger = initializeLogging(path, fileName); }
+
+	/**
+	 * initialize ServerSocket if null or if serverSocket was closed
+	 * @Throws IOException if ServerSocket failed to create ServerSocket bound to TCP port
+	 */
+	private void initServerSocket() throws IOException {
+		if (this.serverSocket != null &amp;&amp; this.serverSocket.isBound() &amp;&amp; !this.serverSocket.isClosed()) {
+			this.logger.info(&quot;SocketServer is already bound to port &quot; + this.tcpPort);
+		}
+		else if (this.serverSocket == null) {
+			try {
+				this.serverSocket = new ServerSocket(tcpPort);
+				this.logger.info(&quot;Created SocketServer bound to port &quot; + this.tcpPort);
+			} catch (IOException e) {
+				this.logger.severe( &quot;IOException occurred while creating ServerSocket. exiting... \n&quot; + Util.getStackTrace(e));
+				throw new IOException(&quot;IOException occurred while creating ServerSocket. exiting...&quot;, e);
+			}
+		}
+	}
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

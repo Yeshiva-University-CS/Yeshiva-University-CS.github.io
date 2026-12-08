@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">Koop</a> / <a href="../index.html">docs</a> / <a href="index.html">archive</a> / <span>KoopDB_failure_draft.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="KoopDB_failure_draft.md">View raw file</a></p>
+            <article class="markdown-body">
+<p><strong>Distributed System Failure Analysis</strong></p>
+<p>KoopDB: An S3-Compatible Erasure-Coded Object Store</p>
+<p>Michael Kupferstein, Yonatan Ginsburg, Eitan Leitner</p>
+<p>S26 Distributed Systems Capstone</p>
+<p>May 2026</p>
+<p><em>This document catalogs the failure modes encountered in a distributed, erasure-coded object storage system and details the mechanisms KoopDB employs to detect, tolerate, and recover from each class of failure. All analysis references the implemented codebase.</em></p>
+<h1 id="1-introduction"><strong>1. Introduction</strong></h1>
+<p>KoopDB is a distributed, S3-compatible object storage system that shards data across a cluster of storage nodes using Reed-Solomon erasure coding. By design, the system must tolerate partial failures—network partitions, node crashes, and concurrent mutations—while preserving data integrity and maintaining linearizable ordering for mutating operations.</p>
+<p>This document systematically examines each class of failure that can occur during the lifecycle of objects and buckets within KoopDB. For each scenario, we identify the general distributed systems concern, detail the implementation-level resolution with precise code references, and enumerate the test coverage that validates correctness under failure.</p>
+<h1 id="2-system-architecture-baseline"><strong>2. System Architecture Baseline</strong></h1>
+<p>KoopDB employs an <strong>n \= k + m</strong> erasure coding scheme where <strong>k</strong> denotes the number of data shards and <strong>m \= n − k</strong> denotes the number of parity shards. The system tolerates up to <strong>m</strong> simultaneous node failures while still being able to reconstruct the original object from any <strong>k</strong> available shards. The ErasureCoder class (common-lib) implements this via the Backblaze Reed-Solomon library.</p>
+<p>All mutating operations (PUT, DELETE, CreateBucket, DeleteBucket, MultipartCommit) are sequenced through <strong>Kafka</strong> on a per-partition topic (partition-{N}), providing total ordering within each data partition. The CommitCoordinator on the Query Processor publishes commit messages and blocks until a configurable <strong>write quorum</strong> of Storage Nodes acknowledge the commit (default timeout: 60 seconds). Storage Nodes apply these commits atomically to RocksDB.</p>
+<h3 id="deployment-configurations"><strong>Deployment Configurations</strong></h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Parameter</th>
+<th style="text-align: left;">Docker Compose Default</th>
+<th style="text-align: left;">Integration Test Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">n (total shards)</td>
+<td style="text-align: left;">6</td>
+<td style="text-align: left;">9</td>
+</tr>
+<tr>
+<td style="text-align: left;">k (data shards)</td>
+<td style="text-align: left;">4</td>
+<td style="text-align: left;">6</td>
+</tr>
+<tr>
+<td style="text-align: left;">m (parity shards)</td>
+<td style="text-align: left;">2</td>
+<td style="text-align: left;">3</td>
+</tr>
+<tr>
+<td style="text-align: left;">Write Quorum</td>
+<td style="text-align: left;">5</td>
+<td style="text-align: left;">7</td>
+</tr>
+<tr>
+<td style="text-align: left;">Failure Tolerance</td>
+<td style="text-align: left;">2 nodes</td>
+<td style="text-align: left;">3 nodes</td>
+</tr>
+<tr>
+<td style="text-align: left;">ACK Timeout</td>
+<td style="text-align: left;">60s</td>
+<td style="text-align: left;">10s (tests)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="two-phase-write-protocol"><strong>Two-Phase Write Protocol</strong></h3>
+<p>Every PUT operation follows a strict two-phase protocol implemented in StorageWorker.put():</p>
+<ol>
+<li>
+<p><strong>Phase 1 — Shard Upload:</strong> The Query Processor erasure-encodes the object into <em>n</em> shards and streams them concurrently to all Storage Nodes via HTTP PUT. The QP waits for at least <em>writeQuorum</em> shard upload acknowledgments before proceeding.</p>
+</li>
+<li>
+<p><strong>Phase 2 — Commit:</strong> The CommitCoordinator publishes a FileCommitMessage to the partition’s Kafka topic. Each Storage Node that receives the message atomically writes an OpLog entry and a Metadata entry to RocksDB, then POSTs an ACK to the coordinator’s HTTP endpoint. The QP blocks until <em>writeQuorum</em> commit ACKs arrive or the timeout elapses.</p>
+</li>
+</ol>
+<p>This separation ensures that shard data is durably placed before the ordered metadata commit is broadcast, preventing the system from committing a reference to data that does not yet exist on a quorum of nodes.</p>
+<h1 id="3-bucket-creation-failures"><strong>3. Bucket Creation Failures</strong></h1>
+<h2 id="31-general-distributed-concern"><strong>3.1 General Distributed Concern</strong></h2>
+<p>Reaching consensus on bucket creation across a distributed cluster can fail due to quorum timeouts when an insufficient number of nodes acknowledge the creation. Additionally, distributed systems must handle idempotent retries: a client or load balancer may reissue a CreateBucket request after a transient timeout, even though the first request succeeded on some nodes.</p>
+<h2 id="32-implementation-resolution"><strong>3.2 Implementation &amp; Resolution</strong></h2>
+<p>Bucket creation is sequenced through Kafka to guarantee total ordering against concurrent operations. The StorageWorker.createBucket() method hashes the bucket name to a partition via ErasureRouting.getPartition() (CRC32 hash), then delegates to CommitCoordinator.beginCreateBucket(). A CreateBucketMessage is published to the partition’s Kafka topic, and the coordinator blocks until <strong>k + 1</strong> Storage Nodes ACK the commit.</p>
+<p>On the Storage Node side, StorageNodeServerV2.processSequencerMessage() invokes StorageNodeV2.createBucket(), which calls Database.createBucket(). This method atomically writes both an OpLog entry (Operation.CREATE_BUCKET) and a Bucket table entry within a single RocksDB transaction. The Bucket record stores the bucket name, partition, sequence number, and a deleted flag (initially false).</p>
+<p><strong>Idempotency:</strong> If a CreateBucket message arrives at a node that already has a non-deleted Bucket record for the same name, the node simply overwrites the record with the new sequence number and re-ACKs. Since RocksDB’s put is an upsert, duplicate creates are inherently idempotent at the storage layer.</p>
+<h2 id="33-failure-modes"><strong>3.3 Failure Modes</strong></h2>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Failure Mode</th>
+<th style="text-align: left;">Behavior</th>
+<th style="text-align: left;">Resolution</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">Quorum timeout</td>
+<td style="text-align: left;">Fewer than k+1 nodes ACK within 60s</td>
+<td style="text-align: left;">CommitCoordinator returns false; QP returns 500 to client. Client retries.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Partial commit</td>
+<td style="text-align: left;">Some nodes committed, others did not receive the Kafka message</td>
+<td style="text-align: left;">Committed nodes have the bucket; uncommitted nodes will receive the message when they catch up via Kafka replay.</td>
+</tr>
+<tr>
+<td style="text-align: left;">Duplicate request</td>
+<td style="text-align: left;">Same bucket name resubmitted</td>
+<td style="text-align: left;">Idempotent upsert in RocksDB; no conflict.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="34-test-coverage"><strong>3.4 Test Coverage</strong></h2>
+<p>StorageWorkerApiTest.createBucket_succeedsAndPublishesToPartitionTopic() — Verifies the full pub/sub path: message publication, topic selection, and quorum ACK.</p>
+<p>StorageWorkerApiTest.createBucket_failsWhenBelowQuorum() — Disables 3 of 9 nodes and verifies that createBucket() returns false when only 6/9 ACKs arrive (below k+1=7 threshold), using a 3-second timeout.</p>
+<p>RealStorageNodesIT.createBucket_realServers() — End-to-end test with real RocksDB-backed storage nodes confirming the full CreateBucketMessage → SN commit → ACK path.</p>
+<h1 id="4-bucket-deletion-failures"><strong>4. Bucket Deletion Failures</strong></h1>
+<h2 id="41-general-distributed-concern"><strong>4.1 General Distributed Concern</strong></h2>
+<p>Deleting a container that still holds objects creates race conditions: a concurrent PUT may land in a bucket that is being deleted. A partial quorum might result in some nodes deleting the bucket while others retain it, leading to cluster inconsistency on subsequent HeadBucket or ListObjects calls.</p>
+<h2 id="42-implementation-resolution"><strong>4.2 Implementation &amp; Resolution</strong></h2>
+<p>Bucket deletion follows the same Kafka-sequenced pattern as creation. StorageWorker.deleteBucket() publishes a DeleteBucketMessage and requires <strong>k + 1</strong> ACKs. On each Storage Node, Database.deleteBucket() atomically writes a <strong>tombstone</strong> Bucket record (deleted \= true) and an OpLog entry within a single RocksDB transaction.</p>
+<p>Concurrent writes versus deletes are strictly ordered by the Kafka sequencer: since both CreateBucket, DeleteBucket, and object PUT/DELETE all flow through per-partition Kafka topics, the sequence numbers establish a total order. If a PUT arrives after a DeleteBucket, the PUT’s sequence number is higher, and the object is correctly stored. If a PUT arrives before a DeleteBucket, the object’s metadata exists at a lower sequence number and is unaffected by the bucket tombstone.</p>
+<p><strong>Tombstone reconciliation:</strong> The StorageNodeV2.bucketExists() method calls Database.bucketExists(), which returns false for any Bucket record where deleted \== true. On the QP side, StorageWorker.bucketExists() queries all nodes in the partition’s erasure set concurrently and returns true if <em>any</em> node reports the bucket as existing. This prevents false negatives when a stale node has not yet processed the tombstone.</p>
+<h2 id="43-test-coverage"><strong>4.3 Test Coverage</strong></h2>
+<p>StorageWorkerApiTest.deleteBucket_succeedsAndPublishesToPartitionTopic() — Verifies message publication and quorum ACK for the delete path.</p>
+<p>StorageWorkerApiTest.bucketLifecycle_createPutDeleteObjectDeleteBucket() — Full lifecycle: create → PUT object → GET → DELETE object → DELETE bucket, all against real fake-SN servers with commit protocol.</p>
+<p>StorageNodeServerV2Test.testHeadBucket_returnsNotFoundAfterBucketDeleted() — Confirms the tombstone is respected by the HEAD endpoint after deletion.</p>
+<h1 id="5-listing-objects-under-failure"><strong>5. Listing Objects Under Failure</strong></h1>
+<h2 id="51-general-distributed-concern"><strong>5.1 General Distributed Concern</strong></h2>
+<p>Listing objects in a highly concurrent environment can expose read-your-writes consistency gaps. Mid-upload objects may appear partially, or deleted objects (stale tombstones) might linger on isolated nodes. Additionally, because objects in the same bucket may be spread across different erasure sets based on key hashing, a listing operation must fan out to all partitions.</p>
+<h2 id="52-implementation-resolution"><strong>5.2 Implementation &amp; Resolution</strong></h2>
+<p>The StorageWorker.listObjects() method fans out a GET request to one node per partition across all partition spreads, merges and deduplicates results by key, sorts alphabetically, and applies the maxKeys limit. On each Storage Node, StorageNodeServerV2.handleListObjects() performs a RocksDB prefix scan via Database.listItemsInBucket() and dynamically filters out entries whose latest version is a TombstoneFileVersion. This filtering happens at the storage layer, ensuring deleted objects never appear in listings regardless of the node’s compaction state.</p>
+<p>For unmaterialized versions (commit received but blob not yet on disk), the listing still includes the key because the metadata record exists. This is consistent with the S3 contract: once a PUT is acknowledged, the object is listable. The physical file will either arrive via the delayed shard upload or be reconstructed by the RepairWorkerPool.</p>
+<h2 id="53-test-coverage"><strong>5.3 Test Coverage</strong></h2>
+<p>StorageNodeServerV2Test.testListObjects_excludesDeletedObjects() — Commits two objects, deletes one via tombstone, and verifies the listing excludes the deleted key.</p>
+<p>StorageWorkerApiTest.listObjects_returnsStoredObjects() — Verifies end-to-end listing across the fake 9-node cluster after creating a bucket and storing multiple objects.</p>
+<p>S3GatewayE2EIT.e2e_listObjects_withPrefix_filtersResults() — Full-stack S3 SDK test confirming prefix filtering returns only matching keys.</p>
+<h1 id="6-object-upload-put-failures"><strong>6. Object Upload (PUT) Failures</strong></h1>
+<h2 id="61-general-distributed-concern"><strong>6.1 General Distributed Concern</strong></h2>
+<p>Data ingest is a multi-phased process prone to partial failures: a node may fail mid-upload causing incomplete shard placement, network drops may prevent the commit from reaching quorum, or clients may retry and create overwrite races with interleaved chunks from different versions.</p>
+<h2 id="62-implementation-resolution"><strong>6.2 Implementation &amp; Resolution</strong></h2>
+<p>The PUT path in StorageWorker.put() implements the two-phase protocol described in Section 2. Phase 1 streams erasure-coded shards concurrently to all <em>n</em> nodes via java.net.http.HttpClient with a virtual-thread executor. If any shard upload fails (node down, network timeout), the encoder’s ThreadSafePipe marks the stream as dead and continues writing to surviving streams. The QP requires at least <strong>writeQuorum</strong> successful shard uploads before proceeding to Phase 2.</p>
+<p><strong>Shard upload failure:</strong> If fewer than <em>writeQuorum</em> shards are uploaded, Phase 1 fails immediately and the QP returns an error to the client. The partially uploaded shards are orphaned on disk but are not referenceable because no commit message was ever published. These orphans are cleaned up by background garbage collection.</p>
+<p><strong>Commit miss (blob arrives after commit):</strong> When a Storage Node receives a FileCommitMessage via Kafka but does not yet have the corresponding shard on disk, StorageNodeV2.commit() returns false (the materialized flag). The StorageNodeServerV2.processSequencerMessage() handler detects this and enqueues a RepairOperation into the RocksDbRepairQueue. The RepairWorkerPool asynchronously fetches shards from peer nodes, reconstructs the original data via Reed-Solomon, re-shards to extract the local shard, and writes it to disk.</p>
+<p><strong>Overwrite races:</strong> Concurrent PUTs to the same key are deterministically resolved by Kafka sequence numbers. Each PUT publishes a FileCommitMessage with a unique requestId. Storage Nodes append each version to the key’s Metadata.versions list. On GET, the QP selects the highest sequence number that a read quorum agrees on.</p>
+<h2 id="63-repair-queue-architecture"><strong>6.3 Repair Queue Architecture</strong></h2>
+<p>The repair subsystem uses a <strong>persistent RocksDB-backed queue</strong> (RocksDbRepairQueue) to survive node restarts. The queue implements last-writer-wins compaction: if the same key is enqueued multiple times, only the operation with the highest seqOffset is retained. The RepairWorkerPool polls the queue periodically, checks the WriteTracker to avoid conflicting with in-progress uploads, and dispatches repair tasks to virtual-thread workers.</p>
+<p>On node restart, the RocksDbRepairQueue constructor calls rebuildIndex(), which scans the persisted repair entries, deduplicates by blob key, and resumes processing. This ensures that repairs initiated before a crash are not lost.</p>
+<h2 id="_1"></h2>
+<h2 id="_2"></h2>
+<h2 id="64-test-coverage"><strong>6.4 Test Coverage</strong></h2>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Test</th>
+<th style="text-align: left;">Validates</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">StorageWorkerApiTest.putThenGet_roundTrip()</td>
+<td style="text-align: left;">Basic 15 MB round-trip through 9-node cluster with commit protocol</td>
+</tr>
+<tr>
+<td style="text-align: left;">StorageWorkerApiTest.get_withThreeNodeFailures_stillWorks()</td>
+<td style="text-align: left;">Reconstructs data with 3/9 nodes disabled after PUT</td>
+</tr>
+<tr>
+<td style="text-align: left;">StorageWorkerApiTest.commitPhase_failsWhenBelowQuorum()</td>
+<td style="text-align: left;">Verifies PUT fails when only 6/9 nodes ACK (below writeQuorum=7)</td>
+</tr>
+<tr>
+<td style="text-align: left;">StorageWorkerApiTest.commitPhase_succeedsWithUploadFailureThatLaterAcks()</td>
+<td style="text-align: left;">2 nodes fail shard upload but ACK commit; PUT succeeds</td>
+</tr>
+<tr>
+<td style="text-align: left;">StorageNodeRepairTest.testCommitMissEnqueuesRepairWhenBlobAbsent()</td>
+<td style="text-align: left;">Commit without prior PUT enqueues repair operation</td>
+</tr>
+<tr>
+<td style="text-align: left;">StorageNodeRepairTest.testActualBlobRepair()</td>
+<td style="text-align: left;">Full E2E: commit miss → peer fetch → Reed-Solomon reconstruct → local shard write</td>
+</tr>
+<tr>
+<td style="text-align: left;">RepairWorkerPoolTest.testPersistentQueueSurvivesMultipleRestartCycles()</td>
+<td style="text-align: left;">Enqueued repairs survive 3 restart cycles of RocksDB + pool</td>
+</tr>
+</tbody>
+</table>
+<h1 id="7-object-download-get-failures"><strong>7. Object Download (GET) Failures</strong></h1>
+<h2 id="71-general-distributed-concern"><strong>7.1 General Distributed Concern</strong></h2>
+<p>Reads must retrieve intact, uncorrupted data even if some nodes are completely dead, severely lagging, or currently processing concurrent overwrites or deletions. The system must also handle version conflicts: different nodes may report different versions of the same key if a write is mid-commit.</p>
+<h2 id="72-implementation-resolution"><strong>7.2 Implementation &amp; Resolution</strong></h2>
+<p>The GET path in StorageWorker.get() queries all <em>n</em> Storage Nodes concurrently for the shard associated with the requested key. Each node returns its shard data along with two custom headers: X-Koop-Version (the Kafka sequence number) and X-Koop-Type (BLOB, MULTIPART, or TOMBSTONE).</p>
+<h3 id="version-reconciliation-algorithm"><strong>Version Reconciliation Algorithm</strong></h3>
+<p>The QP collects all shard responses and groups them by version (sequence number). It then selects the <strong>highest version</strong> reported by any node. If the highest version has at least <em>k</em> shards, the QP reconstructs from those shards via ErasureCoder.reconstruct(). If the highest version has fewer than <em>k</em> shards (indicating a mid-commit write), the QP falls back to the <strong>second-highest version</strong> and attempts reconstruction from that version’s shards.</p>
+<h3 id="failure-resolution-by-type"><strong>Failure Resolution by Type</strong></h3>
+<ol>
+<li>
+<p><strong>Node unavailable:</strong> Up to <em>m</em> nodes can be completely offline. As long as <em>k</em> shards are available, reconstruction succeeds. This is validated by get_withThreeNodeFailures_stillWorks().</p>
+</li>
+<li>
+<p><strong>Tombstone detection:</strong> If the latest version’s X-Koop-Type header is TOMBSTONE, the QP returns null (mapped to HTTP 404 by the gateway). No reconstruction is attempted.</p>
+</li>
+<li>
+<p><strong>Multipart object:</strong> If the type is MULTIPART, the QP reads the chunk list from the response body and sequentially fetches each chunk via handleMultipartGet(), reconstructing each chunk independently.</p>
+</li>
+<li>
+<p><strong>Insufficient shards:</strong> If fewer than <em>k</em> shards are available for any version, the GET fails with HTTP 500. This is validated by get_withFourNodeFailures_fails().</p>
+</li>
+</ol>
+<h2 id="73-test-coverage"><strong>7.3 Test Coverage</strong></h2>
+<p>RealStorageNodesIT.get_tolerates_three_node_failures_realServers() — Confirms reconstruction with 3/9 nodes stopped.</p>
+<p>RealStorageNodesIT.get_fails_with_four_node_failures_realServers() — Confirms reconstruction fails with 4/9 nodes stopped.</p>
+<p>RealStorageNodesIT.get_blob_version_fallback_realServers() — Simulates a partial v2 on only 3 nodes; verifies the QP falls back to v1 with 9 shards.</p>
+<p>RealStorageNodesIT.get_after_delete_returnsNull_realServers() — Writes a tombstone to all 9 DBs and confirms GET returns null.</p>
+<h1 id="8-object-deletion-failures"><strong>8. Object Deletion Failures</strong></h1>
+<h2 id="81-general-distributed-concern"><strong>8.1 General Distributed Concern</strong></h2>
+<p>Deletions racing against reads or new uploads can cause “ghost” files to appear (a delete is processed before a read completes, corrupting the reconstruction) or legitimate new files to be accidentally masked by delayed, obsolete delete commands.</p>
+<h2 id="82-implementation-resolution"><strong>8.2 Implementation &amp; Resolution</strong></h2>
+<p>Object deletion in StorageWorker.delete() publishes a DeleteMessage to the partition’s Kafka topic and waits for <strong>k + 1</strong> ACKs. On each Storage Node, Database.deleteItem() atomically appends a TombstoneFileVersion to the key’s version list and writes an OpLog entry (Operation.DELETE), all within a single RocksDB transaction.</p>
+<p>The tombstone’s Kafka sequence number acts as an <strong>immutable logical clock</strong>. Because all mutations for a given partition are totally ordered by Kafka, a tombstone with sequence number <em>S</em> can never mask a PUT with sequence number <em>S’ &gt; S</em>. The QP’s version reconciliation (Section 7.2) always selects the highest sequence number, so a new PUT after a delete correctly supersedes the tombstone.</p>
+<p><strong>Physical shard cleanup:</strong> The actual shard files remain on disk after a tombstone is written. Physical deletion is deferred to background garbage collection, which is designed (but not yet fully implemented) to use gossip-based watermarking to determine the safe deletion threshold.</p>
+<h2 id="83-test-coverage"><strong>8.3 Test Coverage</strong></h2>
+<p>StorageWorkerApiTest.delete_publishesToPartitionTopicAndAwaitsQuorum() — Verifies the DeleteMessage is published and ACKed.</p>
+<p>StorageWorkerApiTest.productionConstructor_putGetDelete_roundTrip() — Full lifecycle: PUT → GET → DELETE → GET (returns null).</p>
+<p>S3GatewayE2EIT.e2e_putObject_thenDeleteObject_thenGet_returns404() — S3 SDK test confirming GET returns NoSuchKeyException after DELETE.</p>
+<h1 id="9-multipart-upload-failures"><strong>9. Multipart Upload Failures</strong></h1>
+<h2 id="91-general-distributed-concern"><strong>9.1 General Distributed Concern</strong></h2>
+<p>Handling massive files requires chunking. Systems must manage the state of these chunks across potentially multiple stateless gateway instances, precisely coordinate their finalization into a single logical object, and clean up orphaned chunks on upload failure. Race conditions between concurrent complete/abort operations and between part uploads and session lifecycle transitions are particularly challenging.</p>
+<h2 id="92-session-state-management"><strong>9.2 Session State Management</strong></h2>
+<p>The MultipartUploadManager tracks session state via a CacheClient abstraction (MemoryCacheClient for dev/test, RedisCacheClient for production multi-QP deployments). Each session transitions through a strict lifecycle:</p>
+<p>ACTIVE → COMPLETING → (session deleted on success) or ACTIVE → ABORTING → (session deleted after cleanup).</p>
+<p>Part numbers are tracked in a Redis/memory <strong>set</strong> (mpu:parts:{uploadId}). The setAddIfAbsent() operation atomically checks both that the set exists (session not aborted) and that the part number is not already present (no duplicate uploads). In the RedisCacheClient, this is implemented as a Lua script for atomicity.</p>
+<h2 id="93-failure-modes-resolution"><strong>9.3 Failure Modes &amp; Resolution</strong></h2>
+<h3 id="part-upload-failure"><strong>Part Upload Failure</strong></h3>
+<p>If StorageWorker.put() fails during a part upload, the MultipartUploadManager.uploadPart() method removes the part number from the cache set (cache.setRemove()) and returns a STORAGE_FAILURE result. This ensures the part number is not marked as uploaded when the shard data is not durably stored.</p>
+<h3 id="_3"></h3>
+<h3 id="_4"></h3>
+<h3 id="session-aborted-mid-upload"><strong>Session Aborted Mid-Upload</strong></h3>
+<p>After a successful StorageWorker.put() for a part, the manager re-checks cache.exists(sessionKey) to detect if the session was concurrently aborted. If the session key is gone, the manager removes the part from the set and issues a best-effort storageWorker.delete() to clean up the orphaned shard.</p>
+<h3 id="concurrent-complete-race"><strong>Concurrent Complete Race</strong></h3>
+<p>Two threads racing to complete the same upload are serialized by the ACTIVE → COMPLETING transition. The transitionToCompleting() method uses cache.putIfPresent() (Redis SET XX) to atomically check-and-update the session status. Only the first thread to transition the session to COMPLETING proceeds; the second sees a non-ACTIVE status and returns CONFLICT. This is validated by MultipartUploadIT.multipartUpload_concurrentComplete_onlyOneSucceeds().</p>
+<h3 id="abort-racing-against-active-uploads"><strong>Abort Racing Against Active Uploads</strong></h3>
+<p>The abort handler immediately marks the session as ABORTING and then deletes the parts set (cache.setDelete()). Any concurrent uploadPart() call will either fail the setAddIfAbsent() check (set no longer exists) or fail the post-upload cache.exists(sessionKey) check. This ensures no new parts are accepted after an abort, even under concurrent execution. Validated by MultipartUploadIT.multipartUpload_abortDuringActiveUploads_noCorruption().</p>
+<h3 id="commit-failure-and-retry"><strong>Commit Failure and Retry</strong></h3>
+<p>If the storageWorker.beginMultipartCommit() call fails (Kafka unreachable, quorum timeout), the manager restores the session to ACTIVE via restoreSessionToActiveIfStillCompleting(), allowing the client to retry the complete operation. This is validated by MultipartUploadManagerTest.complete_storeFailure_canRetryWithoutStuckCompleting().</p>
+<h2 id="94-test-coverage-summary"><strong>9.4 Test Coverage Summary</strong></h2>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Test</th>
+<th style="text-align: left;">Scenario</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">MultipartUploadManagerTest (12 tests)</td>
+<td style="text-align: left;">Unit tests: initiate, upload, complete, abort, cache invariants, concurrency, retry</td>
+</tr>
+<tr>
+<td style="text-align: left;">MultipartUploadIT (13 tests)</td>
+<td style="text-align: left;">Integration tests with real 9-node cluster: full lifecycle, out-of-order parts, abort cleanup, duplicate rejection, concurrent uploads, node failure mid-upload, concurrent complete race</td>
+</tr>
+<tr>
+<td style="text-align: left;">S3GatewayE2EIT (3 multipart tests)</td>
+<td style="text-align: left;">Full S3 SDK → Javalin gateway → StorageWorker → real SNs: lifecycle, abort → 404, large file round-trip</td>
+</tr>
+</tbody>
+</table>
+<h1 id="10-node-failure-repair"><strong>10. Node Failure &amp; Repair</strong></h1>
+<h2 id="101-general-distributed-concern"><strong>10.1 General Distributed Concern</strong></h2>
+<p>In a distributed storage system, individual nodes will inevitably crash, lose network connectivity, or lag behind. The system must continue serving reads and writes during the outage, and when the node returns, it must catch up on missed operations without data loss or duplication.</p>
+<h2 id="_5"></h2>
+<h2 id="102-erasure-coding-tolerance"><strong>10.2 Erasure Coding Tolerance</strong></h2>
+<p>KoopDB’s erasure coding scheme provides <strong>transparent read tolerance</strong>: any <em>k</em> of <em>n</em> shards suffice for reconstruction. This means up to <em>m \= n − k</em> nodes can be completely offline during a GET without any degradation in data integrity. The ErasureCoder.reconstruct() method accepts a boolean[] present array indicating which shards are available and performs Reed-Solomon decoding on the available subset.</p>
+<h2 id="103-write-tolerance"><strong>10.3 Write Tolerance</strong></h2>
+<p>During writes, the system requires <em>writeQuorum</em> shard uploads in Phase 1. Nodes that miss the shard upload can still ACK the Phase 2 commit (they receive the Kafka message and record the metadata, but the blob is not materialized). The StorageNodeV2.commit() method returns false in this case, triggering the repair path.</p>
+<h2 id="104-repair-architecture"><strong>10.4 Repair Architecture</strong></h2>
+<p>The repair subsystem consists of three components:</p>
+<ol>
+<li>
+<p><strong>RocksDbRepairQueue</strong> — A persistent, crash-safe queue backed by a dedicated RocksDB column family. Enqueued operations survive node restarts. Implements last-writer-wins compaction: if the same blob key is enqueued with a higher seqOffset, the older entry is deleted.</p>
+</li>
+<li>
+<p><strong>RepairWorkerPool</strong> — A virtual-thread pool that periodically polls the queue, checks WriteTracker for in-progress uploads (to avoid conflicts), and dispatches repair tasks.</p>
+</li>
+<li>
+<p><strong>BlobRepairStrategy</strong> (StorageNodeServerV2::repairBlob) — The actual repair logic: determines the partition via ErasureRouting, fetches shards from peer nodes, reconstructs the full object via ErasureCoder.reconstruct(), re-shards via ErasureCoder.shard() to extract the local shard, and writes it to disk via StorageNodeV2.store().</p>
+</li>
+</ol>
+<h2 id="105-repair-flow"><strong>10.5 Repair Flow</strong></h2>
+<ol>
+<li>
+<p>Storage Node receives a FileCommitMessage via Kafka for key K.</p>
+</li>
+<li>
+<p>StorageNodeV2.commit() checks the uncommitted-writes table for the requestId. If absent, returns false (not materialized).</p>
+</li>
+<li>
+<p>StorageNodeServerV2 enqueues a RepairOperation(K, seqNumber, requestId) into RocksDbRepairQueue.</p>
+</li>
+<li>
+<p>RepairWorkerPool polls the queue, finds the operation, confirms no active write for K (via WriteTracker), and dispatches to a virtual-thread worker.</p>
+</li>
+<li>
+<p>The worker fetches shards from <em>n − 1</em> peer nodes via HTTP GET, reconstructs the full object, re-shards, and writes the local shard to disk.</p>
+</li>
+<li>
+<p>On success, the operation is removed from the queue. On failure, it remains for automatic retry on the next poll cycle.</p>
+</li>
+</ol>
+<h2 id="106-test-coverage"><strong>10.6 Test Coverage</strong></h2>
+<p>StorageNodeRepairTest.testActualBlobRepair() — Full E2E repair with mocked peer nodes serving real erasure-coded shards.</p>
+<p>RepairWorkerPoolTest.testPersistentQueueSurvivesMultipleRestartCycles() — Enqueues operations, shuts down, reopens RocksDB, confirms operations survive and execute.</p>
+<p>RepairWorkerPoolTest.testActiveWriteCheckDefersRepair() — Marks a key as actively writing; confirms repair is deferred until the write completes.</p>
+<p>RepairWorkerPoolTest.testLastWriterWinsExecutesLatestOperation() — Enqueues the same key twice; confirms only the higher seqOffset executes.</p>
+<h1 id="11-summary-of-failure-tolerance-mechanisms"><strong>11. Summary of Failure Tolerance Mechanisms</strong></h1>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Operation</th>
+<th style="text-align: left;">Ordering Mechanism</th>
+<th style="text-align: left;">Quorum Requirement</th>
+<th style="text-align: left;">Failure Recovery</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">CreateBucket</td>
+<td style="text-align: left;">Kafka per-partition sequencing</td>
+<td style="text-align: left;">k + 1 ACKs</td>
+<td style="text-align: left;">Idempotent upsert; Kafka replay</td>
+</tr>
+<tr>
+<td style="text-align: left;">DeleteBucket</td>
+<td style="text-align: left;">Kafka per-partition sequencing</td>
+<td style="text-align: left;">k + 1 ACKs</td>
+<td style="text-align: left;">Tombstone marker; Kafka replay</td>
+</tr>
+<tr>
+<td style="text-align: left;">PUT Object</td>
+<td style="text-align: left;">Two-phase: shard upload + Kafka commit</td>
+<td style="text-align: left;">writeQuorum (Phase 1 + Phase 2)</td>
+<td style="text-align: left;">RepairWorkerPool reconstructs missing shards</td>
+</tr>
+<tr>
+<td style="text-align: left;">GET Object</td>
+<td style="text-align: left;">Version reconciliation (highest seq#)</td>
+<td style="text-align: left;">k shards (read quorum)</td>
+<td style="text-align: left;">Fallback to earlier version if latest insufficient</td>
+</tr>
+<tr>
+<td style="text-align: left;">DELETE Object</td>
+<td style="text-align: left;">Kafka per-partition sequencing</td>
+<td style="text-align: left;">k + 1 ACKs</td>
+<td style="text-align: left;">Tombstone with seq# prevents stale masking</td>
+</tr>
+<tr>
+<td style="text-align: left;">Multipart Upload</td>
+<td style="text-align: left;">Cache state + Kafka commit</td>
+<td style="text-align: left;">writeQuorum per part + commit</td>
+<td style="text-align: left;">CAS transitions; retry on  commit failure</td>
+</tr>
+<tr>
+<td style="text-align: left;">Node Crash</td>
+<td style="text-align: left;">N/A</td>
+<td style="text-align: left;">N/A</td>
+<td style="text-align: left;">Persistent repair queue; erasure reconstruction</td>
+</tr>
+</tbody>
+</table>
+<h1 id="12-code-references"><strong>12. Code References</strong></h1>
+<p>All class and method references in this document correspond to the KoopDB codebase at the following module paths:</p>
+<ul>
+<li>
+<p><strong>Common Library:</strong> common-lib/src/main/java/com/github/koop/common/</p>
+</li>
+<li>
+<p><strong>Query Processor:</strong> query-processor/src/main/java/com/github/koop/queryprocessor/</p>
+</li>
+<li>
+<p><strong>Storage Node:</strong> storage-node/src/main/java/com/github/koop/storagenode/</p>
+</li>
+<li>
+<p><strong>System Tests:</strong> system-tests/src/test/java/koop/</p>
+</li>
+</ul>
+<p>For the complete API surface and deployment guide, see docs/api.md and docs/installation.md in the project repository.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

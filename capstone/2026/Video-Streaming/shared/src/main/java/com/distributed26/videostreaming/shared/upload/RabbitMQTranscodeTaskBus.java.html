@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">shared</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">shared</a> / <a href="index.html">upload</a> / <span>RabbitMQTranscodeTaskBus.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">196 lines · 8.0 KB · <a href="RabbitMQTranscodeTaskBus.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.shared.upload;
+
+import com.distributed26.videostreaming.shared.upload.events.TranscodeTaskEvent;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rabbitmq.client.BuiltinExchangeType;
+import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.Connection;
+import com.rabbitmq.client.ConnectionFactory;
+import com.rabbitmq.client.DeliverCallback;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+/**
+ * RabbitMQ-backed bus for distributed transcoding work. This queue path is the
+ * shared work scheduler across processing containers.
+ */
+public class RabbitMQTranscodeTaskBus implements TranscodeTaskBus {
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final Logger LOGGER = LogManager.getLogger(RabbitMQTranscodeTaskBus.class);
+
+    private final Connection connection;
+    private final Channel channel;
+    private final String exchange;
+    private final String taskBinding;
+    private final int taskPrefetch;
+    private final List&lt;TranscodeTaskListener&gt; listeners = new CopyOnWriteArrayList&lt;&gt;();
+
+    public static RabbitMQTranscodeTaskBus fromEnv() {
+        return new RabbitMQTranscodeTaskBus(RabbitMQBusConfig.fromEnv(), shouldConsumeTasks());
+    }
+
+    public RabbitMQTranscodeTaskBus(RabbitMQBusConfig config, boolean consumeTasks) {
+        this.exchange = Objects.requireNonNull(config.exchange(), &quot;exchange is null&quot;);
+        this.taskBinding = Objects.requireNonNull(config.taskBinding(), &quot;taskBinding is null&quot;);
+        this.taskPrefetch = resolveTaskPrefetch();
+        RabbitMQResources resources = RabbitMQRetrySupport.retry(
+                &quot;initialize RabbitMQ transcode task bus&quot;,
+                () -&gt; {
+                    ConnectionFactory factory = config.createConnectionFactory();
+                    Connection connection = factory.newConnection(&quot;upload-transcode-task-bus&quot;);
+                    try {
+                        Channel channel = connection.createChannel();
+                        channel.exchangeDeclare(this.exchange, BuiltinExchangeType.TOPIC, true);
+                        channel.queueDeclare(config.taskQueue(), true, false, false,
+                                Map.of(&quot;x-queue-type&quot;, &quot;quorum&quot;));
+                        channel.queueBind(config.taskQueue(), this.exchange, config.taskBinding());
+                        return new RabbitMQResources(connection, channel);
+                    } catch (IOException | RuntimeException e) {
+                        try {
+                            connection.close();
+                        } catch (Exception closeError) {
+                            LOGGER.warn(&quot;Failed to close RabbitMQ connection after task bus init error&quot;, closeError);
+                        }
+                        throw e;
+                    }
+                }
+        );
+        this.connection = resources.connection();
+        this.channel = resources.channel();
+
+        try {
+            if (consumeTasks) {
+                channel.basicQos(taskPrefetch);
+                startConsumer(config.taskQueue());
+            } else {
+                LOGGER.info(&quot;Transcode task consumer disabled for {}&quot;, this.exchange);
+            }
+        } catch (IOException e) {
+            throw new RuntimeException(&quot;Failed to initialize RabbitMQTranscodeTaskBus&quot;, e);
+        }
+    }
+
+    @Override
+    public void publish(TranscodeTaskEvent event) {
+        Objects.requireNonNull(event, &quot;event is null&quot;);
+        try {
+            byte[] body = OBJECT_MAPPER.writeValueAsBytes(event);
+            synchronized (channel) {
+                channel.basicPublish(exchange, taskBinding, null, body);
+            }
+        } catch (IOException e) {
+            throw new RuntimeException(&quot;Failed to publish transcode task&quot;, e);
+        }
+    }
+
+    @Override
+    public void subscribe(TranscodeTaskListener listener) {
+        Objects.requireNonNull(listener, &quot;listener is null&quot;);
+        listeners.add(listener);
+    }
+
+    private void startConsumer(String queueName) throws IOException {
+        DeliverCallback callback = (consumerTag, delivery) -&gt; {
+            long deliveryTag = delivery.getEnvelope().getDeliveryTag();
+            String json = new String(delivery.getBody(), StandardCharsets.UTF_8);
+            try {
+                JsonNode node = OBJECT_MAPPER.readTree(json);
+                if (!&quot;transcode_task&quot;.equals(node.path(&quot;type&quot;).asText())) {
+                    acknowledge(deliveryTag);
+                    return;
+                }
+                TranscodeTaskEvent taskEvent = RabbitMQTranscodeTaskCodec.toEvent(node);
+                invokeListeners(taskEvent).whenComplete((handled, error) -&gt; {
+                    if (error != null) {
+                        LOGGER.warn(&quot;Failed to process transcode task payload={}&quot;, json, error);
+                        rejectAndRequeue(deliveryTag);
+                        return;
+                    }
+                    if (Boolean.TRUE.equals(handled)) {
+                        acknowledge(deliveryTag);
+                    } else {
+                        rejectAndRequeue(deliveryTag);
+                    }
+                });
+            } catch (Exception e) {
+                LOGGER.warn(&quot;Failed to consume transcode task payload={}&quot;, json, e);
+                rejectAndRequeue(deliveryTag);
+            }
+        };
+        channel.basicConsume(queueName, false, callback, consumerTag -&gt; {});
+    }
+
+    private CompletionStage&lt;Boolean&gt; invokeListeners(TranscodeTaskEvent taskEvent) {
+        CompletionStage&lt;Boolean&gt; stage = CompletableFuture.completedFuture(true);
+        for (TranscodeTaskListener listener : listeners) {
+            stage = stage.thenCompose(handled -&gt; {
+                if (!handled) {
+                    return CompletableFuture.completedFuture(false);
+                }
+                try {
+                    return listener.onEvent(taskEvent);
+                } catch (Exception e) {
+                    return CompletableFuture.failedStage(e);
+                }
+            });
+        }
+        return stage;
+    }
+
+    private void acknowledge(long deliveryTag) {
+        synchronized (channel) {
+            try {
+                channel.basicAck(deliveryTag, false);
+            } catch (IOException e) {
+                throw new RuntimeException(&quot;Failed to ack transcode task deliveryTag=&quot; + deliveryTag, e);
+            }
+        }
+    }
+
+    private void rejectAndRequeue(long deliveryTag) {
+        synchronized (channel) {
+            try {
+                channel.basicNack(deliveryTag, false, true);
+            } catch (IOException e) {
+                throw new RuntimeException(&quot;Failed to nack transcode task deliveryTag=&quot; + deliveryTag, e);
+            }
+        }
+    }
+
+    private static boolean shouldConsumeTasks() {
+        String mode = System.getenv(&quot;SERVICE_MODE&quot;);
+        return &quot;processing&quot;.equalsIgnoreCase(mode);
+    }
+
+    private static int resolveTaskPrefetch() {
+        String prefetch = System.getenv(&quot;RABBITMQ_TASK_PREFETCH&quot;);
+        if (prefetch != null &amp;&amp; !prefetch.isBlank()) {
+            return Math.max(1, Integer.parseInt(prefetch));
+        }
+        String poolSize = System.getenv(&quot;WORKER_POOL_SIZE&quot;);
+        if (poolSize != null &amp;&amp; !poolSize.isBlank()) {
+            return Math.max(1, Integer.parseInt(poolSize));
+        }
+        // Match the processing-service default: 3/4 of available CPUs
+        return Math.max(1, (Runtime.getRuntime().availableProcessors() * 3) / 4);
+    }
+
+    @Override
+    public void close() throws Exception {
+        if (channel != null &amp;&amp; channel.isOpen()) {
+            channel.close();
+        }
+        if (connection != null &amp;&amp; connection.isOpen()) {
+            connection.close();
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

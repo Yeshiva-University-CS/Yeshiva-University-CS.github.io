@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">query-processor</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">queryprocessor</a> / <a href="index.html">gateway</a> / <span>Main.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">615 lines · 29.0 KB · <a href="Main.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.queryprocessor.gateway;
+
+import com.github.koop.common.pubsub.KafkaPubSub;
+import com.github.koop.queryprocessor.processor.cache.RedisCacheClient;
+import io.javalin.Javalin;
+import io.javalin.http.Context;
+import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.util.component.LifeCycle;
+
+import java.io.InputStream;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import com.github.koop.common.metadata.ErasureSetConfiguration;
+import com.github.koop.common.metadata.EtcdFetcher;
+import com.github.koop.common.metadata.MetadataClient;
+import com.github.koop.common.metadata.PartitionSpreadConfiguration;
+import com.github.koop.common.pubsub.MemoryPubSub;
+import com.github.koop.common.pubsub.PubSubClient;
+import com.github.koop.queryprocessor.gateway.StorageServices.StorageResult;
+import com.github.koop.queryprocessor.gateway.StorageServices.StorageService;
+import com.github.koop.queryprocessor.gateway.StorageServices.StorageService.CompletedPart;
+import com.github.koop.queryprocessor.gateway.StorageServices.StorageService.ObjectSummary;
+import com.github.koop.queryprocessor.gateway.StorageServices.StorageWorkerService;
+import com.github.koop.queryprocessor.processor.CommitCoordinator;
+import com.github.koop.queryprocessor.processor.MultipartUploadResult;
+import com.github.koop.queryprocessor.processor.NodeHealthProbe;
+import com.github.koop.queryprocessor.processor.NodeHealthTracker;
+import com.github.koop.queryprocessor.processor.StorageWorker;
+
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.concurrent.Executors;
+
+/**
+ * The API Gateway entrypoint. It uses Javalin to map incoming HTTP requests
+ * (following the Amazon S3 REST protocol) to the internal distributed Koop storage system.
+ */
+public class Main {
+
+    private static final Logger logger = LogManager.getLogger(Main.class);
+
+    public static Javalin createApp(StorageService storage) {
+        return createApp(storage, null);
+    }
+
+    /**
+     * Same as {@link #createApp(StorageService)} but with an optional
+     * {@link NodeHealthTracker} whose status counts are included in
+     * the {@code GET /health} response.
+     */
+    public static Javalin createApp(StorageService storage, NodeHealthTracker healthTracker) {
+        var app = Javalin.create(config -&gt; {
+            config.concurrency.useVirtualThreads = true;
+            config.http.maxRequestSize = 100_000_000L; // 100 MB
+            config.http.asyncTimeout = 0;
+            config.jetty.modifyServer(server -&gt; server.addEventListener(new LifeCycle.Listener() {
+                @Override
+                public void lifeCycleStarting(LifeCycle event) {
+                    for (var c : server.getConnectors()) {
+                        if (c instanceof ServerConnector sc) sc.setIdleTimeout(0);
+                    }
+                }
+            }));
+
+            config.routes.get(&quot;/health&quot;, ctx -&gt; healthHandler(ctx, healthTracker));
+            config.routes.get(&quot;/&quot;,            ctx -&gt; listBucketsHandler(ctx, storage));
+
+            // ── Bucket-level routes ─────────────────────────────────────────
+            config.routes.put(&quot;/{bucket}&quot;,    ctx -&gt; createBucketHandler(ctx, storage));
+            config.routes.delete(&quot;/{bucket}&quot;, ctx -&gt; deleteBucketHandler(ctx, storage));
+            config.routes.get(&quot;/{bucket}&quot;,    ctx -&gt; listObjectsHandler(ctx, storage));
+            config.routes.head(&quot;/{bucket}&quot;,   ctx -&gt; headBucketHandler(ctx, storage));
+
+            // ── Object-level routes ─────────────────────────────────────────
+            config.routes.get(&quot;/{bucket}/&lt;key&gt;&quot;, ctx -&gt; getObjectHandler(ctx, storage));
+            config.routes.head(&quot;/{bucket}/&lt;key&gt;&quot;, ctx -&gt; headObjectHandler(ctx, storage));
+            config.routes.delete(&quot;/{bucket}/&lt;key&gt;&quot;, ctx -&gt; deleteOrAbortHandler(ctx, storage));
+            config.routes.put(&quot;/{bucket}/&lt;key&gt;&quot;, ctx -&gt; putOrUploadPartHandler(ctx, storage));
+            config.routes.post(&quot;/{bucket}/&lt;key&gt;&quot;, ctx -&gt; postObjectHandler(ctx, storage));
+        });
+
+        return app;
+    }
+
+    private static boolean verifyContentLength(Context ctx) {
+        long contentLength = ctx.contentLength();
+        if(contentLength &lt; 0) {
+            ctx.status(400);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;InvalidRequest&quot;,
+                    &quot;Content-Length header is required and must be non-negative.&quot;, ctx.path()));
+            return false;
+        }
+        return true;
+    }
+
+    // ─── Health ───────────────────────────────────────────────────────────────
+
+    private static void healthHandler(Context ctx, NodeHealthTracker healthTracker) {
+        StringBuilder body = new StringBuilder(&quot;API Gateway is healthy!&quot;);
+        if (healthTracker != null) {
+            var counts = healthTracker.getStatusCounts();
+            long healthy = counts.getOrDefault(NodeHealthTracker.NodeStatus.HEALTHY, 0L);
+            long suspect = counts.getOrDefault(NodeHealthTracker.NodeStatus.SUSPECT, 0L);
+            long down    = counts.getOrDefault(NodeHealthTracker.NodeStatus.DOWN,    0L);
+            body.append(&quot;\nStorage Nodes: &quot;)
+                .append(healthy).append(&quot; healthy, &quot;)
+                .append(suspect).append(&quot; suspect, &quot;)
+                .append(down).append(&quot; down&quot;);
+        }
+        ctx.result(body.toString());
+    }
+
+    // ─── Bucket Handlers ──────────────────────────────────────────────────────
+
+    private static void listBucketsHandler(Context ctx, StorageService storage) {
+        logger.trace(&quot;GET / - listBuckets&quot;);
+        try {
+            List&lt;String&gt; buckets = storage.listBuckets();
+            ctx.status(200);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildListBucketsXml(buckets));
+        } catch (UnsupportedOperationException e) {
+            ctx.status(501);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;NotImplemented&quot;,
+                    &quot;ListBuckets is not yet implemented.&quot;, &quot;/&quot;));
+        } catch (Exception e) {
+            logger.error(&quot;Error in GET /&quot;, e);
+            ctx.status(500);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;InternalError&quot;,
+                    &quot;We encountered an internal error. Please try again.&quot;, &quot;/&quot;));
+        }
+    }
+
+    private static void createBucketHandler(Context ctx, StorageService storage) {
+        String bucket = ctx.pathParam(&quot;bucket&quot;);
+        logger.trace(&quot;PUT /{} - createBucket&quot;, bucket);
+        try {
+            StorageResult result = storage.createBucket(bucket);
+            if (result instanceof StorageResult.Failure f) {
+                respondStorageFailure(ctx, f, &quot;/&quot; + bucket);
+                return;
+            }
+            ctx.status(200);
+        } catch (UnsupportedOperationException e) {
+            ctx.status(501);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;NotImplemented&quot;,
+                    &quot;CreateBucket is not yet implemented.&quot;, &quot;/&quot; + bucket));
+        } catch (Exception e) {
+            logger.error(&quot;Error in PUT /{}&quot;, bucket, e);
+            ctx.status(500);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;InternalError&quot;,
+                    &quot;We encountered an internal error. Please try again.&quot;, &quot;/&quot; + bucket));
+        }
+    }
+
+    private static void deleteBucketHandler(Context ctx, StorageService storage) {
+        String bucket = ctx.pathParam(&quot;bucket&quot;);
+        logger.trace(&quot;DELETE /{} - deleteBucket&quot;, bucket);
+        try {
+            StorageResult result = storage.deleteBucket(bucket);
+            if (result instanceof StorageResult.Failure f) {
+                respondStorageFailure(ctx, f, &quot;/&quot; + bucket);
+                return;
+            }
+            ctx.status(204);
+        } catch (UnsupportedOperationException e) {
+            ctx.status(501);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;NotImplemented&quot;,
+                    &quot;DeleteBucket is not yet implemented.&quot;, &quot;/&quot; + bucket));
+        } catch (Exception e) {
+            logger.error(&quot;Error in DELETE /{}&quot;, bucket, e);
+            ctx.status(500);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;InternalError&quot;,
+                    &quot;We encountered an internal error. Please try again.&quot;, &quot;/&quot; + bucket));
+        }
+    }
+
+    private static void listObjectsHandler(Context ctx, StorageService storage) {
+        String bucket = ctx.pathParam(&quot;bucket&quot;);
+        String prefix = ctx.queryParam(&quot;prefix&quot;) != null ? ctx.queryParam(&quot;prefix&quot;) : &quot;&quot;;
+        logger.trace(&quot;GET /{} - listObjects prefix={}&quot;, bucket, prefix);
+        int maxKeys = 1000;
+        if (ctx.queryParam(&quot;max-keys&quot;) != null) {
+            try { maxKeys = Integer.parseInt(ctx.queryParam(&quot;max-keys&quot;)); }
+            catch (NumberFormatException ignored) {}
+        }
+
+        try {
+            if (!storage.bucketExists(bucket)) {
+                ctx.status(404);
+                ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+                ctx.result(buildS3ErrorXml(&quot;NoSuchBucket&quot;,
+                        &quot;The specified bucket does not exist.&quot;, &quot;/&quot; + bucket));
+                return;
+            }
+            List&lt;ObjectSummary&gt; objects = storage.listObjects(bucket, prefix, maxKeys);
+            ctx.status(200);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildListObjectsXml(bucket, prefix, objects, maxKeys));
+        } catch (UnsupportedOperationException e) {
+            ctx.status(501);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;NotImplemented&quot;,
+                    &quot;ListObjects is not yet implemented.&quot;, &quot;/&quot; + bucket));
+        } catch (Exception e) {
+            logger.error(&quot;Error in GET /{}&quot;, bucket, e);
+            ctx.status(500);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;InternalError&quot;,
+                    &quot;We encountered an internal error. Please try again.&quot;, &quot;/&quot; + bucket));
+        }
+    }
+
+    private static void headBucketHandler(Context ctx, StorageService storage) {
+        String bucket = ctx.pathParam(&quot;bucket&quot;);
+        logger.trace(&quot;HEAD /{} - headBucket&quot;, bucket);
+        try {
+            boolean exists = storage.bucketExists(bucket);
+            ctx.status(exists ? 200 : 404);
+        } catch (UnsupportedOperationException e) {
+            ctx.status(501);
+        } catch (Exception e) {
+            logger.error(&quot;Error in HEAD /{}&quot;, bucket, e);
+            ctx.status(500);
+        }
+    }
+
+    // ─── Object Handlers ─────────────────────────────────────────────────────
+
+    private static void headObjectHandler(Context ctx, StorageService storage) {
+        String bucket = ctx.pathParam(&quot;bucket&quot;);
+        String key = ctx.pathParam(&quot;key&quot;);
+        logger.trace(&quot;HEAD /{}/{} - headObject&quot;, bucket, key);
+        try {
+            StorageService.HeadObjectResult head = storage.headObject(bucket, key);
+            if (head == null) {
+                ctx.status(404);
+                return;
+            }
+            ctx.status(200);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/octet-stream&quot;);
+            ctx.header(&quot;Content-Length&quot;, String.valueOf(head.size()));
+            String lastMod = head.lastModified();
+            ctx.header(&quot;Last-Modified&quot;, (lastMod == null || lastMod.isEmpty()) ? &quot;1970-01-01T00:00:00.000Z&quot; : lastMod);
+            ctx.header(&quot;ETag&quot;, UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;));
+        } catch (UnsupportedOperationException e) {
+            ctx.status(501);
+        } catch (Exception e) {
+            logger.error(&quot;Error in HEAD /{}/{}&quot;, bucket, key, e);
+            ctx.status(500);
+        }
+    }
+
+    private static void getObjectHandler(Context ctx, StorageService storage) {
+        String bucket = ctx.pathParam(&quot;bucket&quot;);
+        String key = ctx.pathParam(&quot;key&quot;);
+        String resourcePath = &quot;/&quot; + bucket + &quot;/&quot; + key;
+        logger.trace(&quot;GET {} - getObject&quot;, resourcePath);
+        try {
+            StorageService.GetObjectResult obj = storage.getObject(bucket, key);
+
+            if (obj != null) {
+                ctx.status(200);
+                ctx.header(&quot;Content-Type&quot;, &quot;application/octet-stream&quot;);
+                ctx.header(&quot;ETag&quot;, &quot;\&quot;dummy-etag-12345\&quot;&quot;);
+
+                if (obj.size() &gt;= 0) {
+                    ctx.header(&quot;Content-Length&quot;, String.valueOf(obj.size()));
+                }
+
+                ctx.result(obj.data());
+            } else {
+                ctx.status(404);
+                ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+                ctx.result(buildS3ErrorXml(&quot;NoSuchKey&quot;,
+                        &quot;The specified key does not exist.&quot;, resourcePath));
+            }
+        } catch (UnsupportedOperationException e) {
+            ctx.status(501);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;NotImplemented&quot;,
+                    &quot;GetObject is not yet implemented.&quot;, resourcePath));
+        } catch (Exception e) {
+            logger.error(&quot;Error in GET {}&quot;, resourcePath, e);
+            ctx.status(500);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;InternalError&quot;,
+                    &quot;We encountered an internal error. Please try again.&quot;, resourcePath));
+        }
+    }
+
+    private static void deleteOrAbortHandler(Context ctx, StorageService storage) {
+        String bucket = ctx.pathParam(&quot;bucket&quot;);
+        String key = ctx.pathParam(&quot;key&quot;);
+        String uploadId = ctx.queryParam(&quot;uploadId&quot;);
+        String resourcePath = &quot;/&quot; + bucket + &quot;/&quot; + key;
+        logger.trace(&quot;DELETE {} - {} uploadId={}&quot;, resourcePath, uploadId != null ? &quot;abortMultipart&quot; : &quot;deleteObject&quot;, uploadId);
+
+        try {
+            if (uploadId != null) {
+                MultipartUploadResult result = storage.abortMultipartUpload(bucket, key, uploadId);
+                if (!result.isSuccess()) {
+                    ctx.status(multipartHttpStatus(result.status()));
+                    ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+                    ctx.result(buildS3ErrorXml(multipartS3ErrorCode(result.status()), result.message(), resourcePath));
+                    return;
+                }
+                ctx.status(204);
+            } else {
+                StorageResult result = storage.deleteObject(bucket, key);
+                if (result instanceof StorageResult.Failure f) {
+                    respondStorageFailure(ctx, f, resourcePath);
+                    return;
+                }
+                ctx.status(204);
+            }
+        } catch (UnsupportedOperationException e) {
+            ctx.status(501);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;NotImplemented&quot;,
+                    &quot;Delete/Abort is not yet implemented.&quot;, resourcePath));
+        } catch (Exception e) {
+            logger.error(&quot;Error in DELETE {}&quot;, resourcePath, e);
+            ctx.status(500);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;InternalError&quot;,
+                    &quot;We encountered an internal error. Please try again.&quot;, resourcePath));
+        }
+    }
+
+    private static void putOrUploadPartHandler(Context ctx, StorageService storage) {
+        String bucket = ctx.pathParam(&quot;bucket&quot;);
+        String key = ctx.pathParam(&quot;key&quot;);
+        String uploadId = ctx.queryParam(&quot;uploadId&quot;);
+        String partNumberStr = ctx.queryParam(&quot;partNumber&quot;);
+        String resourcePath = &quot;/&quot; + bucket + &quot;/&quot; + key;
+
+        long contentLength = ctx.contentLength();
+        logger.trace(&quot;PUT {} - {} contentLength={} uploadId={} partNumber={}&quot;,
+                resourcePath, uploadId != null ? &quot;uploadPart&quot; : &quot;putObject&quot;, contentLength, uploadId, partNumberStr);
+        if (!verifyContentLength(ctx)) {
+            return;
+        }
+
+        try {
+            if (uploadId != null &amp;&amp; partNumberStr != null) {
+                int partNumber = Integer.parseInt(partNumberStr);
+                InputStream data = ctx.bodyInputStream();
+
+                MultipartUploadResult result = storage.uploadPart(bucket, key, uploadId, partNumber, data, contentLength);
+                if (!result.isSuccess()) {
+                    ctx.status(multipartHttpStatus(result.status()));
+                    ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+                    ctx.result(buildS3ErrorXml(multipartS3ErrorCode(result.status()), result.message(), resourcePath));
+                    return;
+                }
+
+                ctx.status(200);
+                ctx.header(&quot;ETag&quot;, &quot;\&quot;&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;) + &quot;\&quot;&quot;);
+                ctx.result(&quot;&quot;);
+            } else {
+                InputStream data = ctx.bodyInputStream();
+
+                StorageResult result = storage.putObject(bucket, key, data, contentLength);
+                if (result instanceof StorageResult.Failure f) {
+                    respondStorageFailure(ctx, f, resourcePath);
+                    return;
+                }
+                ctx.status(200);
+                ctx.header(&quot;ETag&quot;, &quot;\&quot;&quot; + UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;) + &quot;\&quot;&quot;);
+                ctx.result(&quot;&quot;);
+            }
+        } catch (UnsupportedOperationException e) {
+            ctx.status(501);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;NotImplemented&quot;,
+                    &quot;Put/UploadPart is not yet implemented.&quot;, resourcePath));
+        } catch (Exception e) {
+            logger.error(&quot;Error in PUT {}&quot;, resourcePath, e);
+            ctx.status(500);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;InternalError&quot;,
+                    &quot;We encountered an internal error. Please try again.&quot;, resourcePath));
+        }
+    }
+
+    private static void postObjectHandler(Context ctx, StorageService storage) {
+        String bucket = ctx.pathParam(&quot;bucket&quot;);
+        String key = ctx.pathParam(&quot;key&quot;);
+        String resourcePath = &quot;/&quot; + bucket + &quot;/&quot; + key;
+
+        boolean isInitiate = ctx.queryParamMap().containsKey(&quot;uploads&quot;);
+        String uploadId = ctx.queryParam(&quot;uploadId&quot;);
+        logger.trace(&quot;POST {} - {} uploadId={}&quot;, resourcePath, isInitiate ? &quot;initiateMultipart&quot; : &quot;completeMultipart&quot;, uploadId);
+
+        try {
+            if (isInitiate) {
+                String newUploadId = storage.initiateMultipartUpload(bucket, key);
+                ctx.status(200);
+                ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+                ctx.result(buildInitiateMultipartUploadXml(bucket, key, newUploadId));
+
+            } else if (uploadId != null) {
+                List&lt;CompletedPart&gt; parts = parseCompletedPartsXml(ctx.body());
+                MultipartUploadResult result = storage.completeMultipartUpload(bucket, key, uploadId, parts);
+                if (!result.isSuccess()) {
+                    ctx.status(multipartHttpStatus(result.status()));
+                    ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+                    ctx.result(buildS3ErrorXml(multipartS3ErrorCode(result.status()), result.message(), resourcePath));
+                    return;
+                }
+                ctx.status(200);
+                ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+                ctx.result(buildCompleteMultipartUploadXml(bucket, key));
+
+            } else {
+                ctx.status(400);
+                ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+                ctx.result(buildS3ErrorXml(&quot;InvalidRequest&quot;,
+                        &quot;POST requires either ?uploads or ?uploadId query parameter.&quot;, resourcePath));
+            }
+        } catch (UnsupportedOperationException e) {
+            ctx.status(501);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;NotImplemented&quot;,
+                    &quot;Multipart POST operations are not yet implemented.&quot;, resourcePath));
+        } catch (Exception e) {
+            logger.error(&quot;Error in POST {}&quot;, resourcePath, e);
+            ctx.status(500);
+            ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+            ctx.result(buildS3ErrorXml(&quot;InternalError&quot;,
+                    &quot;We encountered an internal error. Please try again.&quot;, resourcePath));
+        }
+    }
+
+    private static void respondStorageFailure(Context ctx, StorageResult.Failure failure, String resourcePath) {
+        ctx.status(failure.httpStatus());
+        ctx.header(&quot;Content-Type&quot;, &quot;application/xml&quot;);
+        ctx.result(buildS3ErrorXml(failure.code(), failure.message(), resourcePath));
+    }
+
+    // ─── Multipart Error Helpers ──────────────────────────────────────────────
+
+    private static int multipartHttpStatus(MultipartUploadResult.Status status) {
+        return switch (status) {
+            case SUCCESS -&gt; 200;
+            case NOT_FOUND -&gt; 404;
+            case CONFLICT -&gt; 409;
+            case STORAGE_FAILURE -&gt; 500;
+        };
+    }
+
+    private static String multipartS3ErrorCode(MultipartUploadResult.Status status) {
+        return switch (status) {
+            case SUCCESS -&gt; &quot;&quot;;
+            case NOT_FOUND -&gt; &quot;NoSuchUpload&quot;;
+            case CONFLICT -&gt; &quot;InvalidPart&quot;;
+            case STORAGE_FAILURE -&gt; &quot;InternalError&quot;;
+        };
+    }
+
+    // ─── Entry Point ─────────────────────────────────────────────────────────
+
+    public static void main(String[] args) {
+        var pubSubClient = new PubSubClient(new KafkaPubSub());
+        pubSubClient.start();
+        var metadataFetcherMap =Map.of(
+                ErasureSetConfiguration.class, &quot;erasure_set_configurations&quot;,
+                PartitionSpreadConfiguration.class, &quot;partition_spread_configurations&quot;
+        );
+        var metadataClient = new MetadataClient(new EtcdFetcher(metadataFetcherMap));
+        metadataClient.start();
+        String redisURL = System.getenv(&quot;REDIS_URL&quot;);
+        var cacheClient = new RedisCacheClient(redisURL);
+
+        var healthTracker = new NodeHealthTracker();
+        var commitCoordinator = new CommitCoordinator(pubSubClient,0);
+        StorageWorker storageWorker = new StorageWorker(metadataClient, commitCoordinator, healthTracker);
+        StorageService storage = new StorageWorkerService(storageWorker, cacheClient);
+
+        HttpClient probeHttpClient = HttpClient.newBuilder()
+                .executor(Executors.newVirtualThreadPerTaskExecutor())
+                .connectTimeout(Duration.ofSeconds(2))
+                .build();
+        NodeHealthProbe probe = new NodeHealthProbe(healthTracker, probeHttpClient, metadataClient);
+        probe.start();
+        Runtime.getRuntime().addShutdownHook(new Thread(probe::shutdown, &quot;node-health-probe-shutdown&quot;));
+
+        createApp(storage, healthTracker).start(8080);
+    }
+
+    // ─── XML Builders ─────────────────────────────────────────────────────────
+
+    static String buildS3ErrorXml(String code, String message, String resource) {
+        return &quot;&lt;?xml version=\&quot;1.0\&quot; encoding=\&quot;UTF-8\&quot;?&gt;\n&quot; +
+                &quot;&lt;Error&gt;\n&quot; +
+                &quot;  &lt;Code&gt;&quot; + escapeXml(code) + &quot;&lt;/Code&gt;\n&quot; +
+                &quot;  &lt;Message&gt;&quot; + escapeXml(message) + &quot;&lt;/Message&gt;\n&quot; +
+                &quot;  &lt;Resource&gt;&quot; + escapeXml(resource) + &quot;&lt;/Resource&gt;\n&quot; +
+                &quot;  &lt;RequestId&gt;&quot; + java.util.UUID.randomUUID() + &quot;&lt;/RequestId&gt;\n&quot; +
+                &quot;&lt;/Error&gt;&quot;;
+    }
+
+    static String buildListBucketsXml(List&lt;String&gt; buckets) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(&quot;&lt;?xml version=\&quot;1.0\&quot; encoding=\&quot;UTF-8\&quot;?&gt;\n&quot;);
+        sb.append(&quot;&lt;ListAllMyBucketsResult xmlns=\&quot;http://s3.amazonaws.com/doc/2006-03-01/\&quot;&gt;\n&quot;);
+        sb.append(&quot;  &lt;Owner&gt;\n&quot;);
+        sb.append(&quot;    &lt;ID&gt;koop-admin&lt;/ID&gt;\n&quot;);
+        sb.append(&quot;    &lt;DisplayName&gt;koop-admin&lt;/DisplayName&gt;\n&quot;);
+        sb.append(&quot;  &lt;/Owner&gt;\n&quot;);
+        sb.append(&quot;  &lt;Buckets&gt;\n&quot;);
+        for (String bucket : buckets) {
+            sb.append(&quot;    &lt;Bucket&gt;\n&quot;);
+            sb.append(&quot;      &lt;Name&gt;&quot;).append(escapeXml(bucket)).append(&quot;&lt;/Name&gt;\n&quot;);
+            sb.append(&quot;      &lt;CreationDate&gt;1970-01-01T00:00:00.000Z&lt;/CreationDate&gt;\n&quot;);
+            sb.append(&quot;    &lt;/Bucket&gt;\n&quot;);
+        }
+        sb.append(&quot;  &lt;/Buckets&gt;\n&quot;);
+        sb.append(&quot;&lt;/ListAllMyBucketsResult&gt;&quot;);
+        return sb.toString();
+    }
+
+    private static String buildListObjectsXml(String bucket, String prefix,
+                                              List&lt;ObjectSummary&gt; objects, int maxKeys) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(&quot;&lt;?xml version=\&quot;1.0\&quot; encoding=\&quot;UTF-8\&quot;?&gt;\n&quot;);
+        sb.append(&quot;&lt;ListBucketResult xmlns=\&quot;http://s3.amazonaws.com/doc/2006-03-01/\&quot;&gt;\n&quot;);
+        sb.append(&quot;  &lt;Name&gt;&quot;).append(escapeXml(bucket)).append(&quot;&lt;/Name&gt;\n&quot;);
+        sb.append(&quot;  &lt;Prefix&gt;&quot;).append(escapeXml(prefix)).append(&quot;&lt;/Prefix&gt;\n&quot;);
+        sb.append(&quot;  &lt;KeyCount&gt;&quot;).append(objects.size()).append(&quot;&lt;/KeyCount&gt;\n&quot;);
+        sb.append(&quot;  &lt;MaxKeys&gt;&quot;).append(maxKeys).append(&quot;&lt;/MaxKeys&gt;\n&quot;);
+        sb.append(&quot;  &lt;IsTruncated&gt;false&lt;/IsTruncated&gt;\n&quot;);
+        for (ObjectSummary obj : objects) {
+            String lastModified = (obj.lastModified() == null || obj.lastModified().isEmpty())
+                    ? &quot;1970-01-01T00:00:00.000Z&quot;
+                    : obj.lastModified();
+            String randomEtag = java.util.UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;);
+            sb.append(&quot;  &lt;Contents&gt;\n&quot;);
+            sb.append(&quot;    &lt;Key&gt;&quot;).append(escapeXml(obj.key())).append(&quot;&lt;/Key&gt;\n&quot;);
+            sb.append(&quot;    &lt;Size&gt;&quot;).append(obj.size()).append(&quot;&lt;/Size&gt;\n&quot;);
+            sb.append(&quot;    &lt;LastModified&gt;&quot;).append(lastModified).append(&quot;&lt;/LastModified&gt;\n&quot;);
+            sb.append(&quot;    &lt;ETag&gt;\&quot;&quot;).append(randomEtag).append(&quot;\&quot;&lt;/ETag&gt;\n&quot;);
+            sb.append(&quot;    &lt;StorageClass&gt;STANDARD&lt;/StorageClass&gt;\n&quot;);
+            sb.append(&quot;  &lt;/Contents&gt;\n&quot;);
+        }
+        sb.append(&quot;&lt;/ListBucketResult&gt;&quot;);
+        return sb.toString();
+    }
+
+    private static String buildInitiateMultipartUploadXml(String bucket, String key, String uploadId) {
+        return &quot;&lt;?xml version=\&quot;1.0\&quot; encoding=\&quot;UTF-8\&quot;?&gt;\n&quot; +
+                &quot;&lt;InitiateMultipartUploadResult xmlns=\&quot;http://s3.amazonaws.com/doc/2006-03-01/\&quot;&gt;\n&quot; +
+                &quot;  &lt;Bucket&gt;&quot; + escapeXml(bucket) + &quot;&lt;/Bucket&gt;\n&quot; +
+                &quot;  &lt;Key&gt;&quot; + escapeXml(key) + &quot;&lt;/Key&gt;\n&quot; +
+                &quot;  &lt;UploadId&gt;&quot; + escapeXml(uploadId) + &quot;&lt;/UploadId&gt;\n&quot; +
+                &quot;&lt;/InitiateMultipartUploadResult&gt;&quot;;
+    }
+
+    private static String buildCompleteMultipartUploadXml(String bucket, String key) {
+        String encodedKey = URLEncoder.encode(key, StandardCharsets.UTF_8).replace(&quot;+&quot;, &quot;%20&quot;);
+        String etag = UUID.randomUUID().toString().replace(&quot;-&quot;, &quot;&quot;);
+        return &quot;&lt;?xml version=\&quot;1.0\&quot; encoding=\&quot;UTF-8\&quot;?&gt;\n&quot; +
+                &quot;&lt;CompleteMultipartUploadResult xmlns=\&quot;http://s3.amazonaws.com/doc/2006-03-01/\&quot;&gt;\n&quot; +
+                &quot;  &lt;Location&gt;http://localhost:8080/&quot; + escapeXml(bucket) + &quot;/&quot; + encodedKey + &quot;&lt;/Location&gt;\n&quot; +
+                &quot;  &lt;Bucket&gt;&quot; + escapeXml(bucket) + &quot;&lt;/Bucket&gt;\n&quot; +
+                &quot;  &lt;Key&gt;&quot; + escapeXml(key) + &quot;&lt;/Key&gt;\n&quot; +
+                &quot;  &lt;ETag&gt;\&quot;&quot; + etag + &quot;\&quot;&lt;/ETag&gt;\n&quot; +
+                &quot;&lt;/CompleteMultipartUploadResult&gt;&quot;;
+    }
+
+    private static String escapeXml(String s) {
+        if (s == null) return &quot;&quot;;
+        return s.replace(&quot;&amp;&quot;, &quot;&amp;amp;&quot;)
+                .replace(&quot;&lt;&quot;, &quot;&amp;lt;&quot;)
+                .replace(&quot;&gt;&quot;, &quot;&amp;gt;&quot;)
+                .replace(&quot;\&quot;&quot;, &quot;&amp;quot;&quot;)
+                .replace(&quot;&#x27;&quot;, &quot;&amp;apos;&quot;);
+    }
+
+    private static List&lt;CompletedPart&gt; parseCompletedPartsXml(String body) {
+        List&lt;CompletedPart&gt; parts = new ArrayList&lt;&gt;();
+        String[] partBlocks = body.split(&quot;&lt;Part&gt;&quot;);
+        for (int i = 1; i &lt; partBlocks.length; i++) {
+            String block = partBlocks[i];
+            int partNumber = Integer.parseInt(extractXmlTag(block, &quot;PartNumber&quot;));
+            parts.add(new CompletedPart(partNumber));
+        }
+        return parts;
+    }
+
+    private static String extractXmlTag(String xml, String tag) {
+        String open = &quot;&lt;&quot; + tag + &quot;&gt;&quot;;
+        String close = &quot;&lt;/&quot; + tag + &quot;&gt;&quot;;
+        int start = xml.indexOf(open);
+        int end = xml.indexOf(close);
+        if (start == -1 || end == -1) return &quot;&quot;;
+        return xml.substring(start + open.length(), end).trim();
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

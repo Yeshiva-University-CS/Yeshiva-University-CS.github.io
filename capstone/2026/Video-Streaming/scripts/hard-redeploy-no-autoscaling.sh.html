@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">scripts</a> / <span>hard-redeploy-no-autoscaling.sh</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">424 lines · 15.0 KB · <a href="hard-redeploy-no-autoscaling.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env bash
+# hard-redeploy-no-autoscaling.sh - Hard redeploy without node-wide image caching.
+#
+# This is the faster variant. It does NOT import the app image into every k3s
+# node. It leaves the autoscaler running, applies manifests, and forces the
+# currently running app workloads to pull the freshly pushed image.
+#
+# If the autoscaler later creates processing pods on nodes without the image
+# cached, those pods may still pull from Docker Hub in waves. Use
+# hard-redeploy.sh when autoscaler scale-up performance matters.
+#
+# Usage:
+#   ./scripts/hard-redeploy-no-autoscaling.sh [TAG]
+#   TAG defaults to whatever is currently in k8s/values.yaml.
+
+set -euo pipefail
+
+ROOT_DIR=&quot;$(cd &quot;$(dirname &quot;$0&quot;)/..&quot; &amp;&amp; pwd)&quot;
+CONTROL_PLANE=&quot;sack@192.168.8.11&quot;
+SSH_KEY=&quot;${SSH_KEY:-${HOME}/.ssh/cluster_key}&quot;
+REMOTE_K8S_DIR=&quot;/home/sack/videostreaming/k8s&quot;
+KUBECTL_PREFIX=&quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n video-streaming&quot;
+VALUES_FILE=&quot;${ROOT_DIR}/k8s/values.yaml&quot;
+RENDERED_FILE=&quot;${ROOT_DIR}/k8s/rendered.yaml&quot;
+IMAGE_REPO=&quot;tanigross/video-streaming-app&quot;
+SSH_CONTROL_DIR=&quot;${SSH_CONTROL_DIR:-/tmp/vs-ssh}&quot;
+SSH_OPTS=(
+  -o StrictHostKeyChecking=accept-new
+  -o ControlMaster=auto
+  -o ControlPersist=10m
+  -o ControlPath=&quot;${SSH_CONTROL_DIR}/%C&quot;
+)
+
+if [[ -f &quot;$SSH_KEY&quot; ]]; then
+  SSH_OPTS=(-i &quot;$SSH_KEY&quot; &quot;${SSH_OPTS[@]}&quot;)
+fi
+
+APP_DEPLOYMENTS=(vs-upload vs-status vs-streaming)
+PROCESSING_STATEFULSET=&quot;vs-processing&quot;
+
+require_cmd() {
+  command -v &quot;$1&quot; &gt;/dev/null 2&gt;&amp;1 || {
+    echo &quot;Missing required command: $1&quot; &gt;&amp;2
+    exit 1
+  }
+}
+
+ensure_passwordless_access() {
+  local ssh_error
+  mkdir -p &quot;$SSH_CONTROL_DIR&quot;
+
+  if ! ssh_error=&quot;$(ssh &quot;${SSH_OPTS[@]}&quot; -o BatchMode=yes &quot;$CONTROL_PLANE&quot; &quot;true&quot; 2&gt;&amp;1 &gt;/dev/null)&quot;; then
+    echo &quot;Passwordless SSH to ${CONTROL_PLANE} is not configured for this script.&quot; &gt;&amp;2
+    echo &quot;Expected key: ${SSH_KEY}&quot; &gt;&amp;2
+    [[ -n &quot;$ssh_error&quot; ]] &amp;&amp; echo &quot;SSH error: ${ssh_error}&quot; &gt;&amp;2
+    echo &quot;Run ./scripts/setup-keys.sh first (it now defaults to ${SSH_KEY}.pub when present).&quot; &gt;&amp;2
+    exit 1
+  fi
+
+  if ! ssh_error=&quot;$(ssh &quot;${SSH_OPTS[@]}&quot; -o BatchMode=yes &quot;$CONTROL_PLANE&quot; &quot;doas -n true&quot; 2&gt;&amp;1 &gt;/dev/null)&quot;; then
+    echo &quot;Passwordless doas is not configured on ${CONTROL_PLANE}.&quot; &gt;&amp;2
+    [[ -n &quot;$ssh_error&quot; ]] &amp;&amp; echo &quot;doas check error: ${ssh_error}&quot; &gt;&amp;2
+    echo &quot;Run ./scripts/setup-doas.sh before redeploying.&quot; &gt;&amp;2
+    exit 1
+  fi
+}
+
+current_tag() {
+  awk &#x27;
+    $1 == &quot;image:&quot; { in_image=1; next }
+    in_image &amp;&amp; $1 == &quot;tag:&quot; {
+      gsub(/&quot;/, &quot;&quot;, $2)
+      print $2
+      exit
+    }
+    in_image &amp;&amp; $1 !~ /^(repository:|tag:|pullPolicy:)$/ { in_image=0 }
+  &#x27; &quot;$VALUES_FILE&quot;
+}
+
+current_min_active_nodes() {
+  awk &#x27;
+    $1 == &quot;autoscaler:&quot; { in_autoscaler=1; next }
+    in_autoscaler &amp;&amp; $1 == &quot;minActiveNodes:&quot; {
+      print $2
+      exit
+    }
+    in_autoscaler &amp;&amp; $1 !~ /^(image:|repository:|tag:|pullPolicy:|replicas:|totalNodes:|minActiveNodes:|replicasPerNode:|replicasPerCpu:|scaleUpThreshold:|scaleDownThreshold:|maxScaleUpStep:|maxScaleDownStep:|pollIntervalSeconds:|scaleCooldownSeconds:|scaleDownIdlePolls:|nodeLabelSelector:|statefulsetName:|rabbitmqManagementPort:|resources:|requests:|limits:)$/ &amp;&amp; $1 !~ /^#/ {
+      in_autoscaler=0
+    }
+  &#x27; &quot;$VALUES_FILE&quot;
+}
+
+current_replicas_per_node() {
+  awk &#x27;
+    $1 == &quot;autoscaler:&quot; { in_autoscaler=1; next }
+    in_autoscaler &amp;&amp; $1 == &quot;replicasPerNode:&quot; {
+      print $2
+      exit
+    }
+    in_autoscaler &amp;&amp; $1 !~ /^(image:|repository:|tag:|pullPolicy:|replicas:|totalNodes:|minActiveNodes:|replicasPerNode:|replicasPerCpu:|scaleUpThreshold:|scaleDownThreshold:|maxScaleUpStep:|maxScaleDownStep:|pollIntervalSeconds:|scaleCooldownSeconds:|scaleDownIdlePolls:|nodeLabelSelector:|statefulsetName:|rabbitmqManagementPort:|resources:|requests:|limits:)$/ &amp;&amp; $1 !~ /^#/ {
+      in_autoscaler=0
+    }
+  &#x27; &quot;$VALUES_FILE&quot;
+}
+
+current_replicas_per_cpu() {
+  awk &#x27;
+    $1 == &quot;autoscaler:&quot; { in_autoscaler=1; next }
+    in_autoscaler &amp;&amp; $1 == &quot;replicasPerCpu:&quot; {
+      print $2
+      exit
+    }
+    in_autoscaler &amp;&amp; $1 !~ /^(image:|repository:|tag:|pullPolicy:|replicas:|totalNodes:|minActiveNodes:|replicasPerNode:|replicasPerCpu:|scaleUpThreshold:|scaleDownThreshold:|maxScaleUpStep:|maxScaleDownStep:|pollIntervalSeconds:|scaleCooldownSeconds:|scaleDownIdlePolls:|nodeLabelSelector:|statefulsetName:|rabbitmqManagementPort:|resources:|requests:|limits:)$/ &amp;&amp; $1 !~ /^#/ {
+      in_autoscaler=0
+    }
+  &#x27; &quot;$VALUES_FILE&quot;
+}
+
+current_node_label_selector() {
+  awk &#x27;
+    $1 == &quot;autoscaler:&quot; { in_autoscaler=1; next }
+    in_autoscaler &amp;&amp; $1 == &quot;nodeLabelSelector:&quot; {
+      gsub(/&quot;/, &quot;&quot;, $2)
+      print $2
+      exit
+    }
+    in_autoscaler &amp;&amp; $1 !~ /^(image:|repository:|tag:|pullPolicy:|replicas:|totalNodes:|minActiveNodes:|replicasPerNode:|replicasPerCpu:|scaleUpThreshold:|scaleDownThreshold:|maxScaleUpStep:|maxScaleDownStep:|pollIntervalSeconds:|scaleCooldownSeconds:|scaleDownIdlePolls:|nodeLabelSelector:|statefulsetName:|rabbitmqManagementPort:|resources:|requests:|limits:)$/ &amp;&amp; $1 !~ /^#/ {
+      in_autoscaler=0
+    }
+  &#x27; &quot;$VALUES_FILE&quot;
+}
+
+update_tag_files() {
+  local new_tag=&quot;$1&quot;
+  perl -0pi -e &#x27;s/(tag:\s*&quot;)[^&quot;]+(&quot;)/${1}&#x27;&quot;$new_tag&quot;&#x27;${2}/&#x27; &quot;$VALUES_FILE&quot;
+}
+
+remote_run() {
+  ssh &quot;${SSH_OPTS[@]}&quot; &quot;$CONTROL_PLANE&quot; &quot;$1&quot;
+}
+
+remote_kubectl() {
+  remote_run &quot;${KUBECTL_PREFIX} $*&quot;
+}
+
+force_autoscaling_off_state() {
+  local restore_nodes=&quot;$1&quot;
+  local lease_name=&quot;autoscaler-leader-state&quot;
+  echo &quot;==&gt; Forcing shared autoscaling state OFF (restoreActiveNodes=${restore_nodes})&quot;
+  remote_run &quot;cat &lt;&lt;&#x27;EOF&#x27; | ${KUBECTL_PREFIX} apply -f -
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: ${lease_name}
+  namespace: video-streaming
+EOF&quot; &gt;/dev/null
+  remote_kubectl &quot;annotate lease ${lease_name} autoscalingOn=false restoreActiveNodes=${restore_nodes} --overwrite&quot;
+}
+
+adjust_processing_replicas_to_fit() {
+  local statefulset_name=&quot;${STATEFULSET_NAME:-vs-processing}&quot;
+
+  while true; do
+    local unschedulable_count
+    unschedulable_count=&quot;$(remote_run &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n video-streaming get pods -l app=${statefulset_name} --field-selector=status.phase=Pending -o jsonpath=&#x27;{range .items[*]}{range .status.conditions[?(@.type==\&quot;PodScheduled\&quot;)]}{.status}{\&quot; \&quot;}{.reason}{\&quot;\\n\&quot;}{end}{end}&#x27; | awk &#x27;\$1 == \&quot;False\&quot; &amp;&amp; \$2 == \&quot;Unschedulable\&quot; { count++ } END { print count + 0 }&#x27;&quot; \
+      | tr -d &#x27;\r&#x27;)&quot;
+    if [[ &quot;${unschedulable_count:-0}&quot; -eq 0 ]]; then
+      return 0
+    fi
+
+    local current_replicas
+    current_replicas=&quot;$(remote_kubectl &quot;get statefulset ${statefulset_name} -o jsonpath=&#x27;{.spec.replicas}&#x27;&quot; | tr -d &#x27;\r&#x27;)&quot;
+    if [[ -z &quot;$current_replicas&quot; || &quot;$current_replicas&quot; -le 1 ]]; then
+      echo &quot;Processing rollout is blocked by unschedulable pods and cannot be reduced further.&quot; &gt;&amp;2
+      return 1
+    fi
+
+    local next_replicas=$((current_replicas - 1))
+    echo &quot;  Found ${unschedulable_count} unschedulable processing pod(s); reducing ${statefulset_name} replicas ${current_replicas} -&gt; ${next_replicas}&quot;
+    remote_kubectl &quot;scale statefulset/${statefulset_name} --replicas=${next_replicas}&quot;
+    sleep 5
+  done
+}
+
+wait_for_processing_rollout() {
+  local statefulset_name=&quot;${STATEFULSET_NAME:-vs-processing}&quot;
+  local timeout_seconds=900
+  local deadline=$(( $(date +%s) + timeout_seconds ))
+
+  while (( $(date +%s) &lt; deadline )); do
+    if remote_kubectl &quot;rollout status statefulset/${statefulset_name} --timeout=20s&quot;; then
+      return 0
+    fi
+
+    if ! adjust_processing_replicas_to_fit; then
+      return 1
+    fi
+  done
+
+  echo &quot;Timed out waiting for statefulset/${statefulset_name} rollout to complete.&quot; &gt;&amp;2
+  return 1
+}
+
+enforce_processing_off_baseline() {
+  local target_nodes=&quot;$1&quot;
+  local replicas_per_node=&quot;$2&quot;
+  local replicas_per_cpu=&quot;$3&quot;
+  local node_label_selector=&quot;$4&quot;
+  local statefulset_name=&quot;${STATEFULSET_NAME:-vs-processing}&quot;
+
+  echo &quot;==&gt; Enforcing processing OFF baseline across ${target_nodes} node(s)&quot;
+  local node_info
+  node_info=&quot;$(remote_run &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get nodes -l &#x27;${node_label_selector}&#x27; -o jsonpath=&#x27;{range .items[*]}{.metadata.name}{\&quot; \&quot;}{.status.allocatable.cpu}{\&quot;\\n\&quot;}{end}&#x27;&quot; \
+    | tr -d &#x27;\r&#x27; \
+    | awk &#x27;
+      function cpu_to_int(v) {
+        gsub(/^[[:space:]]+|[[:space:]]+$/, &quot;&quot;, v)
+        if (v ~ /m$/) {
+          sub(/m$/, &quot;&quot;, v)
+          return int(v / 1000)
+        }
+        return int(v + 0)
+      }
+      {
+        cpu = cpu_to_int($2)
+        if (cpu &lt; 1) cpu = 1
+        print $1, cpu
+      }
+    &#x27; \
+    | sort -k2,2nr -k1,1 \
+    | head -n ${target_nodes})&quot;
+
+  if [[ -z &quot;$node_info&quot; ]]; then
+    echo &quot;Could not determine processing baseline nodes for selector ${node_label_selector}&quot; &gt;&amp;2
+    exit 1
+  fi
+
+  local selected_nodes=()
+  local total_replicas=0
+  while read -r node_name cpu_count; do
+    [[ -z &quot;$node_name&quot; ]] &amp;&amp; continue
+    selected_nodes+=(&quot;$node_name&quot;)
+    local node_replicas
+    node_replicas=&quot;$(awk -v cpu=&quot;$cpu_count&quot; -v rpn=&quot;$replicas_per_node&quot; -v rpc=&quot;$replicas_per_cpu&quot; &#x27;BEGIN { value = int(cpu * rpc); if (value &lt; rpn) value = rpn; print value }&#x27;)&quot;
+    total_replicas=$((total_replicas + node_replicas))
+  done &lt;&lt;&lt; &quot;$node_info&quot;
+
+  local values_json
+  values_json=&quot;$(printf &#x27;&quot;%s&quot;,&#x27; &quot;${selected_nodes[@]}&quot;)&quot;
+  values_json=&quot;[${values_json%,}]&quot;
+  local affinity_patch
+  affinity_patch=&quot;$(cat &lt;&lt;EOF
+{&quot;spec&quot;:{&quot;template&quot;:{&quot;spec&quot;:{&quot;affinity&quot;:{&quot;nodeAffinity&quot;:{&quot;requiredDuringSchedulingIgnoredDuringExecution&quot;:{&quot;nodeSelectorTerms&quot;:[{&quot;matchExpressions&quot;:[{&quot;key&quot;:&quot;kubernetes.io/hostname&quot;,&quot;operator&quot;:&quot;In&quot;,&quot;values&quot;:${values_json}}]}]}}}}}}}
+EOF
+)&quot;
+
+  echo &quot;  Selected nodes: ${selected_nodes[*]}&quot;
+  echo &quot;  Target replicas: ${total_replicas}&quot;
+  remote_kubectl &quot;patch statefulset ${statefulset_name} --type=merge -p &#x27;${affinity_patch}&#x27;&quot;
+  remote_kubectl &quot;scale statefulset/${statefulset_name} --replicas=${total_replicas}&quot;
+}
+
+first_external_ip() {
+  remote_kubectl &quot;get svc vs-upload -o jsonpath=&#x27;{.status.loadBalancer.ingress[0].ip}&#x27;&quot; | tr -d &#x27;\r&#x27;
+}
+
+patch_deployment_pull_policy() {
+  local deploy=&quot;$1&quot;
+  local policy=&quot;$2&quot;
+  echo &quot;  Patching deployment/${deploy} -&gt; imagePullPolicy: ${policy}&quot;
+  remote_kubectl &quot;patch deployment ${deploy} \
+    --type=json \
+    -p=&#x27;[{\&quot;op\&quot;:\&quot;replace\&quot;,\&quot;path\&quot;:\&quot;/spec/template/spec/containers/0/imagePullPolicy\&quot;,\&quot;value\&quot;:\&quot;${policy}\&quot;}]&#x27;&quot; \
+    2&gt;/dev/null || true
+}
+
+patch_processing_pull_policy() {
+  local policy=&quot;$1&quot;
+  echo &quot;  Patching statefulset/${PROCESSING_STATEFULSET} -&gt; imagePullPolicy: ${policy}&quot;
+  remote_kubectl &quot;patch statefulset ${PROCESSING_STATEFULSET} \
+    --type=json \
+    -p=&#x27;[{\&quot;op\&quot;:\&quot;replace\&quot;,\&quot;path\&quot;:\&quot;/spec/template/spec/containers/0/imagePullPolicy\&quot;,\&quot;value\&quot;:\&quot;${policy}\&quot;}]&#x27;&quot; \
+    2&gt;/dev/null || true
+}
+
+force_delete_terminating() {
+  echo &quot;==&gt; Clearing any pods stuck in Terminating&quot;
+  remote_run &quot;${KUBECTL_PREFIX} get pods \
+    -o jsonpath=&#x27;{range .items[?(@.metadata.deletionTimestamp)]}{.metadata.name}{\&quot;\\n\&quot;}{end}&#x27;&quot; \
+    | while read -r pod; do
+    [[ -z &quot;$pod&quot; ]] &amp;&amp; continue
+    echo &quot;  Force-deleting stuck Terminating pod: ${pod}&quot;
+    remote_kubectl &quot;delete pod ${pod} --grace-period=0 --force&quot; 2&gt;/dev/null || true
+  done
+}
+
+require_cmd mvn
+require_cmd docker
+require_cmd ssh
+require_cmd scp
+require_cmd curl
+require_cmd perl
+require_cmd awk
+require_cmd grep
+require_cmd helm
+
+ensure_passwordless_access
+
+TAG=&quot;${1:-$(current_tag)}&quot;
+IMAGE=&quot;${IMAGE_REPO}:${TAG}&quot;
+MIN_ACTIVE_NODES=&quot;${MIN_ACTIVE_NODES:-$(current_min_active_nodes)}&quot;
+REPLICAS_PER_NODE=&quot;${REPLICAS_PER_NODE:-$(current_replicas_per_node)}&quot;
+REPLICAS_PER_CPU=&quot;${REPLICAS_PER_CPU:-$(current_replicas_per_cpu)}&quot;
+NODE_LABEL_SELECTOR=&quot;${NODE_LABEL_SELECTOR:-$(current_node_label_selector)}&quot;
+
+if [[ -z &quot;$TAG&quot; ]]; then
+  echo &quot;Could not determine image tag from k8s/values.yaml&quot; &gt;&amp;2
+  exit 1
+fi
+if [[ -z &quot;$MIN_ACTIVE_NODES&quot; ]]; then
+  echo &quot;Could not determine autoscaler minActiveNodes from k8s/values.yaml&quot; &gt;&amp;2
+  exit 1
+fi
+if [[ -z &quot;$REPLICAS_PER_NODE&quot; || -z &quot;$REPLICAS_PER_CPU&quot; || -z &quot;$NODE_LABEL_SELECTOR&quot; ]]; then
+  echo &quot;Could not determine autoscaler baseline settings from k8s/values.yaml&quot; &gt;&amp;2
+  exit 1
+fi
+
+if [[ &quot;$TAG&quot; != &quot;$(current_tag)&quot; ]]; then
+  echo &quot;==&gt; Updating manifests to image tag ${TAG}&quot;
+  update_tag_files &quot;$TAG&quot;
+fi
+
+cd &quot;$ROOT_DIR&quot;
+
+echo &quot;==&gt; Building Maven artifacts&quot;
+mvn -pl upload-service,processing-service,streaming-service -am -DskipTests clean package
+
+echo &quot;==&gt; Building &amp; pushing amd64 image ${IMAGE}&quot;
+docker buildx build --platform linux/amd64 -f Dockerfile.prebuilt -t &quot;$IMAGE&quot; --push .
+
+echo &quot;==&gt; Re-rendering Helm templates&quot;
+SECRET_VALUES=&quot;&quot;
+if [[ -f &quot;${ROOT_DIR}/k8s/values.secret.yaml&quot; ]]; then
+  SECRET_VALUES=&quot;-f ${ROOT_DIR}/k8s/values.secret.yaml&quot;
+fi
+helm template vs &quot;${ROOT_DIR}/k8s&quot; ${SECRET_VALUES} --namespace video-streaming \
+  &gt; &quot;${RENDERED_FILE}&quot;
+
+echo &quot;==&gt; Syncing k8s manifests to control plane&quot;
+remote_run &quot;rm -rf ${REMOTE_K8S_DIR}&quot;
+scp &quot;${SSH_OPTS[@]}&quot; -r &quot;${ROOT_DIR}/k8s&quot; &quot;${CONTROL_PLANE}:${REMOTE_K8S_DIR}&quot;
+
+echo &quot;==&gt; Applying manifests&quot;
+remote_kubectl &quot;apply -k ${REMOTE_K8S_DIR}/&quot;
+force_autoscaling_off_state &quot;$MIN_ACTIVE_NODES&quot;
+enforce_processing_off_baseline &quot;$MIN_ACTIVE_NODES&quot; &quot;$REPLICAS_PER_NODE&quot; &quot;$REPLICAS_PER_CPU&quot; &quot;$NODE_LABEL_SELECTOR&quot;
+
+echo &quot;==&gt; Patching workloads -&gt; imagePullPolicy: Always&quot;
+for deploy in &quot;${APP_DEPLOYMENTS[@]}&quot;; do
+  patch_deployment_pull_policy &quot;$deploy&quot; &quot;Always&quot;
+done
+patch_processing_pull_policy &quot;Always&quot;
+
+force_delete_terminating
+
+echo &quot;==&gt; Restarting workloads&quot;
+for deploy in &quot;${APP_DEPLOYMENTS[@]}&quot;; do
+  remote_kubectl &quot;rollout restart deployment/${deploy}&quot;
+done
+remote_kubectl &quot;rollout restart statefulset/${PROCESSING_STATEFULSET}&quot;
+
+echo &quot;==&gt; Waiting for rollouts&quot;
+for deploy in &quot;${APP_DEPLOYMENTS[@]}&quot;; do
+  echo &quot;  Waiting: deployment/${deploy}&quot;
+  remote_kubectl &quot;rollout status deployment/${deploy} --timeout=10m&quot;
+done
+echo &quot;  Waiting: statefulset/${PROCESSING_STATEFULSET}&quot;
+wait_for_processing_rollout
+
+echo &quot;==&gt; Restoring imagePullPolicy: IfNotPresent&quot;
+for deploy in &quot;${APP_DEPLOYMENTS[@]}&quot;; do
+  patch_deployment_pull_policy &quot;$deploy&quot; &quot;IfNotPresent&quot;
+done
+patch_processing_pull_policy &quot;IfNotPresent&quot;
+
+echo &quot;==&gt; Current pod placement&quot;
+remote_kubectl &quot;get pods -o wide&quot;
+
+echo &quot;==&gt; Verifying running image IDs&quot;
+for selector in app=vs-upload app=vs-status app=vs-streaming app=vs-processing; do
+  echo &quot;-- ${selector}&quot;
+  remote_kubectl &quot;get pods -l ${selector} \
+    -o jsonpath=&#x27;{range .items[*]}{.metadata.name}{\&quot; \&quot;}{.status.containerStatuses[0].imageID}{\&quot;\\n\&quot;}{end}&#x27;&quot;
+done
+
+echo &quot;==&gt; Verifying live frontend markers&quot;
+UPLOAD_IP=&quot;$(first_external_ip)&quot;
+if [[ -z &quot;$UPLOAD_IP&quot; ]]; then
+  echo &quot;Could not determine vs-upload external IP&quot; &gt;&amp;2
+  exit 1
+fi
+echo &quot;Upload external IP: ${UPLOAD_IP}&quot;
+
+sleep 5
+
+APP_JS=&quot;$(curl -fsS &quot;http://${UPLOAD_IP}:8080/app.js&quot;)&quot;
+if ! grep -Eq &#x27;applyLiveProgressEvent|applyLiveTranscodeEvent&#x27; &lt;&lt;&lt;&quot;$APP_JS&quot;; then
+  echo &quot;Live app.js does not contain expected websocket live-update markers&quot; &gt;&amp;2
+  exit 1
+fi
+if ! grep -Eq &#x27;completedSegments = Math.max|state.done = Math.max&#x27; &lt;&lt;&lt;&quot;$APP_JS&quot;; then
+  echo &quot;Live app.js does not contain expected monotonic snapshot guards&quot; &gt;&amp;2
+  exit 1
+fi
+
+echo
+echo &quot;No-autoscaling hard redeploy complete.&quot;
+echo &quot;Verified:&quot;
+echo &quot;  - image pushed to Docker Hub as ${IMAGE}&quot;
+echo &quot;  - autoscaler was left running&quot;
+echo &quot;  - upload/status/streaming/processing restarted with imagePullPolicy: Always&quot;
+echo &quot;  - imagePullPolicy restored to IfNotPresent&quot;
+echo &quot;  - no node-wide image import was performed&quot;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

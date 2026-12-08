@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">General-4020</a> / <a href="../index.html">Distributed Trade Service</a> / <a href="index.html">group-t1</a> / <span>user_guide.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="user_guide.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="documentation">Documentation</h1>
+<p>This document provides step by step instructions for using the ClientBlotterService</p>
+<h2 id="prerequisites">Prerequisites</h2>
+<ul>
+<li>Docker</li>
+</ul>
+<h2 id="local-quickstart">Local Quickstart</h2>
+<ul>
+<li>Begin by pulling the code found <a href="../services/T1Deploy/index.html">here</a></li>
+<li>Uncomment the top portion of the <a href="../services/T1Deploy/.env.html">.env file</a> (marked 'local') and comment out the bottom section (marked 'distributed')</li>
+<li>Ensure that the top three services in the <a href="../services/T1Deploy/docker-compose.yml.html">docker-compose.yml</a> are uncommented<ul>
+<li>Since the BlotterSerice and CDRS depend on Kafka, ensure that the kafka element in the 'depends-on' list for all instances of those services is uncommented</li>
+</ul>
+</li>
+<li>Update the <a href="../services/T1Deploy/HAProxy/haproxy.cfg.html">HaProxy config</a> to route requests appropriately<ul>
+<li>The current version assumes that the HaProxy instance is running as part of the same docker-compose as the Api Gateway instances.</li>
+</ul>
+</li>
+<li>Before running, rebuild the two Java services by running <code>mvn clean package</code> in the appropriate root directory <a href="../services/T1Deploy/ClientDataRoutingService/index.html">here</a> and <a href="../services/T1Deploy/HazelCast/index.html">here</a></li>
+<li>Run <code>docker compose up --build</code></li>
+</ul>
+<h2 id="distributed-quickstart">Distributed Quickstart</h2>
+<ul>
+<li>Begin by pulling the code found <a href="../services/T1Deploy/index.html">here</a></li>
+<li>Ensure that the top portion of the <a href="../services/T1Deploy/.env.html">.env file</a> (marked 'local') is commented out and the bottom section (marked 'distributed') is uncommented<ul>
+<li>In the <a href="../services/T1Deploy/.env.html">.env file</a> ensure that:<ul>
+<li>MONGO_IP is set to the IP of the machine that will be running the <a href="../services/InfrastructureDeploy/index.html">infrastructure code</a></li>
+<li>MONGO_PORT is set to the port on the infrastructure machine Mongo is listening on<ul>
+<li>27017, by default</li>
+</ul>
+</li>
+<li>KAFKA_URL is set to the IP address of the machine running the <a href="../services/InfrastructureDeploy/index.html">infrastructure code</a> and the port on which Kafka is listening<ul>
+<li>9092 by default</li>
+</ul>
+</li>
+<li>CLIENT_ACCESS_HOST is set to the IP address of a machine running the ClientBlotterService containers (i.e. <em>this machine</em>)</li>
+</ul>
+</li>
+</ul>
+</li>
+<li>Ensure that the top three services in the <a href="../services/T1Deploy/docker-compose.yml.html">docker-compose.yml</a> are commented out<ul>
+<li>Ensure that the kafka element in the 'depends-on' list for all instances of those services is commented out</li>
+</ul>
+</li>
+<li>Update the <a href="../services/T1Deploy/HAProxy/haproxy.cfg.html">HaProxy config</a> to route requests appropriately<ul>
+<li>The current version assumes that the HaProxy instance is running as part of the same docker-compose as the Api Gateway instances.</li>
+<li>If that is not the case, "gateway1" and "gateway2" should be replaced with the IP address of the machine running the Api Gateway instances. The ports should also align with the ports those Api Gateway instances are listening on</li>
+</ul>
+</li>
+<li>Before running, rebuild the two Java services by running <code>mvn clean package</code> in the appropriate root directory <a href="../services/T1Deploy/ClientDataRoutingService/index.html">here</a> and <a href="../services/T1Deploy/HazelCast/index.html">here</a></li>
+<li>Ensure that the infrastructure containers are running (see <a href="../services/InfrastructureDeploy/index.html">here</a>)</li>
+<li>Run <code>docker compose up --build</code> to start the ClientBlotter</li>
+</ul>
+<h2 id="kafka-topic-and-schema">Kafka Topic and Schema</h2>
+<p>The CDRS consumes from the MarketValueTopic and messages are expected in the following schema:</p>
+<pre><code>{
+    ticker: string,
+    quantity: int,
+    price: double,
+    market_value: double,
+    price_last_updated: double,
+    holding_last_updated: double
+}
+</code></pre>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

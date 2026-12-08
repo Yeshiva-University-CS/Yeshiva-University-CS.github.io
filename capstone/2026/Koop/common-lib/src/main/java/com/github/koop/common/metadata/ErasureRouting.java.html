@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">common-lib</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">common</a> / <a href="index.html">metadata</a> / <span>ErasureRouting.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">117 lines · 4.4 KB · <a href="ErasureRouting.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.common.metadata;
+
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.zip.CRC32;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+/**
+ * Routes a storage key to a partition number and then to the list of storage
+ * node addresses responsible for that partition, driven entirely by live
+ * metadata rather than hardcoded boundaries.
+ *
+ * &lt;p&gt;
+ * Partition assignment:
+ * &lt;ol&gt;
+ * &lt;li&gt;Collect all partition numbers from all spread entries and sort them.&lt;/li&gt;
+ * &lt;li&gt;Hash the key with CRC32 and mod by the total count to get an index.&lt;/li&gt;
+ * &lt;li&gt;Look up the partition number at that index in the sorted list.&lt;/li&gt;
+ * &lt;/ol&gt;
+ *
+ * &lt;p&gt;
+ * Sorting ensures that the same key always maps to the same partition number
+ * regardless of the order in which partitions appear in the config or how they
+ * are redistributed across erasure sets.
+ *
+ * &lt;p&gt;
+ * Errors are logged and empty Optionals returned rather than throwing, so
+ * that a bad config entry does not crash the query processor.
+ */
+public final class ErasureRouting {
+
+    private static final Logger logger = LogManager.getLogger(ErasureRouting.class);
+
+    private final PartitionSpreadConfiguration partitionSpread;
+    private final ErasureSetConfiguration erasureSetConfig;
+
+    public ErasureRouting(PartitionSpreadConfiguration partitionSpread,
+            ErasureSetConfiguration erasureSetConfig) {
+        if (partitionSpread == null)
+            throw new IllegalArgumentException(&quot;partitionSpread is null&quot;);
+        if (erasureSetConfig == null)
+            throw new IllegalArgumentException(&quot;erasureSetConfig is null&quot;);
+        this.partitionSpread = partitionSpread;
+        this.erasureSetConfig = erasureSetConfig;
+    }
+
+    /**
+     * Returns the partition number that owns {@code key}, or an empty
+     * {@link OptionalInt} if routing cannot be resolved.
+     *
+     * &lt;p&gt;
+     * All partition numbers across all spread entries are collected and
+     * sorted so that the mapping is stable even if partition assignments are
+     * redistributed between erasure sets.
+     */
+    public OptionalInt getPartition(String key) {
+        var spreads = partitionSpread.getPartitionSpread();
+        if (spreads == null || spreads.isEmpty()) {
+            logger.error(&quot;getPartition failed: PartitionSpreadConfiguration has no entries&quot;);
+            return OptionalInt.empty();
+        }
+
+        // Collect and sort all partition numbers for a stable, order-independent
+        // mapping
+        List&lt;Integer&gt; allPartitions = spreads.stream()
+                .flatMap(s -&gt; s.getPartitions().stream())
+                .sorted()
+                .toList();
+
+        if (allPartitions.isEmpty()) {
+            logger.error(&quot;getPartition failed: no partitions found in PartitionSpreadConfiguration&quot;);
+            return OptionalInt.empty();
+        }
+
+        CRC32 crc = new CRC32();
+        byte[] b = key.getBytes(StandardCharsets.UTF_8);
+        crc.update(b, 0, b.length);
+        int index = (int) (crc.getValue() % allPartitions.size());
+
+        return OptionalInt.of(allPartitions.get(index));
+    }
+
+    /**
+     * Returns the ErasureSet responsible for {@code partition}, or an empty
+     * {@link Optional} if it cannot be resolved.
+     */
+    public Optional&lt;ErasureSetConfiguration.ErasureSet&gt; getErasureSet(int partition) {
+        var spreads = partitionSpread.getPartitionSpread();
+        if (spreads == null || spreads.isEmpty()) {
+            logger.error(&quot;getErasureSet failed: PartitionSpreadConfiguration has no entries&quot;);
+            return Optional.empty();
+        }
+
+        for (var spread : spreads) {
+            if (spread.getPartitions().contains(partition)) {
+                int setNumber = spread.getErasureSet();
+
+                Optional&lt;ErasureSetConfiguration.ErasureSet&gt; erasureSet = erasureSetConfig.getErasureSets().stream()
+                        .filter(es -&gt; es.getNumber() == setNumber)
+                        .findFirst();
+
+                if (erasureSet.isEmpty()) {
+                    logger.error(&quot;getErasureSet failed: no erasure set found for set number {}&quot;, setNumber);
+                }
+                return erasureSet;
+            }
+        }
+
+        logger.error(&quot;getErasureSet failed: no spread entry found for partition {}&quot;, partition);
+        return Optional.empty();
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

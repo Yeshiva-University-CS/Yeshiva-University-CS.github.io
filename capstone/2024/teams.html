@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>YCCS 2024 Capstone Projects</title>
+    <meta name="description" content="Spring 2024 B.S. in C.S. Capstone Project: teams and projects">
+    <meta property="og:title" content="YCCS 2024 Capstone Projects">
+    <meta property="og:description" content="Spring 2024 B.S. in C.S. Capstone Project: teams and projects">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/2024/teams.html">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../index.html">
+                    <img src="../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="./index.html">Course Description</a></li>
+                <li class="selected"><a href="#">Teams &amp; Projects</a></li>
+                <li><a href="../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content">
+
+            <p class="system-heading">Distributed Trade Service</p>
+            <p class="system-intro">Takes a high-performance, single-node, multi-threaded trading application and spreads it across many nodes: client account registration, buy and sell trade processing, real-time stock prices, and real-time market value of client portfolios, all observable so issues can be spotted and addressed quickly. <a href="General-4020/Distributed%20Trade%20Service/README.md.html">System overview</a> · <a href="TP-HW2-Trade-Processor/README.md.html">Starting single-node trade processor</a></p>
+            <div id="t1" class="team">
+                <h2>T1: Client Registration, Positions and Market Value</h2>
+                <h3>System: Distributed Trade Service</h3>
+                <h3>C.S. Track: Distributed Systems</h3>
+                <h3>Members: Nir Solooki, Tuvia Goldstein, Asher Kirshtein</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Clients need a live view of their holdings (shares, share prices and market value) that updates within a fraction of a second and stays available when servers fail, even with many users watching the same client.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">The ClientBlotterService. Incoming data is filtered and routed by client ID to specific servers, and users viewing the same client are placed on the same server so they stream updates from one place. T1 routes client-registration and trade requests to T2, consumes T3&#x27;s stream of recalculated market values, and pushes updates to the browser in real time.</p>
+                        <h4>Distributed-Systems Challenges</h4>
+                        <ul class="highlights">
+                            <li>Kafka messages are filtered and routed by client ID, with a latency target of 200 ms.</li>
+                            <li>HAProxy and a gateway place users of the same client on the same server.</li>
+                            <li>Hazelcast coordinates the replicated routing services.</li>
+                            <li>Updates reach the browser through server-sent events.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for T1: Client Registration, Positions and Market Value">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Java</li>
+                            <li>JavaScript</li>
+                            <li>Apache Kafka</li>
+                            <li>Hazelcast</li>
+                            <li>HAProxy</li>
+                            <li>Docker</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="T1/index.html">T1</a> <span class="resource-note"><a href="https://github.com/S24-Capstone-Distributed/T1" target="_blank" rel="noopener">also on GitHub</a></span></li>
+                            <li><a href="T1-test/index.html">T1-test</a></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t1/README.md.html">Group overview</a></li>
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t1/scope.md.html">Scope and use cases</a></li>
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t1/challenges.md.html">Distributed-systems challenges</a></li>
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t1/architecture.md.html">Architecture</a></li>
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t1/user_guide.md.html">User guide</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            <div id="t2" class="team">
+                <h2>T2: Trade Transaction Processing</h2>
+                <h3>System: Distributed Trade Service</h3>
+                <h3>C.S. Track: Distributed Systems</h3>
+                <h3>Members: Gabe Aspir, Isaac Gutt, Mordechai Sheinson</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Buy and sell orders must be executed exactly once and consistently, with portfolios and brokerage balances always correct, while many orders arrive at once and individual servers fail.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">A distributed trade server that automates the path from order placement to execution and confirmation, including errors and unusual trading paths. It takes in client orders from T1, values trades with real-time prices from T3, sends T3 trade data for monitoring, and gives T1 a queue of completed transactions for updating client views.</p>
+                        <h4>Distributed-Systems Challenges</h4>
+                        <ul class="highlights">
+                            <li>A distributed RabbitMQ queue takes in client buy and sell requests.</li>
+                            <li>Sharded MongoDB stores portfolios and brokerage data, with built-in recovery.</li>
+                            <li>A ZooKeeper-based orchestrator with a backup leader handles concurrency and failover.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for T2: Trade Transaction Processing">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Java</li>
+                            <li>Python</li>
+                            <li>RabbitMQ</li>
+                            <li>MongoDB</li>
+                            <li>Apache ZooKeeper</li>
+                            <li>Docker</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="T2/index.html">T2</a></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t2/README.md.html">Group overview</a></li>
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t2/scope.md.html">Scope and use cases</a></li>
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t2/challenges.md.html">Distributed-systems challenges</a></li>
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t2/architecture.md.html">Architecture</a></li>
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t2/api.md.html">API documentation</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            <div id="t3" class="team">
+                <h2>T3: Real-Time Prices and System Observability</h2>
+                <h3>System: Distributed Trade Service</h3>
+                <h3>C.S. Track: Distributed Systems</h3>
+                <h3>Members: Eli Levy, Oze Botach, Shmuel Newmark</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">The other groups need current stock prices on demand and portfolio values that update as trades happen, and the operators of a system spread over many machines need to see what every part of it is doing.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">Three services. Price updates arrive through an API and are published to a compacted Kafka topic, so the latest price is always available. A market-value calculator consumes T2&#x27;s portfolio updates and publishes recalculated values for T1 to display. An observability framework collects data from every machine in the trade service and feeds Grafana dashboards.</p>
+                        <h4>Distributed-Systems Challenges</h4>
+                        <ul class="highlights">
+                            <li>Compacted Kafka topics provide a consistent, always-current view of stock prices.</li>
+                            <li>Portfolio market value is recalculated as trades happen.</li>
+                            <li>System-wide observability spans every group&#x27;s cluster.</li>
+                            <li>ZooKeeper provides concurrency control and fault tolerance.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for T3: Real-Time Prices and System Observability">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Java</li>
+                            <li>JavaScript</li>
+                            <li>Python</li>
+                            <li>Apache Kafka</li>
+                            <li>MongoDB</li>
+                            <li>PostgreSQL</li>
+                            <li>Grafana</li>
+                            <li>Apache ZooKeeper</li>
+                            <li>Docker</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="T3/index.html">T3</a></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t3/README.md.html">Group overview</a></li>
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t3/scope.md.html">Scope and use cases</a></li>
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t3/challenges.md.html">Distributed-systems challenges</a></li>
+                            <li><a href="General-4020/Distributed%20Trade%20Service/group-t3/architecture.md.html">Architecture</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            <p class="system-heading">Video Streaming Platform</p>
+            <p class="system-intro">Lets users upload videos of any size, from short clips to full-length movies, and stream them back. Videos are transcoded and segmented for adaptive-bitrate streaming, so playback adjusts to each viewer&#x27;s device and network conditions. <a href="General-4020/Video%20Streaming%20Platform/README.md.html">System overview</a></p>
+            <div id="v1" class="team">
+                <h2>V1: Video Upload and Storage</h2>
+                <h3>System: Video Streaming Platform</h3>
+                <h3>C.S. Track: Distributed Systems</h3>
+                <h3>Members: <a href="https://www.linkedin.com/in/azriel-bachrach/" style="text-decoration: none;" target="_blank" rel="noopener">Azriel Bachrach</a>, <a href="https://www.linkedin.com/in/yaakovbaker01/" style="text-decoration: none;" target="_blank" rel="noopener">Yaakov Baker</a>, <a href="https://www.linkedin.com/in/max-friedman8/" style="text-decoration: none;" target="_blank" rel="noopener">Max Friedman</a></h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">The platform&#x27;s raw uploads and transcoded videos need storage that is durable and always available, and that the other groups can use through a standard interface.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">A distributed object storage system modeled on Amazon S3. Its API matches S3&#x27;s, so clients use a standard S3 client to upload and retrieve objects. V3 stores uploaded videos here and retrieves them for streaming, and V2 pulls raw uploads, transcodes them, and stores the results back.</p>
+                        <h4>Distributed-Systems Challenges</h4>
+                        <ul class="highlights">
+                            <li>Data is replicated across multiple storage nodes for durability and availability when nodes fail.</li>
+                            <li>ZooKeeper tracks which storage nodes are alive.</li>
+                            <li>HAProxy load-balances requests across the storage service.</li>
+                            <li>Object metadata is kept in a fault-tolerant PostgreSQL database.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for V1: Video Upload and Storage">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Java</li>
+                            <li>Spring Boot</li>
+                            <li>Apache ZooKeeper</li>
+                            <li>HAProxy</li>
+                            <li>PostgreSQL</li>
+                            <li>Docker</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="V1/index.html">V1</a></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v1/README.md.html">Group overview</a></li>
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v1/scope.md.html">Scope and use cases</a></li>
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v1/challenges.md.html">Distributed-systems challenges</a></li>
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v1/architecture.md.html">Architecture</a></li>
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v1/api.md.html">API documentation</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            <div id="v2" class="team">
+                <h2>V2: Video Transcoding and Segmentation</h2>
+                <h3>System: Video Streaming Platform</h3>
+                <h3>C.S. Track: Distributed Systems</h3>
+                <h3>Members: Ephraim Crystal, Lawrence Snow, Yonatan Reiter</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">For playback quality to adapt to a viewer&#x27;s bandwidth, every video must first be transcoded into several resolutions and bitrates. That is compute-heavy work that has to keep up with uploads and survive worker failures.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">A distributed transcoding pipeline. V3&#x27;s task orchestrator sends transcoding requests for videos stored in V1&#x27;s object store. V2 retrieves each video, transcodes it into the requested resolutions and bitrates, and uploads the results back to the object store, handling many videos concurrently.</p>
+                        <h4>Distributed-Systems Challenges</h4>
+                        <ul class="highlights">
+                            <li>Transcoding tasks are distributed through RabbitMQ.</li>
+                            <li>An autoscaling workflow scales transcoding workers with the load.</li>
+                            <li>Both functional errors and container failures are detected and recovered from.</li>
+                            <li>Output is H.264 / HLS, produced with FFmpeg.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for V2: Video Transcoding and Segmentation">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Java</li>
+                            <li>RabbitMQ</li>
+                            <li>FFmpeg</li>
+                            <li>HLS</li>
+                            <li>Docker Swarm</li>
+                            <li>Docker</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="V2/index.html">V2</a></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v2/README.md.html">Group overview</a></li>
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v2/System%20Overview.pdf">System overview (PDF)</a></li>
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v2/Getting%20Started%20Guide.pdf">Getting started guide (PDF)</a></li>
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v2/scope.md.html">Scope and use cases</a></li>
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v2/challenges.md.html">Distributed-systems challenges</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            <div id="v3" class="team">
+                <h2>V3: Client Interactions and Adaptive Streaming</h2>
+                <h3>System: Video Streaming Platform</h3>
+                <h3>C.S. Track: Distributed Systems</h3>
+                <h3>Members: Gadi Polster, Eitan Remer, Chaim Schwartz</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Users need a simple website for uploading and watching videos, backed by services that stay up under many simultaneous uploads and play requests and that hand work to the rest of the platform reliably.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">A website and set of services that sit between users and the back end. Users log in, upload videos, watch upload progress, and stream their own and others&#x27; videos at three bitrates. Each upload is partitioned according to V2&#x27;s specifications and stored with its metadata, and the partitions are queued for V2 to transcode and store in V1&#x27;s object store.</p>
+                        <h4>Distributed-Systems Challenges</h4>
+                        <ul class="highlights">
+                            <li>Highly available upload and play services run behind HAProxy.</li>
+                            <li>Uploads are partitioned and queued on RabbitMQ for distributed transcoding.</li>
+                            <li>Playback is adaptive HLS streaming at three bitrates.</li>
+                            <li>Failed uploads, retries and invalid files are handled.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for V3: Client Interactions and Adaptive Streaming">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Java</li>
+                            <li>Spring Boot</li>
+                            <li>JavaScript</li>
+                            <li>RabbitMQ</li>
+                            <li>MongoDB</li>
+                            <li>HAProxy</li>
+                            <li>FFmpeg</li>
+                            <li>HLS</li>
+                            <li>Docker Swarm</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="V3/index.html">V3</a></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v3/README.md.html">Group overview</a></li>
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v3/scope.md.html">Scope and use cases</a></li>
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v3/challenges.md.html">Distributed-systems challenges</a></li>
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v3/architecture.md.html">Architecture</a></li>
+                            <li><a href="General-4020/Video%20Streaming%20Platform/group-v3/api.md.html">API documentation</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <script src="../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>CLIService · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/CLIService from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="CLIService · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/CLIService from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">CLIService</a> / <span>worker_node.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/CLIService</code>, commit <code>c6f555c31aaf</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">223 lines · 7.7 KB · <a href="worker_node.py">View raw file</a></p>
+            <pre class="code-view"><code>import requests
+import json
+import os
+import threading
+import time
+import signal
+import sys
+from enum import Enum
+
+from storage_classes.etcd_implementation import EtcdClient
+
+class TaskAction(Enum):
+    DEPLOY = &quot;deploy&quot;
+    START = &quot;start&quot;
+    STOP = &quot;stop&quot;
+
+class WorkerNode:
+    def __init__(self, worker_name):
+        self.worker_name = worker_name
+        self.etcd_client = EtcdClient()
+        self.watch_path = f&quot;/workers/{worker_name}/tasks&quot;
+        self.running = True
+        self.tasks = {}
+        # Connect to etcd
+        self.etcd_client.connect(host=&quot;127.0.0.1&quot;, port=2379)
+        print(f&quot;Worker node {worker_name} initialized and connected to etcd&quot;)
+
+    def start_watching(self):
+        &quot;&quot;&quot;Start watching for task updates in a separate thread&quot;&quot;&quot;
+        self.watch_thread = threading.Thread(target=self._watch_tasks)
+        self.watch_thread.daemon = True
+        self.watch_thread.start()
+        print(f&quot;Worker {self.worker_name} started watching for task updates&quot;)
+
+    def _watch_tasks(self):
+        &quot;&quot;&quot;Watch for changes in the etcd tasks directory&quot;&quot;&quot;
+        while self.running:
+            try:
+                # Get the watch events generator and cancel function
+                event_iterator, cancel = self.etcd_client.client.watch_prefix(self.watch_path)
+                
+                # Process events from the watch iterator
+                for response in event_iterator:
+                    try:
+                        self._handle_task_update(response)
+                    except Exception as e:
+                        print(f&quot;Error handling event: {e}&quot;)
+            except Exception as e:
+                print(f&quot;Error watching tasks: {e}&quot;)
+                time.sleep(1)  # Prevent tight loop on error
+
+    def _handle_task_update(self, event):
+        &quot;&quot;&quot;Handle updates to task status&quot;&quot;&quot;
+        try:
+            # Extract key and value from the event
+            key = event.key.decode(&#x27;utf-8&#x27;)
+            value = event.value.decode(&#x27;utf-8&#x27;)
+            
+            # Extract task name from the path
+            path_parts = key.split(&#x27;/&#x27;)
+            if len(path_parts) &lt; 4:  # Ensure we have enough path parts
+                print(f&quot;Invalid path structure: {key}&quot;)
+                return
+                
+            task_name = path_parts[-1]
+            
+            # Parse the JSON value
+            task_data = json.loads(value)
+            
+            # Get the action
+            action_str = task_data.get(&#x27;action&#x27;)
+            if not action_str:
+                print(f&quot;No action specified in task data: {task_data}&quot;)
+                return
+                
+            action = TaskAction(action_str)
+            
+            print(f&quot;Received {action.value} action for task {task_name}&quot;)
+            
+            # Process the action
+            if action == TaskAction.DEPLOY:
+                self._deploy_task(task_name, task_data)
+            elif action == TaskAction.START:
+                self._start_task(task_name)
+            elif action == TaskAction.STOP:
+                self._stop_task(task_name)
+        except Exception as e:
+            print(f&quot;Error handling task update: {e}&quot;)
+
+    def _deploy_task(self, task_name, task_data):
+        &quot;&quot;&quot;Deploy a new task&quot;&quot;&quot;
+        print(f&quot;Deploying task: {task_name}&quot;)
+        try:
+            # Extract required information from task_data
+            image_url = task_data.get(&#x27;image_url&#x27;)
+            if not image_url:
+                raise ValueError(&quot;No image URL provided in task data&quot;)
+                
+            # Store task information
+            self.tasks[task_name] = {
+                &#x27;image_url&#x27;: image_url,
+                &#x27;status&#x27;: &#x27;deployed&#x27;,
+                &#x27;resources&#x27;: task_data.get(&#x27;expected_usage&#x27;, {})
+            }
+            
+            # Update current usage in etcd
+            current_usage = {
+                &quot;current_usage&quot;: self.tasks[task_name][&#x27;resources&#x27;]
+            }
+            self.etcd_client.put(
+                f&quot;/workers/{self.worker_name}/current_usage&quot;,
+                json.dumps(current_usage)
+            )
+            
+            print(f&quot;Successfully deployed task: {task_name}&quot;)
+        except Exception as e:
+            print(f&quot;Error deploying task {task_name}: {e}&quot;)
+
+    def _start_task(self, task_name):
+        &quot;&quot;&quot;Start a deployed task&quot;&quot;&quot;
+        print(f&quot;Starting task: {task_name}&quot;)
+        if task_name not in self.tasks:
+            print(f&quot;Task {task_name} not deployed&quot;)
+            return
+        
+        try:
+            # Update task status
+            self.tasks[task_name][&#x27;status&#x27;] = &#x27;running&#x27;
+            print(f&quot;Successfully started task: {task_name}&quot;)
+        except Exception as e:
+            print(f&quot;Error starting task {task_name}: {e}&quot;)
+
+    def _stop_task(self, task_name):
+        &quot;&quot;&quot;Stop a running task&quot;&quot;&quot;
+        print(f&quot;Stopping task: {task_name}&quot;)
+        if task_name not in self.tasks:
+            print(f&quot;Task {task_name} not deployed&quot;)
+            return
+        
+        try:
+            # Update task status
+            self.tasks[task_name][&#x27;status&#x27;] = &#x27;stopped&#x27;
+            print(f&quot;Successfully stopped task: {task_name}&quot;)
+        except Exception as e:
+            print(f&quot;Error stopping task {task_name}: {e}&quot;)
+
+    def stop(self):
+        &quot;&quot;&quot;Stop the worker node&quot;&quot;&quot;
+        print(f&quot;Stopping worker node {self.worker_name}&quot;)
+        self.running = False
+        if hasattr(self, &#x27;watch_thread&#x27;):
+            self.watch_thread.join(timeout=2)
+        print(f&quot;Worker node {self.worker_name} stopped&quot;)
+
+    def register_with_etcd(self):
+        &quot;&quot;&quot;Register this worker with etcd&quot;&quot;&quot;
+        try:
+            # Set default specs if not already set
+            specs_path = f&quot;/workers/{self.worker_name}/specs&quot;
+            specs_exists = self.etcd_client.get(specs_path)
+            
+            if not specs_exists:
+                default_specs = {
+                    &quot;specs&quot;: {
+                        &quot;cpu&quot;: 4,
+                        &quot;ram&quot;: 8,
+                        &quot;disk&quot;: 100
+                    }
+                }
+                self.etcd_client.put(specs_path, json.dumps(default_specs))
+                print(f&quot;Registered worker {self.worker_name} with default specs&quot;)
+            else:
+                print(f&quot;Worker {self.worker_name} already registered&quot;)
+                
+            # Initialize current usage if not set
+            usage_path = f&quot;/workers/{self.worker_name}/current_usage&quot;
+            usage_exists = self.etcd_client.get(usage_path)
+            
+            if not usage_exists:
+                default_usage = {
+                    &quot;current_usage&quot;: {
+                        &quot;cpu&quot;: 0,
+                        &quot;ram&quot;: 0,
+                        &quot;disk&quot;: 0
+                    }
+                }
+                self.etcd_client.put(usage_path, json.dumps(default_usage))
+                print(f&quot;Initialized current usage for worker {self.worker_name}&quot;)
+        except Exception as e:
+            print(f&quot;Error registering worker with etcd: {e}&quot;)
+
+def signal_handler(sig, frame):
+    &quot;&quot;&quot;Handle termination signals&quot;&quot;&quot;
+    print(&quot;Received termination signal, shutting down...&quot;)
+    if worker:
+        worker.stop()
+    sys.exit(0)
+
+if __name__ == &quot;__main__&quot;:
+    # Register signal handlers for graceful shutdown
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
+    
+    # Get worker name from environment or use default
+    worker_name = os.environ.get(&quot;WORKER_NAME&quot;, &quot;worker1&quot;)
+    
+    # Create and start worker
+    worker = WorkerNode(worker_name)
+    
+    # Register with etcd
+    worker.register_with_etcd()
+    
+    # Start watching for tasks
+    worker.start_watching()
+    
+    print(f&quot;Worker node {worker_name} running. Press Ctrl+C to stop.&quot;)
+    
+    # Keep the main thread running
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        worker.stop()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

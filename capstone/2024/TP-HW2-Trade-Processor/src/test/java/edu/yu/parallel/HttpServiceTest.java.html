@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>TP-HW2-Trade-Processor · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/TP-HW2-Trade-Processor from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="TP-HW2-Trade-Processor · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/TP-HW2-Trade-Processor from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../index.html">
+                    <img src="../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../index.html">TP-HW2-Trade-Processor</a> / <a href="../../../../../index.html">src</a> / <a href="../../../../index.html">test</a> / <a href="../../../index.html">java</a> / <a href="../../index.html">edu</a> / <a href="../index.html">yu</a> / <a href="index.html">parallel</a> / <span>HttpServiceTest.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/TP-HW2-Trade-Processor</code>, commit <code>9e5fb01c6427</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">367 lines · 13.6 KB · <a href="HttpServiceTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.parallel;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.util.concurrent.TimeUnit;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.Nested;
+
+import edu.yu.parallel.Impl.BrokerServiceImpl;
+import edu.yu.parallel.Impl.BrokerageImpl;
+
+@Timeout(value = 10, unit = TimeUnit.SECONDS)
+public class HttpServiceTest {
+    private static final Logger logger = LogManager.getLogger(FunctionalityTest.class);
+    private static final String host = &quot;localhost&quot;;
+    private static final int port = 8025;
+
+    private StockPrices stockPrices;
+    private Brokerage brokerage;
+    private TradeServer tradeServer;
+    private HttpClient httpClient;
+
+    private static HttpRequest request(String method, String endpoint)
+            throws URISyntaxException, MalformedURLException {
+        return HttpRequest.newBuilder()
+                .uri(new URL(&quot;http://&quot; + host + &quot;:&quot; + port + endpoint).toURI())
+                .setHeader(&quot;Content-type&quot;, &quot;text/json&quot;)
+                .method(method, BodyPublishers.noBody())
+                .build();
+    }
+
+    private JSONObject extractJsonObject(String body) {
+        return assertDoesNotThrow(() -&gt; {
+            logger.info(&quot;HTTP body: {}&quot;, body);
+            var json = new JSONObject(body);
+            return json;
+        });
+    }
+
+    @BeforeAll
+    static void beforeAll() throws IOException {
+    }
+
+    @AfterAll
+    static void afterAll() {
+    }
+
+    @BeforeEach
+    void beforeEach() throws IOException {
+        var stocks = new StockReader(&quot;stocks.csv&quot;).getStockList();
+        stockPrices = new StockPrices(stocks);
+        brokerage = new BrokerageImpl(stocks, stockPrices);
+        tradeServer = new TradeServer(port, 10, new BrokerServiceImpl(brokerage));
+        tradeServer.start();
+        httpClient = HttpClient.newHttpClient();
+    }
+
+    @AfterEach
+    void afterEach() {
+        tradeServer.stop(1);
+    }
+
+    @Test
+    @DisplayName(&quot;/prices&quot;)
+    public void prices_endpoint() throws URISyntaxException, IOException, InterruptedException {
+        var request = request(&quot;GET&quot;, &quot;/prices&quot;);
+        var response = httpClient.send(request, BodyHandlers.ofString());
+        logger.info(&quot;HTTP body: {}&quot;, response.body());
+
+        assertEquals(HttpURLConnection.HTTP_OK, response.statusCode());
+
+        // could be an array or an object
+        if (response.body().startsWith(&quot;[&quot;)) {
+            logger.info(&quot;JSON: {}&quot;, new JSONArray(response.body()));
+        } else {
+            extractJsonObject(response.body());
+        }
+    }
+
+    @Test
+    @DisplayName(&quot;/register&quot;)
+    public void register_client_endpoint() throws URISyntaxException, IOException, InterruptedException {
+        var request = request(&quot;POST&quot;, &quot;/register?clientId=Bob&amp;funds=1000&quot;);
+        var response = httpClient.send(request, BodyHandlers.ofString());
+        assertEquals(HttpURLConnection.HTTP_OK, response.statusCode());
+        extractJsonObject(response.body()); // check valid JSON
+    }
+
+    @Test
+    @DisplayName(&quot;/register a duplicate client&quot;)
+    public void resgister_client_endpoint_duplicate() throws URISyntaxException, IOException, InterruptedException {
+        brokerage.registerClient(&quot;Bob&quot;, 1000);
+
+        var request = request(&quot;POST&quot;, &quot;/register?clientId=Bob&amp;funds=1000&quot;);
+        var response = httpClient.send(request, BodyHandlers.ofString());
+        assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, response.statusCode());
+    }
+
+    @Nested
+    class BuyStock {
+
+        @BeforeEach
+        public void register_clients() {
+            brokerage.registerClient(&quot;Bob&quot;, 100000);
+            brokerage.registerClient(&quot;Alice&quot;, 500);
+        }
+
+        @Test
+        @DisplayName(&quot;/buy stock shares for registered client&quot;)
+        public void buy_stock_shares_for_registered_client()
+                throws URISyntaxException, IOException, InterruptedException {
+            var clientId = &quot;Bob&quot;;
+            var symbol = &quot;INTC&quot;;
+            int shares = 10;
+
+            var querystr = String.format(&quot;?clientId=%s&amp;symbol=%s&amp;shares=%d&quot;,
+                    clientId, symbol, shares);
+
+            var request = request(&quot;POST&quot;, &quot;/buy&quot; + querystr);
+            var response = httpClient.send(request, BodyHandlers.ofString());
+            assertEquals(HttpURLConnection.HTTP_OK, response.statusCode());
+            extractJsonObject(response.body()); // check valid JSON
+        }
+
+        @Test
+        @DisplayName(&quot;/buy stock with insufficient funds&quot;)
+        public void buy_stock_with_insufficient_funds() throws URISyntaxException, IOException, InterruptedException {
+            var clientId = &quot;Alice&quot;;
+            var symbol = &quot;IBM&quot;;
+            int shares = 10;
+
+            var querystr = String.format(&quot;?clientId=%s&amp;symbol=%s&amp;shares=%d&quot;,
+                    clientId, symbol, shares);
+
+            var request = request(&quot;POST&quot;, &quot;/buy&quot; + querystr);
+            var response = httpClient.send(request, BodyHandlers.ofString());
+            assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, response.statusCode());
+        }
+
+        @Test
+        @DisplayName(&quot;/buy stock with insufficient_shares&quot;)
+        public void buy_stock_with_insufficient_shares() throws URISyntaxException, IOException, InterruptedException {
+            var clientId = &quot;Bob&quot;;
+            var symbol = &quot;INTC&quot;;
+            int shares = 1001;
+
+            var querystr = String.format(&quot;?clientId=%s&amp;symbol=%s&amp;shares=%d&quot;,
+                    clientId, symbol, shares);
+
+            var request = request(&quot;POST&quot;, &quot;/buy&quot; + querystr);
+            var response = httpClient.send(request, BodyHandlers.ofString());
+            assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, response.statusCode());
+        }
+
+        @Test
+        @DisplayName(&quot;/buy stock for unregistered client&quot;)
+        public void buy_stock_for_unregistered_client() throws URISyntaxException, IOException, InterruptedException {
+            var clientId = &quot;Akiva&quot;;
+            var symbol = &quot;INTC&quot;;
+            int shares = 10;
+
+            var querystr = String.format(&quot;?clientId=%s&amp;symbol=%s&amp;shares=%d&quot;,
+                    clientId, symbol, shares);
+
+            var request = request(&quot;POST&quot;, &quot;/buy&quot; + querystr);
+            var response = httpClient.send(request, BodyHandlers.ofString());
+            assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, response.statusCode());
+        }
+
+        @Test
+        @DisplayName(&quot;/buy stock with invalid symbol&quot;)
+        public void buy_stock_with_invalid_symbol() throws URISyntaxException, IOException, InterruptedException {
+            var clientId = &quot;Bob&quot;;
+            var symbol = &quot;XXX&quot;;
+            int shares = 10;
+
+            var querystr = String.format(&quot;?clientId=%s&amp;symbol=%s&amp;shares=%d&quot;,
+                    clientId, symbol, shares);
+
+            var request = request(&quot;POST&quot;, &quot;/buy&quot; + querystr);
+            var response = httpClient.send(request, BodyHandlers.ofString());
+            assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, response.statusCode());
+        }
+
+    }
+
+    @Nested
+    class SellStock {
+
+        @BeforeEach
+        public void register_clients_and_buy() {
+            brokerage.registerClient(&quot;Bob&quot;, 1000);
+            brokerage.registerClient(&quot;Alice&quot;, 500);
+
+            brokerage.buyShares(&quot;Alice&quot;, &quot;INTC&quot;, 10);
+        }
+
+        @Test
+        @DisplayName(&quot;/sell stock shares for regsitered client&quot;)
+        public void sell_stock_shares_for_registered_client()
+                throws URISyntaxException, IOException, InterruptedException {
+            var clientId = &quot;Alice&quot;;
+            var symbol = &quot;INTC&quot;;
+            int shares = 5;
+
+            var querystr = String.format(&quot;?clientId=%s&amp;symbol=%s&amp;shares=%d&quot;,
+                    clientId, symbol, shares);
+
+            var request = request(&quot;POST&quot;, &quot;/sell&quot; + querystr);
+            var response = httpClient.send(request, BodyHandlers.ofString());
+            assertEquals(HttpURLConnection.HTTP_OK, response.statusCode());
+            extractJsonObject(response.body()); // Check valid JSON
+        }
+
+        @Test
+        @DisplayName(&quot;/sell unowned stock shares&quot;)
+        public void sell_unowned_stock_shares() throws URISyntaxException, IOException, InterruptedException {
+            var clientId = &quot;Alice&quot;;
+            var symbol = &quot;INTC&quot;;
+            int shares = 11;
+
+            var querystr = String.format(&quot;?clientId=%s&amp;symbol=%s&amp;shares=%d&quot;,
+                    clientId, symbol, shares);
+
+            var request = request(&quot;POST&quot;, &quot;/sell&quot; + querystr);
+            var response = httpClient.send(request, BodyHandlers.ofString());
+            assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, response.statusCode());
+        }
+
+        @Test
+        @DisplayName(&quot;/sell stock for unregistered client&quot;)
+        public void sell_stock_for_unregistered_client() throws URISyntaxException, IOException, InterruptedException {
+            var clientId = &quot;Akiva&quot;;
+            var symbol = &quot;INTC&quot;;
+            int shares = 10;
+
+            var querystr = String.format(&quot;?clientId=%s&amp;symbol=%s&amp;shares=%d&quot;,
+                    clientId, symbol, shares);
+
+            var request = request(&quot;POST&quot;, &quot;/sell&quot; + querystr);
+            var response = httpClient.send(request, BodyHandlers.ofString());
+            assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, response.statusCode());
+        }
+
+        @Test
+        @DisplayName(&quot;/sell stock with invalid symbol&quot;)
+        public void sell_stock_with_invalid_symbol() throws URISyntaxException, IOException, InterruptedException {
+            var clientId = &quot;Aliva&quot;;
+            var symbol = &quot;XXX&quot;;
+            int shares = 10;
+
+            var querystr = String.format(&quot;?clientId=%s&amp;symbol=%s&amp;shares=%d&quot;,
+                    clientId, symbol, shares);
+
+            var request = request(&quot;POST&quot;, &quot;/sell&quot; + querystr);
+            var response = httpClient.send(request, BodyHandlers.ofString());
+            assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, response.statusCode());
+        }
+
+    }
+
+    @Nested
+    class GetPortfolio {
+
+        @BeforeEach
+        public void register_clients_and_buy() {
+            brokerage.registerClient(&quot;Bob&quot;, 1000);
+            brokerage.registerClient(&quot;Alice&quot;, 500);
+
+            brokerage.buyShares(&quot;Alice&quot;, &quot;INTC&quot;, 3);
+            brokerage.buyShares(&quot;Alice&quot;, &quot;VZ&quot;, 5);
+            brokerage.buyShares(&quot;Bob&quot;, &quot;IBM&quot;, 2);
+        }
+
+        @Test
+        @DisplayName(&quot;/portfolio endpoint&quot;)
+        public void get_portfolio_for_registered_client() throws URISyntaxException, IOException, InterruptedException {
+            var clientId = &quot;Alice&quot;;
+
+            var querystr = String.format(&quot;?clientId=%s&quot;, clientId);
+
+            var request = request(&quot;GET&quot;, &quot;/portfolio&quot; + querystr);
+            var response = httpClient.send(request, BodyHandlers.ofString());
+            assertEquals(HttpURLConnection.HTTP_OK, response.statusCode());
+            extractJsonObject(response.body()); // check valid JSON
+        }
+
+        @Test
+        @DisplayName(&quot;/portfolio for unregistered client&quot;)
+        public void get_portfolio_for_unregistered_client()
+                throws URISyntaxException, IOException, InterruptedException {
+            var clientId = &quot;Akiva&quot;;
+
+            var querystr = String.format(&quot;?clientId=%s&quot;, clientId);
+
+            var request = request(&quot;GET&quot;, &quot;/portfolio&quot; + querystr);
+            var response = httpClient.send(request, BodyHandlers.ofString());
+            assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, response.statusCode());
+        }
+
+    }
+
+    @Nested
+    class GetMarketValue {
+
+        @BeforeEach
+        public void register_clients_and_buy() {
+            brokerage.registerClient(&quot;Bob&quot;, 1000);
+            brokerage.registerClient(&quot;Alice&quot;, 500);
+
+            brokerage.buyShares(&quot;Alice&quot;, &quot;INTC&quot;, 3);
+            brokerage.buyShares(&quot;Alice&quot;, &quot;VZ&quot;, 5);
+            brokerage.buyShares(&quot;Bob&quot;, &quot;IBM&quot;, 2);
+        }
+
+        @Test
+        @DisplayName(&quot;/marketvalue endpoint&quot;)
+        public void get_market_value_for_registered_client()
+                throws URISyntaxException, IOException, InterruptedException {
+            var clientId = &quot;Alice&quot;;
+
+            var querystr = String.format(&quot;?clientId=%s&quot;, clientId);
+
+            var request = request(&quot;GET&quot;, &quot;/marketvalue&quot; + querystr);
+            var response = httpClient.send(request, BodyHandlers.ofString());
+            var jsonObject = extractJsonObject(response.body());
+
+            assertEquals(HttpURLConnection.HTTP_OK, response.statusCode());
+
+            String key = jsonObject.keys().next(); // Get the first key
+            assertEquals(500, jsonObject.getDouble(key), 0.01);
+        }
+
+        @Test
+        @DisplayName(&quot;/marketvalue for unregistered client&quot;)
+        public void get_market_value_for_unregistered_client()
+                throws URISyntaxException, IOException, InterruptedException {
+            var clientId = &quot;Akiva&quot;;
+
+            var querystr = String.format(&quot;?clientId=%s&quot;, clientId);
+
+            var request = request(&quot;GET&quot;, &quot;/marketvalue&quot; + querystr);
+            var response = httpClient.send(request, BodyHandlers.ofString());
+            assertEquals(HttpURLConnection.HTTP_BAD_REQUEST, response.statusCode());
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../main.js"></script>
+</body>
+
+</html>

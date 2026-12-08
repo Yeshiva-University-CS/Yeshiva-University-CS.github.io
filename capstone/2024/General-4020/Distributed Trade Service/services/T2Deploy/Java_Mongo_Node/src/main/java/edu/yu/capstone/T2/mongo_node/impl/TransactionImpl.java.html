@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../../../../../../index.html">General-4020</a> / <a href="../../../../../../../../../../../../index.html">Distributed Trade Service</a> / <a href="../../../../../../../../../../../index.html">services</a> / <a href="../../../../../../../../../../index.html">T2Deploy</a> / <a href="../../../../../../../../../index.html">Java_Mongo_Node</a> / <a href="../../../../../../../../index.html">src</a> / <a href="../../../../../../../index.html">main</a> / <a href="../../../../../../index.html">java</a> / <a href="../../../../../index.html">edu</a> / <a href="../../../../index.html">yu</a> / <a href="../../../index.html">capstone</a> / <a href="../../index.html">T2</a> / <a href="../index.html">mongo_node</a> / <a href="index.html">impl</a> / <span>TransactionImpl.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">638 lines · 36.1 KB · <a href="TransactionImpl.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.T2.mongo_node.impl;
+
+import com.mongodb.MongoWriteException;
+import com.mongodb.client.*;
+import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.UpdateOptions;
+import com.mongodb.client.model.Updates;
+import com.mongodb.client.result.UpdateResult;
+
+import edu.yu.capstone.T2.mongo_node.*;
+import edu.yu.capstone.T2.mongo_node.MongoDBSchema.KeyNames;
+
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.clients.producer.RecordMetadata;
+import org.bson.BSONObject;
+import org.bson.Document;
+import org.bson.conversions.Bson;
+
+import javax.print.Doc;
+import javax.xml.crypto.dsig.keyinfo.KeyName;
+
+import java.util.Date;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+public class TransactionImpl extends RepositoryPatternBase {
+
+        MongoDatabase mongoDb;
+        String mongoURI;
+        String queryDB = &quot;QueryDB&quot;;
+        Logger logger = Logger.getLogger(TransactionImpl.class.getName());
+        private KafkaProducer&lt;String, String&gt; kafkaProducer;
+
+        public TransactionImpl(String URI, KafkaProducer&lt;String, String&gt; kafkaProducer) {
+                super(URI, kafkaProducer);
+                this.kafkaProducer = kafkaProducer;
+                this.queryDB = &quot;QueryDB&quot;;
+                this.mongoURI = URI;
+                // this.logger.setLevel(Level.WARNING);
+
+                connect();
+        }
+
+        /**
+         * Initiate this Objects connection to mongo and sets the mongoDB variable
+         *
+         */
+        @Override
+        public void connect() {
+                MongoClient mongoClient = MongoClients.create(mongoURI);
+                mongoDb = mongoClient.getDatabase(queryDB);
+                logger.info(&quot;Reconnected to MongoDB successfully.&quot;);
+                // try {
+                // // Close the existing client connection if it exists
+                // if (mongoClient != null) {
+                // mongoClient.close();
+                // }
+                //
+                // // Re-establish the connection using the stored URI
+                // mongoClient = MongoConnectionManager.getClient(mongoURI);
+                // mongoDb = mongoClient.getDatabase(queryDB);
+                // logger.info(&quot;Reconnected to MongoDB successfully.&quot;);
+                //
+                // // Reinitialize collections
+                // this.stockInventory =
+                // mongoDb.getCollection(MongoDBSchema.STOCK_INVENTORY.getTableName());
+                // this.stageStockInventory =
+                // mongoDb.getCollection(MongoDBSchema.STAGE_STOCK_INVENTORY.getTableName());
+                // this.clientPortfolio =
+                // mongoDb.getCollection(MongoDBSchema.CLIENT_PORTFOLIO.getTableName());
+                // this.stageClientPortfolio =
+                // mongoDb.getCollection(MongoDBSchema.STAGE_CLIENT_PORTFOLIO.getTableName());
+                // this.transactions =
+                // mongoDb.getCollection(MongoDBSchema.TRANSACTIONS.getTableName());
+                //
+                // logger.info(&quot;MongoDB collections reinitialized successfully.&quot;);
+                //
+                // } catch (Exception e) {
+                // logger.severe(&quot;Failed to reconnect to MongoDB: &quot; + e.getMessage());
+                // }
+        }
+
+        @Override
+        protected boolean stageBrokerBuy(TransactionDetails tx) {
+                MongoCollection&lt;Document&gt; stockInventory = mongoDb
+                                .getCollection(MongoDBSchema.STOCK_INVENTORY.getTableName());
+                MongoCollection&lt;Document&gt; stageStockInventory = mongoDb
+                                .getCollection(MongoDBSchema.STAGE_STOCK_INVENTORY.getTableName());
+                MongoCollection&lt;Document&gt; transactions = mongoDb
+                                .getCollection(MongoDBSchema.TRANSACTIONS.getTableName());
+
+                // 1. Check if stock exists
+                Document stock = stockInventory
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker())).first();
+                if (stock == null) {
+                        logger.info(&quot;stock not found&quot;);
+                        return false;
+                }
+
+                // Check if txn is in transactions or staged
+                Document inStaged = stageStockInventory
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                Document inTransactions = transactions
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                if (inStaged != null || inTransactions != null) {
+                        return true;
+                }
+
+                // 2. Deduct stock from the inventory
+                try {
+                        stockInventory.updateOne(Filters.eq(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker()),
+                                        Updates.inc(MongoDBSchema.KeyNames.QUANTITY.getKeyName(),
+                                                        -tx.getStockAmount()));
+                } catch (MongoWriteException e) {
+                        logger.info(&quot;Insufficient stock. FAIL\n&quot;);
+                        return false;
+                }
+                // 3. stage transaction in stageStockInventory
+                Document stagedTXN = new Document(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID())
+                                .append(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker())
+                                .append(MongoDBSchema.KeyNames.QUANTITY.getKeyName(), tx.getStockAmount())
+                                .append(MongoDBSchema.KeyNames.BUY_SELL.getKeyName(), MongoDBSchema.KeyNames.BUY)
+                                .append(MongoDBSchema.KeyNames.TIMESTAMP.getKeyName(), new Date())
+                                .append(MongoDBSchema.KeyNames.LAST_UPDATED.getKeyName(), new Date());
+
+                stageStockInventory.insertOne(stagedTXN);
+                return true;
+        }
+
+        @Override
+        protected boolean stageClientBuy(TransactionDetails tx) {
+                MongoCollection&lt;Document&gt; clientPortfolio = mongoDb
+                                .getCollection(MongoDBSchema.CLIENT_PORTFOLIO.getTableName());
+                MongoCollection&lt;Document&gt; stageClientPortfolio = mongoDb
+                                .getCollection(MongoDBSchema.STAGE_CLIENT_PORTFOLIO.getTableName());
+                MongoCollection&lt;Document&gt; transactions = mongoDb
+                                .getCollection(MongoDBSchema.TRANSACTIONS.getTableName());
+
+                // 1. check if client exists (left in for two separate errors)
+                Document client = clientPortfolio
+                                .find(Filters.eq(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(), tx.getClientID()))
+                                .first();
+                if (client == null) {
+                        logger.info(&quot;client not found&quot;);
+                        return false;
+                }
+
+                // Check if txn is in transactions or staged
+                Document inStaged = stageClientPortfolio
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                Document inTransactions = transactions
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                if (inStaged != null || inTransactions != null) {
+                        return true;
+                }
+
+                try {
+                        // remove the money from clients account
+                        clientPortfolio.updateOne(Filters.and(
+                                        Filters.eq(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(), tx.getClientID()),
+                                        Filters.eq(MongoDBSchema.KeyNames.TICKER.getKeyName(),
+                                                        MongoDBSchema.KeyNames.CASH)),
+                                        Updates.inc(MongoDBSchema.KeyNames.QUANTITY.getKeyName(),
+                                                        -tx.getDollarValue()));
+                } catch (MongoWriteException e) {
+                        logger.info(&quot;Insufficient funds. FAIL\n&quot;);
+                        return false;
+                }
+
+                Document stagedTXN = new Document(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID())
+                                .append(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(), tx.getClientID())
+                                .append(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker())
+                                .append(MongoDBSchema.KeyNames.QUANTITY.getKeyName(), tx.getStockAmount())
+                                .append(MongoDBSchema.KeyNames.BUY_SELL.getKeyName(), MongoDBSchema.KeyNames.BUY)
+                                .append(MongoDBSchema.KeyNames.PRICE.getKeyName(), tx.getDollarValue())
+                                .append(MongoDBSchema.KeyNames.TIMESTAMP.getKeyName(), new Date())
+                                .append(MongoDBSchema.KeyNames.LAST_UPDATED.getKeyName(), new Date());
+
+                stageClientPortfolio.insertOne(stagedTXN);
+                return true;
+        }
+
+        @Override
+        protected void commitBrokerBuy(TransactionDetails tx) {
+                MongoCollection&lt;Document&gt; stageStockInventory = mongoDb
+                                .getCollection(MongoDBSchema.STAGE_STOCK_INVENTORY.getTableName());
+
+                // 1. Check if txn in staged
+                Document txn = stageStockInventory
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                if (txn == null) {
+                        logger.warning(&quot;TXN not in staged&quot;);
+                }
+                // remove from staged table, it has been completed
+                try {
+                        stageStockInventory.deleteOne(
+                                        Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()));
+                } catch (MongoWriteException e) {
+                        logger.severe(&quot;error removing tx from staged&quot;);
+                }
+        }
+
+        @Override
+        protected void commitClientBuy(TransactionDetails tx) {
+                MongoCollection&lt;Document&gt; stageClientPortfolio = mongoDb
+                                .getCollection(MongoDBSchema.STAGE_CLIENT_PORTFOLIO.getTableName());
+                MongoCollection&lt;Document&gt; clientPortfolio = mongoDb
+                                .getCollection(MongoDBSchema.CLIENT_PORTFOLIO.getTableName());
+                MongoCollection&lt;Document&gt; transactions = mongoDb
+                                .getCollection(MongoDBSchema.TRANSACTIONS.getTableName());
+                // check if txn in staged
+                Document txn = stageClientPortfolio
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                if (txn == null) {
+                        logger.warning(&quot;TXN not in staged&quot;);
+                        throw new IllegalArgumentException(&quot;TXN not in staged&quot;);
+                }
+
+                // remove from staged
+                try {
+                        stageClientPortfolio.deleteOne(
+                                        Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()));
+                } catch (MongoWriteException e) {
+                        logger.warning(&quot;ERROR removing from staged&quot;);
+                }
+
+                // add stock to clientPortfolio,
+                try {
+                        // Assuming clientPortfolio is already defined and initialized
+                        // MongoCollection&lt;Document&gt;
+                        UpdateResult result = clientPortfolio.updateOne(Filters.and(
+                                        Filters.eq(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(), tx.getClientID()),
+                                        Filters.eq(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker())),
+                                        Updates.combine(Updates.inc(MongoDBSchema.KeyNames.QUANTITY.getKeyName(),
+                                                        tx.getStockAmount()), Updates.set(&quot;lastUpdated&quot;, new Date()), // Set
+                                                                                                                      // the
+                                                                                                                      // last
+                                                                                                                      // updated
+                                                                                                                      // time
+                                                                                                                      // to
+                                                                                                                      // the
+                                                                                                                      // current
+                                                                                                                      // date
+                                                                                                                      // and
+                                                                                                                      // time
+                                                        Updates.set(&quot;timestamp&quot;, new Date())));
+
+                        // Insert a new row if necessary
+                        if (result.getModifiedCount() == 0) { // Check if no documents were updated
+                                Document row = new Document(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(),
+                                                tx.getClientID())
+                                                                .append(MongoDBSchema.KeyNames.TICKER.getKeyName(),
+                                                                                tx.getTicker())
+                                                                .append(MongoDBSchema.KeyNames.QUANTITY.getKeyName(),
+                                                                                tx.getStockAmount())
+                                                                .append(&quot;lastUpdated&quot;, new Date())
+                                                                .append(&quot;timestamp&quot;, new Date()); // Add a last updated
+                                                                                                  // field with the
+                                                                                                  // current date and
+                                                                                                  // time
+                                clientPortfolio.insertOne(row);
+                        }
+                } catch (MongoWriteException e) {
+                        logger.info(&quot;error adding the stock to clientPortfolio&quot;);
+                }
+
+                postToKafka(tx);
+
+                // Also add this tx to the tx table
+                Document transaction = new Document(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID())
+                                .append(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(), tx.getClientID())
+                                .append(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker())
+                                .append(MongoDBSchema.KeyNames.QUANTITY.getKeyName(), tx.getStockAmount())
+                                .append(MongoDBSchema.KeyNames.BUY_SELL.getKeyName(), MongoDBSchema.KeyNames.BUY)
+                                .append(MongoDBSchema.KeyNames.PRICE.getKeyName(), tx.getDollarValue())
+                                .append(MongoDBSchema.KeyNames.TIMESTAMP.getKeyName(), new Date())
+                                .append(MongoDBSchema.KeyNames.LAST_UPDATED.getKeyName(), new Date());
+                transactions.insertOne(transaction);
+        }
+
+        @Override
+        protected boolean stageBrokerSell(TransactionDetails tx) {
+                MongoCollection&lt;Document&gt; stockInventory = mongoDb
+                                .getCollection(MongoDBSchema.STOCK_INVENTORY.getTableName());
+                MongoCollection&lt;Document&gt; stageStockInventory = mongoDb
+                                .getCollection(MongoDBSchema.STAGE_STOCK_INVENTORY.getTableName());
+                MongoCollection&lt;Document&gt; transactions = mongoDb
+                                .getCollection(MongoDBSchema.TRANSACTIONS.getTableName());
+                // check stock exists
+                Document stock = stockInventory
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker())).first();
+                if (stock == null) {
+                        logger.warning(&quot;Stock not found&quot;);
+                        return false;
+                }
+
+                // Check if txn is in transactions or staged
+                Document inStaged = stageStockInventory
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                Document inTransactions = transactions
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                if (inStaged != null || inTransactions != null) {
+                        return true;
+                }
+
+                // ensure there is enough stock
+                if ((Integer) stock.get(MongoDBSchema.KeyNames.QUANTITY.getKeyName()) &lt; tx.getStockAmount()) {
+                        return false;
+                }
+
+                // add to staging table
+                Document txn = new Document(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID())
+                                .append(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker())
+                                .append(MongoDBSchema.KeyNames.QUANTITY.getKeyName(), tx.getStockAmount())
+                                .append(MongoDBSchema.KeyNames.BUY_SELL.getKeyName(), MongoDBSchema.KeyNames.SELL)
+                                .append(MongoDBSchema.KeyNames.TIMESTAMP.getKeyName(), new Date())
+                                .append(MongoDBSchema.KeyNames.LAST_UPDATED.getKeyName(), new Date());
+                stageStockInventory.insertOne(txn);
+                return true;
+        }
+
+        @Override
+        protected boolean stageClientSell(TransactionDetails tx) {
+                MongoCollection&lt;Document&gt; stageClientPortfolio = mongoDb
+                                .getCollection(MongoDBSchema.STAGE_CLIENT_PORTFOLIO.getTableName());
+                MongoCollection&lt;Document&gt; clientPortfolio = mongoDb
+                                .getCollection(MongoDBSchema.CLIENT_PORTFOLIO.getTableName());
+                MongoCollection&lt;Document&gt; transactions = mongoDb
+                                .getCollection(MongoDBSchema.TRANSACTIONS.getTableName());
+
+                // Check if txn is in transactions or staged
+                Document inStaged = stageClientPortfolio
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                Document inTransactions = transactions
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                if (inStaged != null || inTransactions != null) {
+                        return true;
+                }
+
+                // check if client exists and if client owns stock
+                Document client_ticker = clientPortfolio
+                                .find(Filters.and(
+                                                Filters.eq(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(),
+                                                                tx.getClientID()),
+                                                Filters.eq(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker())))
+                                .first();
+                if (client_ticker == null) {
+                        return false;
+                }
+
+                // remove from clientPortfolio, autofails if any issues
+                try {
+                    clientPortfolio.updateOne(Filters.and(
+                        Filters.eq(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(), tx.getClientID()),
+                        Filters.eq(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker())),
+                    Updates.inc(MongoDBSchema.KeyNames.QUANTITY.getKeyName(), -tx.getStockAmount()));
+                } catch (MongoWriteException e) {
+                        logger.info(&quot;Insufficient stock owned. FAIL\n&quot;);
+                        return false;
+                }
+
+                // add to staging
+                Document txn = new Document(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID())
+                                .append(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(), tx.getClientID())
+                                .append(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker())
+                                .append(MongoDBSchema.KeyNames.QUANTITY.getKeyName(), tx.getStockAmount())
+                                .append(MongoDBSchema.KeyNames.BUY_SELL.getKeyName(), MongoDBSchema.KeyNames.BUY)
+                                .append(MongoDBSchema.KeyNames.PRICE.getKeyName(), tx.getDollarValue())
+                                .append(MongoDBSchema.KeyNames.TIMESTAMP.getKeyName(), new Date())
+                                .append(MongoDBSchema.KeyNames.LAST_UPDATED.getKeyName(), new Date());
+                stageClientPortfolio.insertOne(txn);
+
+                return true;
+        }
+
+        @Override
+        protected void commitBrokerSell(TransactionDetails tx) {
+                MongoCollection&lt;Document&gt; stageStockInventory = mongoDb
+                                .getCollection(MongoDBSchema.STAGE_STOCK_INVENTORY.getTableName());
+                MongoCollection&lt;Document&gt; stockInventory = mongoDb
+                                .getCollection(MongoDBSchema.STOCK_INVENTORY.getTableName());
+
+                // 1. check if txn exists
+                Document txn = stageStockInventory
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                if (txn == null) {
+                        logger.warning(&quot;TXN not in staged&quot;);
+                }
+
+                // increase stock
+                try {
+                        stockInventory.updateOne(Filters.eq(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker()),
+                                        Updates.inc(MongoDBSchema.KeyNames.QUANTITY.getKeyName(), tx.getStockAmount()));
+                } catch (MongoWriteException e) {
+                        e.printStackTrace();
+                        logger.info(&quot;howd you get here?&quot;);
+                        // Cant fail but do it anyways
+                }
+
+                // remove from staged
+                stageStockInventory.deleteOne(
+                                Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()));
+        }
+
+        @Override
+        protected void commitClientSell(TransactionDetails tx) {
+                MongoCollection&lt;Document&gt; transactions = mongoDb
+                                .getCollection(MongoDBSchema.TRANSACTIONS.getTableName());
+                MongoCollection&lt;Document&gt; stageClientPortfolio = mongoDb
+                                .getCollection(MongoDBSchema.STAGE_CLIENT_PORTFOLIO.getTableName());
+                MongoCollection&lt;Document&gt; clientPortfolio = mongoDb
+                                .getCollection(MongoDBSchema.CLIENT_PORTFOLIO.getTableName());
+                // check txn in staged
+
+                // 1. check if txn exists
+                Document txn = stageClientPortfolio
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                if (txn == null) {
+                        logger.warning(&quot;TXN not in staged&quot;);
+                }
+
+                // 2. Update client&#x27;s portfolio to add money
+                try {
+                    UpdateResult result = clientPortfolio.updateOne(Filters.and(
+                            Filters.eq(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(), tx.getClientID()),
+                            Filters.eq(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker())),
+                        Updates.combine(
+                            Updates.inc(MongoDBSchema.KeyNames.QUANTITY.getKeyName(), tx.getStockAmount()),
+                            Updates.set(MongoDBSchema.KeyNames.LAST_UPDATED.getKeyName(), new Date()), // Update lastUpdated
+                            Updates.set(MongoDBSchema.KeyNames.TIMESTAMP.getKeyName(), new Date()) // Ensure timestamp is updated here
+                        ));
+            
+                    if (result.getModifiedCount() == 0) {
+                        Document insertion = new Document(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(), tx.getClientID())
+                            .append(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker())
+                            .append(MongoDBSchema.KeyNames.QUANTITY.getKeyName(), tx.getStockAmount())
+                            .append(MongoDBSchema.KeyNames.LAST_UPDATED.getKeyName(), new Date())
+                            .append(MongoDBSchema.KeyNames.TIMESTAMP.getKeyName(), new Date());
+                        clientPortfolio.insertOne(insertion);
+                    }
+                } catch (MongoWriteException e) {
+                    logger.info(&quot;Error adding the stock to clientPortfolio&quot;);
+                }
+
+                // 3. remove from staged
+                try {
+                        stageClientPortfolio.deleteOne(
+                                        Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()));
+                } catch (MongoWriteException e) {
+                        logger.info(&quot;Error deleting from stageClient&quot;);
+                }
+
+                postToKafka(tx);
+
+                // Also add tx to tx table
+                Document transaction = new Document(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID())
+                                .append(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(), tx.getClientID())
+                                .append(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker())
+                                .append(MongoDBSchema.KeyNames.QUANTITY.getKeyName(), tx.getStockAmount())
+                                .append(MongoDBSchema.KeyNames.BUY_SELL.getKeyName(), MongoDBSchema.KeyNames.SELL)
+                                .append(MongoDBSchema.KeyNames.PRICE.getKeyName(), tx.getDollarValue())
+                                .append(MongoDBSchema.KeyNames.TIMESTAMP.getKeyName(), new Date())
+                                .append(MongoDBSchema.KeyNames.LAST_UPDATED.getKeyName(), new Date());
+                transactions.insertOne(transaction);
+
+        }
+
+        @Override
+        protected void undoBrokerStaging(TransactionDetails tx) {
+                MongoCollection&lt;Document&gt; stageStockInventory = mongoDb
+                                .getCollection(MongoDBSchema.STAGE_STOCK_INVENTORY.getTableName());
+                MongoCollection&lt;Document&gt; stockInventory = mongoDb
+                                .getCollection(MongoDBSchema.STOCK_INVENTORY.getTableName());
+
+                // check if txn in this stageing table, if not, need not do anything
+                Document txn = stageStockInventory
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                // remove from stage table if present
+                if (txn != null) {
+                        stageStockInventory.deleteOne(
+                                        Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()));
+                        // if buy, add stock back into circulation
+                        if (tx.getTransactionType() == TransactionDetails.TransactionType.BUY) {
+                                stockInventory.updateOne(
+                                                Filters.eq(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker()),
+                                                Updates.inc(MongoDBSchema.KeyNames.QUANTITY.getKeyName(),
+                                                                tx.getStockAmount()));
+                        }
+                }
+        }
+
+        @Override
+        protected void undoClientStaging(TransactionDetails tx) {
+                MongoCollection&lt;Document&gt; transactions = mongoDb
+                                .getCollection(MongoDBSchema.TRANSACTIONS.getTableName());
+                MongoCollection&lt;Document&gt; stageClientPortfolio = mongoDb
+                                .getCollection(MongoDBSchema.STAGE_CLIENT_PORTFOLIO.getTableName());
+                MongoCollection&lt;Document&gt; clientPortfolio = mongoDb
+                                .getCollection(MongoDBSchema.CLIENT_PORTFOLIO.getTableName());
+
+                // check if txn in staged
+                Document txn = stageClientPortfolio
+                                .find(Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()))
+                                .first();
+                // remove from stage table if present
+                if (txn != null) {
+                        stageClientPortfolio.deleteOne(
+                                        Filters.eq(MongoDBSchema.KeyNames.TXN_ID.getKeyName(), tx.getTransactionID()));
+                        // if buy, add stock back into circulation
+                        if (tx.getTransactionType() == TransactionDetails.TransactionType.BUY) {
+                                clientPortfolio.updateOne(
+                                                Filters.and(Filters.eq(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(),
+                                                                tx.getClientID()),
+                                                                Filters.eq(MongoDBSchema.KeyNames.TICKER.getKeyName(),
+                                                                                MongoDBSchema.KeyNames.CASH)),
+                                                Updates.inc(MongoDBSchema.KeyNames.QUANTITY.getKeyName(),
+                                                                +tx.getDollarValue()));
+                        } else {
+                                // if sell, add stock back
+                                clientPortfolio.updateOne(Filters.and(
+                                                Filters.eq(MongoDBSchema.KeyNames.TICKER.getKeyName(), tx.getTicker()),
+                                                Filters.eq(MongoDBSchema.KeyNames.CLIENT_ID.getKeyName(),
+                                                                tx.getClientID())),
+                                                Updates.inc(MongoDBSchema.KeyNames.QUANTITY.getKeyName(),
+                                                                +tx.getStockAmount()));
+                        }
+                }
+        }
+
+        private static void printCollection(MongoDatabase database, String collectionName) {
+                // Get the collection
+                MongoCollection&lt;Document&gt; collection = database.getCollection(collectionName);
+
+                // Print out the collection name
+                System.out.println(&quot;Collection: &quot; + collectionName);
+
+                // Find all documents in the collection
+                MongoIterable&lt;Document&gt; documents = collection.find();
+
+                // Iterate through the documents and print them out
+                for (Document doc : documents) {
+                        System.out.println(doc.toJson());
+                }
+        }
+
+        public void printDB(String collectionName) {
+
+                // Print out &#x27;transactions&#x27; collection
+                printCollection(mongoDb, collectionName);
+        }
+
+        /**
+         * Commits a new Client based on the provided TX, Implements all logic required
+         * for a commit, including ensuring idempotency
+         *
+         * @param tx
+         */
+        public void commitNewClient(TransactionDetails tx) {
+
+                // db.clientPortfolio.insertOne({ clientID: &quot;exampleClientId&quot;, stockID:
+                // &quot;exampleStockId&quot;, quantityOwned: 11, timestamp: new Date(), lastUpdated: new
+                // Date() });
+                // Get the clientPortfolio collection
+                MongoCollection&lt;Document&gt; collection = mongoDb.getCollection(&quot;clientPortfolio&quot;);
+
+                // Create a new Document object with the data from the TransactionDetails object
+                Document newClient = new Document().append(&quot;clientID&quot;, tx.getClientID())
+                                .append(&quot;ticker&quot;, tx.getTicker()).append(&quot;quantityOwned&quot;, 1000000000)
+                                .append(&quot;timestamp&quot;, System.nanoTime()).append(&quot;lastUpdated&quot;, System.nanoTime());
+
+                // Insert the new document into the collection
+                collection.insertOne(newClient);
+
+        }
+
+        /**
+         * posts the completed transaction to the kafka queue and returns a future
+         * 
+         * @param unit the TransactionUnit relevant to the post
+         * @return the future returned by the kafka.send to check for any exceptions
+         */
+        public void postToKafka(TransactionDetails tx) {
+                MongoCollection&lt;Document&gt; clientPortfolio = mongoDb
+                                .getCollection(MongoDBSchema.CLIENT_PORTFOLIO.getTableName());
+                System.out.println(&quot;Posting to kafka&quot;);
+
+                // TODO integrate kafka in
+                Document clientInfo = clientPortfolio
+                                .find(Filters.and(Filters.eq(KeyNames.CLIENT_ID.getKeyName(), tx.getClientID()),
+                                                Filters.eq(KeyNames.TICKER.getKeyName(), tx.getTicker())))
+                                .first();
+
+                String kafkaMessage = String.format(
+                                &quot;{\&quot;clientId\&quot;:\&quot;%d\&quot;, \&quot;ticker\&quot;: \&quot;%s\&quot;, \&quot;quantity\&quot;: %d, \&quot;last_updated\&quot;: 4}&quot;,
+                                tx.getClientID(), tx.getTicker(), clientInfo.get(KeyNames.QUANTITY.getKeyName()));
+
+                CompletableFuture&lt;RecordMetadata&gt; completableFuture = new CompletableFuture&lt;&gt;();
+
+                ProducerRecord&lt;String, String&gt; record = new ProducerRecord&lt;&gt;(&quot;ClientHoldingsTopic&quot;, tx.getTicker(),
+                                kafkaMessage);
+
+                kafkaProducer.send(record, (metadata, exception) -&gt; {
+                        if (exception == null) {
+                                System.out.println(&quot;Message sent successfully to topic &quot; + metadata.topic()
+                                                + &quot; partition &quot; + metadata.partition() + &quot; at offset &quot;
+                                                + metadata.offset());
+                                completableFuture.complete(metadata);
+                        } else {
+                                System.out.println(&quot;Error sending message to Kafka: &quot; + exception.getMessage());
+                                completableFuture.completeExceptionally(exception);
+                        }
+                });
+
+                try {
+                        completableFuture.get();
+                } catch (ExecutionException | InterruptedException e) {
+                        // TODO add logging
+                        throw new RuntimeException(e);
+                }
+        }
+
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

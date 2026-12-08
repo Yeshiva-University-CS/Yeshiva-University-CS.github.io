@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Video-Streaming</a> / <span>autoscaling.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="autoscaling.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="autoscaling">Autoscaling</h1>
+<p>This document describes the Kubernetes autoscaling behavior implemented in this repository.</p>
+<p>For deployment setup, see <a href="../../Video-Streaming/docs/installation.md.html">docs/installation.md</a>.
+For architecture context, see <a href="../../Video-Streaming/docs/architecture.md.html">docs/architecture.md</a>.</p>
+<h2 id="overview">Overview</h2>
+<p>The project includes a Python autoscaler that manages processing capacity in Kubernetes.</p>
+<p>It does not scale every service. It specifically manages the processing path by:</p>
+<ul>
+<li>watching RabbitMQ queue depth</li>
+<li>checking processing backlog state</li>
+<li>adjusting the processing <code>StatefulSet</code> replica count</li>
+<li>cordoning and uncordoning eligible worker nodes</li>
+</ul>
+<p>The autoscaler is deployed by the Helm chart in <code>k8s/</code> as its own Kubernetes workload.</p>
+<h2 id="what-it-scales">What It Scales</h2>
+<p>The autoscaler targets the processing workload only.</p>
+<ul>
+<li><code>upload-service</code>, <code>status-service</code>, and <code>streaming-service</code> are not autoscaled by this component</li>
+<li><code>processing-service</code> is the workload whose capacity is adjusted</li>
+<li>eligible worker nodes are selected through the Kubernetes label selector configuration</li>
+</ul>
+<h2 id="how-it-works">How It Works</h2>
+<p>At a high level, the autoscaler does the following:</p>
+<ol>
+<li>reads queue depth from RabbitMQ management data</li>
+<li>checks whether processing still has active backlog work</li>
+<li>decides whether to scale up, scale down, or do nothing</li>
+<li>reconciles processing replicas to the active topology</li>
+<li>cordons or uncordons worker nodes when scaling requires it</li>
+</ol>
+<p>Scale-down is intentionally conservative so spool uploads and in-flight recovery work can drain before more capacity is removed.</p>
+<h2 id="startup-behavior">Startup Behavior</h2>
+<p>Autoscaling starts paused/off by default.</p>
+<p>While paused:</p>
+<ul>
+<li>scaling decisions are skipped</li>
+<li>the autoscaler keeps the processing path at the configured baseline</li>
+<li>processing nodes are not actively scaled by queue pressure</li>
+</ul>
+<p>When resumed, the autoscaler restores or enforces the configured active-node target and then begins normal polling-based scaling.</p>
+<h2 id="control-endpoints">Control Endpoints</h2>
+<p>In Kubernetes, the upload service proxies autoscaler controls through these routes:</p>
+<ul>
+<li><code>GET /autoscaler/status</code></li>
+<li><code>POST /autoscaler/resume</code></li>
+<li><code>POST /autoscaler/pause</code></li>
+</ul>
+<p>The autoscaler itself listens on port <code>8084</code> inside the cluster.</p>
+<h2 id="main-configuration">Main Configuration</h2>
+<p>The main autoscaler settings live in <code>k8s/values.yaml</code> under <code>autoscaler</code>.</p>
+<p>Important settings include:</p>
+<ul>
+<li><code>replicas</code></li>
+<li><code>totalNodes</code></li>
+<li><code>minActiveNodes</code></li>
+<li><code>replicasPerNode</code></li>
+<li><code>replicasPerCpu</code></li>
+<li><code>scaleUpThreshold</code></li>
+<li><code>scaleDownThreshold</code></li>
+<li><code>maxScaleUpStep</code></li>
+<li><code>maxScaleDownStep</code></li>
+<li><code>pollIntervalSeconds</code></li>
+<li><code>scaleCooldownSeconds</code></li>
+<li><code>scaleDownIdlePolls</code></li>
+<li><code>nodeLabelSelector</code></li>
+</ul>
+<p>Related scheduling settings live under:</p>
+<ul>
+<li><code>scheduling.processing</code></li>
+<li><code>scheduling.app</code></li>
+<li><code>scheduling.infra</code></li>
+</ul>
+<h2 id="kubernetes-resources">Kubernetes Resources</h2>
+<p>The Helm chart creates autoscaler-specific resources for:</p>
+<ul>
+<li>the autoscaler <code>Deployment</code></li>
+<li>the autoscaler <code>Service</code></li>
+<li>the autoscaler <code>ServiceAccount</code></li>
+<li>the autoscaler RBAC bindings needed to inspect and patch nodes, inspect pods, evict pods, work with leases, and update the processing <code>StatefulSet</code></li>
+</ul>
+<h2 id="operational-notes">Operational Notes</h2>
+<ul>
+<li><code>processing-service</code> runs as a <code>StatefulSet</code>, not a <code>Deployment</code></li>
+<li>the processing spool is local ephemeral storage mounted at <code>/app/processing-spool</code></li>
+<li>the autoscaler uses worker-node labels to decide which nodes it may manage</li>
+<li>startup and rollout behavior still depends on the rest of the Kubernetes environment being healthy, especially RabbitMQ, Postgres, and MinIO</li>
+</ul>
+<h2 id="scope">Scope</h2>
+<p>This autoscaler is a project-specific operational component for the Kubernetes deployment in this repository.</p>
+<p>It is not a generic cluster autoscaler and it does not replace Kubernetes built-in autoscaling features.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

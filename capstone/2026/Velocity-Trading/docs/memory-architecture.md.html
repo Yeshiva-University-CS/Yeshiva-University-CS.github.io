@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+    <script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs"; mermaid.initialize({ startOnLoad: true, securityLevel: "strict" });</script>
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Velocity-Trading</a> / <a href="index.html">docs</a> / <span>memory-architecture.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="memory-architecture.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="memory-architecture">Memory Architecture</h1>
+<p>Velocity Trading keeps all hot trading state in an <strong>embedded Hazelcast in-memory
+data grid (IMDG)</strong> that lives inside every stateful service JVM, and backs each
+distributed map with <strong>PostgreSQL</strong> through a write-through <code>MapStore</code>. Services
+never touch the database or Hazelcast directly — they go through a generic
+<code>Repository&lt;K, T&gt;</code> abstraction, so the same code path runs against the live grid
+in production and against simple in-memory stubs in tests.</p>
+<p>The result is partitioned, replicated, durable state shared across the cluster
+without a separate cache tier: reads are served from RAM, writes flush
+synchronously to Postgres, and a cold start eager-loads everything back from
+Postgres.</p>
+<h2 id="layered-view">Layered view</h2>
+<pre class="mermaid">graph TD
+    subgraph svc[&quot;Service tier — repository consumers&quot;]
+        TS[&quot;Trading State&lt;br/&gt;positions + fills&quot;]
+        EX[&quot;Exchange&lt;br/&gt;quotes + external orders&quot;]
+        MM[&quot;Market Maker&lt;br/&gt;quotes&quot;]
+        ER[&quot;Exposure Reservation&lt;br/&gt;reservations&quot;]
+    end
+
+    subgraph repo[&quot;Repository abstraction (edu.yu.velocitytrading.memory)&quot;]
+        RIF[&quot;Repository&amp;lt;K, T extends Identifiable&amp;lt;K&amp;gt;&amp;gt;&lt;br/&gt;get / put / getAll / delete&quot;]
+        HR[&quot;HazelcastRepository&amp;lt;K, T&amp;gt;&lt;br/&gt;wraps one IMap&quot;]
+    end
+
+    subgraph hz[&quot;Hazelcast IMDG — embedded in every JVM (profile: !external-publisher &amp; !position-ui)&quot;]
+        M1[&quot;positions&lt;br/&gt;IMap String → Position&quot;]
+        M2[&quot;fills&lt;br/&gt;IMap UUID → Fill&quot;]
+        M3[&quot;quotes&lt;br/&gt;IMap String → Quote&quot;]
+        M4[&quot;external-orders&lt;br/&gt;IMap UUID → ExternalOrder&quot;]
+        M5[&quot;reservations&lt;br/&gt;IMap String → Reservation&quot;]
+    end
+
+    subgraph ms[&quot;MapStore bridge — write-through (writeDelaySeconds=0)&quot;]
+        S1[&quot;PositionMapStore&quot;]
+        S2[&quot;FillMapStore&quot;]
+        S3[&quot;QuoteMapStore&quot;]
+        S4[&quot;ExternalOrderMapStore&quot;]
+        S5[&quot;ReservationMapStore&quot;]
+    end
+
+    subgraph jpa[&quot;Spring Data JPA (edu.yu.velocitytrading.persistence)&quot;]
+        J[&quot;Jpa{Position,Fill,Quote,ExternalOrder,Reservation}Repository&lt;br/&gt;extends BaseJpaRepository&amp;lt;E, K&amp;gt;&quot;]
+        ENT[&quot;{Position,Fill,Quote,ExternalOrder,Reservation}Entity&lt;br/&gt;record ⇄ entity via fromRecord / toRecord&quot;]
+    end
+
+    DB[(&quot;PostgreSQL&lt;br/&gt;StatefulSet + PVC&lt;br/&gt;single durable backing store&quot;)]
+
+    TS --&gt; RIF
+    EX --&gt; RIF
+    MM --&gt; RIF
+    ER --&gt; RIF
+
+    RIF -.implemented by.-&gt; HR
+
+    HR --&gt; M1
+    HR --&gt; M2
+    HR --&gt; M3
+    HR --&gt; M4
+    HR --&gt; M5
+
+    M1 &lt;--&gt;|&quot;store ↓ / load ↑&quot;| S1
+    M2 &lt;--&gt;|&quot;store ↓ / load ↑&quot;| S2
+    M3 &lt;--&gt;|&quot;store ↓ / load ↑&quot;| S3
+    M4 &lt;--&gt;|&quot;store ↓ / load ↑&quot;| S4
+    M5 &lt;--&gt;|&quot;store ↓ / load ↑&quot;| S5
+
+    S1 --&gt; J
+    S2 --&gt; J
+    S3 --&gt; J
+    S4 --&gt; J
+    S5 --&gt; J
+
+    J --&gt; ENT
+    ENT --&gt; DB
+</pre>
+<h2 id="how-the-pieces-fit">How the pieces fit</h2>
+<p><strong>Repository abstraction</strong> — <code>Repository&lt;K, T extends Identifiable&lt;K&gt;&gt;</code> exposes
+<code>get / put / getAll / delete</code>. In production every map is wrapped by a
+<code>HazelcastRepository&lt;K, T&gt;</code> (configured in <code>HazelcastConfig</code>). Tests swap in
+in-memory implementations (<code>StaticPositionRepository</code>, <code>StaticQuoteRepository</code>,
+<code>InMemoryReservationRepository</code>) behind the same interface, so service logic is
+storage-agnostic.</p>
+<p><strong>Hazelcast IMDG</strong> — five <code>IMap</code>s hold the live state, keyed as shown above
+(<code>positions</code>, <code>quotes</code>, and <code>reservations</code> are keyed by symbol; <code>fills</code> and
+<code>external-orders</code> by <code>UUID</code>). The grid is embedded in every stateful service, so
+all members form one cluster and share the same partitioned data. Key map
+settings from <code>HazelcastConfig</code>:</p>
+<ul>
+<li><strong>No eviction</strong> (<code>EvictionPolicy.NONE</code>) — the full working set stays resident.</li>
+<li><strong><code>backupCount = 2</code></strong> — three copies of each partition survive two simultaneous
+  member failures (the worst case during the rolling restart in error case 11).</li>
+<li><strong><code>InitialLoadMode.EAGER</code></strong> — on startup each map reloads from Postgres via
+  <code>loadAllKeys</code> / <code>loadAll</code> before the service reports ready.</li>
+</ul>
+<p><strong>MapStore bridge (write-through)</strong> — each <code>*MapStore</code> implements Hazelcast's
+<code>MapStore</code> interface. Writes flush synchronously (<code>writeDelaySeconds = 0</code>, batched
+at <code>writeBatchSize = 100</code>, <code>writeCoalescing = true</code>); reads on a miss load from
+Postgres. Each store converts between the in-memory record (<code>Position</code>, <code>Fill</code>, …)
+and its JPA entity using <code>fromRecord</code> / <code>toRecord</code>.</p>
+<p><strong>Spring Data JPA + PostgreSQL</strong> — <code>BaseJpaRepository&lt;E, K&gt;</code> (a
+<code>@NoRepositoryBean</code> extension of <code>JpaRepository</code>) provides standard CRUD; one
+concrete repository and one <code>IdentifiableEntity</code> exist per type. PostgreSQL runs
+as a <code>StatefulSet</code> with a PVC and is the single durable backing store for every
+map, which is what makes full-system-restart recovery possible.</p>
+<h2 id="read-and-write-paths">Read and write paths</h2>
+<pre class="mermaid">sequenceDiagram
+    participant Svc as Service
+    participant Repo as HazelcastRepository
+    participant Map as Hazelcast IMap
+    participant Store as MapStore
+    participant DB as PostgreSQL
+
+    Note over Svc,DB: Write (put)
+    Svc-&gt;&gt;Repo: put(entity)
+    Repo-&gt;&gt;Map: map.put(id, entity)
+    Map-&gt;&gt;Store: store(key, value)
+    Store-&gt;&gt;DB: JpaRepository.save(entity)  (synchronous, writeDelaySeconds=0)
+
+    Note over Svc,DB: Read (get) — cache miss
+    Svc-&gt;&gt;Repo: get(id)
+    Repo-&gt;&gt;Map: map.get(id)
+    alt key resident in grid
+        Map--&gt;&gt;Repo: value from RAM
+    else not resident
+        Map-&gt;&gt;Store: load(key)
+        Store-&gt;&gt;DB: JpaRepository.findById(id)
+        DB--&gt;&gt;Store: entity
+        Store--&gt;&gt;Map: value (cached in grid)
+        Map--&gt;&gt;Repo: value
+    end
+    Repo--&gt;&gt;Svc: Optional&lt;T&gt;
+</pre>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

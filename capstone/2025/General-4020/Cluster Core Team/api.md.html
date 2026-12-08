@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/General-4020 from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/General-4020 from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Cluster Core Team</a> / <span>api.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/General-4020</code>, commit <code>4937a2dde3ff</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="api.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="api-documentation">API Documentation</h1>
+<blockquote>
+<p>The API will be used to interact with the cluster manager.</p>
+</blockquote>
+<h2 id="configuration-service">Configuration Service</h2>
+<p>The configuration service returns all of the configuration information needed by services throughout the system. </p>
+<h3 id="get-the-configuration">Get the configuration</h3>
+<p>The endpoint for retrieving the configuration is <code>{HA Proxy IP Address}:8002/getConfiguration/</code> </p>
+<p>Right now, this is the cofiguration being used throughout the system:</p>
+<pre><code>{
+    &quot;control_plane_machine&quot;: {
+            &quot;name&quot;: &quot;machine_1&quot;,
+            &quot;ip&quot;: &quot;192.168.8.101&quot;
+    },
+    &quot;workers&quot;: [
+        {
+            &quot;name&quot;: &quot;node1&quot;,
+            &quot;ip&quot;: &quot;192.168.8.111&quot;
+        },
+        {
+            &quot;name&quot;: &quot;node2&quot;,
+            &quot;ip&quot;: &quot;192.168.8.112&quot;
+        },
+        {
+            &quot;name&quot;: &quot;node3&quot;,
+            &quot;ip&quot;: &quot;192.168.8.113&quot;
+        },
+        {
+            &quot;name&quot;: &quot;node4&quot;,
+            &quot;ip&quot;: &quot;192.168.8.114&quot;
+        },
+        {
+            &quot;name&quot;: &quot;node5&quot;,
+            &quot;ip&quot;: &quot;192.168.8.115&quot;
+        },
+        {
+            &quot;name&quot;: &quot;node6&quot;,
+            &quot;ip&quot;: &quot;192.168.8.116&quot;
+        },
+        {
+            &quot;name&quot;: &quot;node7&quot;,
+            &quot;ip&quot;: &quot;192.168.8.117&quot;
+        },
+        {
+            &quot;name&quot;: &quot;node8&quot;,
+            &quot;ip&quot;: &quot;192.168.8.118&quot;
+        },
+        {
+            &quot;name&quot;: &quot;node9&quot;,
+            &quot;ip&quot;: &quot;192.168.8.119&quot;
+        },
+        {
+            &quot;name&quot;: &quot;node10&quot;,
+            &quot;ip&quot;: &quot;192.168.8.120&quot;
+        }, 
+        {
+            &quot;name&quot;: &quot;node11&quot;,
+            &quot;ip&quot;: &quot;192.168.8.121&quot;
+        }, 
+        {
+            &quot;name&quot;: &quot;node12&quot;,
+            &quot;ip&quot;: &quot;192.168.8.122&quot;
+        }
+    ],
+    &quot;backend_type&quot;: &quot;etcd&quot;,
+    &quot;service_to_port&quot;: {
+        &quot;etcd&quot;: 2379,
+        &quot;pod_manager&quot;: 8000,
+        &quot;pod_manager_mock&quot;: 8000,
+        &quot;api_gateway&quot;: 8001,
+        &quot;config_service&quot;: 8002,
+        &quot;cp_heartbeat&quot;: 8003,
+        &quot;node_manager&quot;: 8004,
+        &quot;worker_heartbeat&quot;: 8005
+    }
+}
+</code></pre>
+<h2 id="cluster-manager">Cluster Manager</h2>
+<p>The Cluster Manager API provides endpoints for deploying, managing, and monitoring tasks across worker nodes.</p>
+<h3 id="api-gateway">API Gateway</h3>
+<h4 id="deploy-task">Deploy Task</h4>
+<p>Deploys a new task to a worker node.</p>
+<ul>
+<li><strong>URL:</strong> <code>/api/services/deploy</code></li>
+<li><strong>Method:</strong> <code>POST</code></li>
+<li><strong>Request Body:</strong>
+  <code>json
+  {
+    "service_name": "nginx",
+    "image_url": "nginx",
+    "number_of_replicas": 2,
+    "requested_resources": {
+        "cpu": 3,
+        "ram": 1,
+        "disk":1
+    }
+  }</code></li>
+</ul>
+<h4 id="start-task">Start Task</h4>
+<p>Starts a task on a worker node.</p>
+<ul>
+<li><strong>URL:</strong> <code>/api/services/start/{service_name}</code></li>
+<li><strong>Method:</strong> <code>POST</code></li>
+</ul>
+<h4 id="stop-task">Stop Task</h4>
+<p>Stops a task on a worker node.</p>
+<ul>
+<li><strong>URL:</strong> <code>/api/services/stop/{service_name}</code></li>
+<li><strong>Method:</strong> <code>POST</code></li>
+</ul>
+<h4 id="deployment-failed">Deployment Failed</h4>
+<p>Notify the API Gateway that the deployment of a particular sevice instance on a node failed.</p>
+<ul>
+<li><strong>URL:</strong> <code>/api/services/deployment_failed/{service_instance_id}</code></li>
+<li><strong>Method:</strong> <code>POST</code></li>
+</ul>
+<h4 id="user-request">User Request</h4>
+<p>Serves as an endpoint for user requests to their services (Used by the Execution team).</p>
+<ul>
+<li><strong>URL:</strong> <code>/api/user/request/{service_name}</code></li>
+<li><strong>Method:</strong> <code>POST</code></li>
+<li><strong>Request Body:</strong>
+  <code>json
+  {
+    "serviceDetails": {"serviceName": "user-service"},
+    "httpRequest": {
+        "method": "POST",
+        "path": "/api/users",
+        "port": 8080,
+        "queryParams": {"version": "1.0", "debug": "true"},
+        "headers": {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer token123",
+            "X-Request-ID": "req-123-456-789",
+        },
+        "body": {"name": "John Doe", "email": "john.doe@example.com", "role": "admin"},
+        "timeout": 10000,
+        "retryPolicy": {
+            "maxRetries": 3,
+            "retryInterval": 1000,
+            "retryStatusCodes": [408, 429, 500, 502, 503, 504],
+        },
+    },
+  }</code></li>
+</ul>
+<h3 id="node-manager">Node Manager</h3>
+<h4 id="deploy-service">Deploy Service</h4>
+<p>The API Gateway requests that a service instance be deployed on this worker (it gets forwarded to the Pod Manager).</p>
+<ul>
+<li><strong>URL:</strong> <code>/services/deploy</code></li>
+<li><strong>Method:</strong> <code>POST</code></li>
+<li><strong>Request Body:</strong>
+  <code>json
+  {
+    "unique_id": "nginx-node2-1",
+    "status": "None",
+    "service_name": "nginx",
+    "image_url": "nginx",
+    "number_of_replicas": 2,
+    "requested_resources": {
+        "cpu": 3,
+        "ram": 1,
+        "disk":1
+    }
+  }</code></li>
+</ul>
+<h4 id="start-service">Start Service</h4>
+<p>The API Gateway requests that a service instance be started on this node (it gets forwarded to the Pod Manager).</p>
+<ul>
+<li><strong>URL:</strong> <code>/services/start</code></li>
+<li><strong>Method:</strong> <code>POST</code></li>
+<li><strong>Request Body:</strong>
+  <code>json
+  {
+    "unique_id": "nginx-node2-1",
+    "status": "Deployed",
+    "service_name": "nginx",
+    "image_url": "nginx",
+    "number_of_replicas": 2,
+    "requested_resources": {
+        "cpu": 3,
+        "ram": 1,
+        "disk":1
+    }
+  }</code></li>
+</ul>
+<h4 id="stop-service">Stop Service</h4>
+<p>The API Gateway requests that a service instance be started on this node (it gets forwarded to the Pod Manager).</p>
+<ul>
+<li><strong>URL:</strong> <code>/services/start</code></li>
+<li><strong>Method:</strong> <code>POST</code></li>
+<li><strong>Request Body:</strong>
+  <code>json
+  {
+    "unique_id": "nginx-node2-1",
+    "status": "Deployed",
+    "service_name": "nginx",
+    "image_url": "nginx",
+    "number_of_replicas": 2,
+    "requested_resources": {
+        "cpu": 3,
+        "ram": 1,
+        "disk":1
+    }
+  }</code></li>
+</ul>
+<p>## Heartbeat System</p>
+<p>The Heartbeat System consists of two components: the Worker Node Heartbeat service that runs on each worker node, and the Cluster Manager Heartbeat service that runs on the control plane.</p>
+<h3 id="cluster-manager-heartbeat">Cluster Manager Heartbeat</h3>
+<p>The Cluster Manager Heartbeat service receives heartbeats from worker nodes and tracks their health status.</p>
+<h4 id="receive-heartbeat">Receive Heartbeat</h4>
+<p>Receives resource usage data from a worker node.</p>
+<ul>
+<li><strong>URL:</strong> <code>/heartbeat</code></li>
+<li><strong>Method:</strong> <code>POST</code></li>
+<li><strong>Request Body:</strong>
+  <code>json
+  {
+    "node_id": "node1",
+    "current_usage": {
+      "cpu": 2,
+      "ram": 4,
+      "disk": 10
+    }
+  }</code></li>
+<li><strong>Response:</strong>
+  <code>json
+  {
+    "status": "success",
+    "message": "Heartbeat received for node1"
+  }</code></li>
+</ul>
+<h4 id="get-node-status">Get Node Status</h4>
+<p>Retrieves the current status of all worker nodes.</p>
+<ul>
+<li><strong>URL:</strong> <code>/nodes/status</code></li>
+<li><strong>Method:</strong> <code>GET</code></li>
+<li><strong>Response:</strong>
+  <code>json
+  {
+    "nodes": {
+      "node1": {
+        "status": "HEALTHY",
+        "last_seen": "2023-05-15T12:34:56Z",
+        "current_usage": {
+          "cpu": 2,
+          "ram": 4,
+          "disk": 10
+        }
+      },
+      "node2": {
+        "status": "DISCONNECTED",
+        "last_seen": "2023-05-15T11:22:33Z"
+      }
+    }
+  }</code></li>
+</ul>
+<h4 id="mark-worker-dead">Mark Worker Dead</h4>
+<p>Manually mark a worker node as dead.</p>
+<ul>
+<li><strong>URL:</strong> <code>/workers/mark-dead</code></li>
+<li><strong>Method:</strong> <code>POST</code></li>
+<li><strong>Request Body:</strong>
+  <code>json
+  {
+    "worker_id": "node1"
+  }</code></li>
+<li><strong>Response:</strong>
+  <code>json
+  {
+    "message": "Worker node1 marked as dead"
+  }</code></li>
+</ul>
+<h3 id="worker-node-heartbeat">Worker Node Heartbeat</h3>
+<p>The Worker Node Heartbeat service runs on each worker node and sends periodic heartbeats to the Cluster Manager.</p>
+<h4 id="send-heartbeat">Send Heartbeat</h4>
+<p>The Worker Node Heartbeat service automatically sends heartbeats to the Cluster Manager at regular intervals (typically every 10-30 seconds). The heartbeat includes:</p>
+<ul>
+<li>Node ID</li>
+<li>Current resource usage (CPU, RAM, disk)</li>
+</ul>
+<p>The heartbeat data is sent to the Cluster Manager's <code>/heartbeat</code> endpoint.</p>
+<h4 id="resource-measurement">Resource Measurement</h4>
+<p>The Worker Node Heartbeat service measures actual system resource usage:</p>
+<ul>
+<li>CPU: Number of cores currently in use</li>
+<li>RAM: Amount of memory currently in use (in GB)</li>
+<li>Disk: Amount of disk space currently in use (in GB)</li>
+</ul>
+<p>All measurements are converted to integers before being sent to the Cluster Manager.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

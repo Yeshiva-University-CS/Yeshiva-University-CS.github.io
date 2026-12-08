@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">ClusterCorePlayground</a> / <span>haproxy.cfg</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">97 lines · 3.5 KB · <a href="haproxy.cfg">View raw file</a></p>
+            <pre class="code-view"><code>#---------------------------------------------------------------------
+# GLOBAL and DEFAULTS
+#---------------------------------------------------------------------
+global
+    log stdout format raw local0
+    maxconn 2048
+
+defaults
+    log     global
+    mode    http
+    option  httplog
+    option  dontlognull
+    timeout connect 5s
+    timeout client  50s
+    timeout server  50s
+
+#---------------------------------------------------------------------
+# FRONTEND: listen on port 80 (free — your services use 2379,8001-8003)
+#---------------------------------------------------------------------
+frontend http-in
+    bind *:80
+
+    # choose backend by URL path
+    acl is_api       path_beg /api/
+    acl is_config    path_beg /getConfiguration
+    acl is_heartbeat path_beg /heartbeat
+    acl is_heartbeat_exact path /heartbeat
+    acl is_dashboard path_beg /dashboard
+    acl is_dashboard_root path /dashboard
+    acl is_user_request path /api/user/request
+
+    use_backend user_request_backend if is_user_request
+    use_backend api_backend       if is_api
+    use_backend config_backend    if is_config
+    use_backend heartbeat_backend if is_heartbeat
+    use_backend heartbeat_backend if is_heartbeat_exact
+    use_backend dashboard_backend if is_dashboard
+    use_backend dashboard_backend if is_dashboard_root
+
+    # fallback
+    default_backend api_backend
+
+#---------------------------------------------------------------------
+# BACKEND: api-gateway replicas (host ports 8001 → container port 80)
+#---------------------------------------------------------------------
+backend api_backend
+    balance roundrobin
+    server machine1 192.168.8.101:8001 check
+    server machine2 192.168.8.102:8001 check
+    server machine3 192.168.8.103:8001 check
+
+#---------------------------------------------------------------------
+# BACKEND: config-service replicas (host ports 8002 → container port 80)
+#---------------------------------------------------------------------
+backend config_backend
+    balance roundrobin
+    server machine1 192.168.8.101:8002 check
+    server machine2 192.168.8.102:8002 check
+    server machine3 192.168.8.103:8002 check
+
+#---------------------------------------------------------------------
+# BACKEND: cp-heartbeat replicas (host ports 8003 → container port 80)
+#---------------------------------------------------------------------
+backend heartbeat_backend
+    balance first
+    option httpchk GET /workers/alive
+    http-check expect status 200
+    default-server inter 2s fall 2 rise 2 slowstart 10s
+    server machine1 192.168.8.101:8003 check weight 100
+    server machine2 192.168.8.102:8003 check weight 10
+    server machine3 192.168.8.103:8003 check weight 1
+
+#---------------------------------------------------------------------
+# BACKEND: dashboard service (Streamlit app on port 8501)
+#---------------------------------------------------------------------
+backend dashboard_backend
+    balance roundrobin
+    server machine1 192.168.8.101:8501 check
+    server machine2 192.168.8.102:8501 check
+    server machine3 192.168.8.103:8501 check
+
+#---------------------------------------------------------------------
+# BACKEND: user request endpoint (always routes to cp1)
+#---------------------------------------------------------------------
+backend user_request_backend
+    # Only use cp1 for this endpoint
+    server machine1 192.168.8.101:8001 check
+
+listen stats
+  bind *:8404
+  mode http
+  stats enable
+  stats uri /stats
+  stats refresh 10s
+  # no stats auth → open to all
+
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

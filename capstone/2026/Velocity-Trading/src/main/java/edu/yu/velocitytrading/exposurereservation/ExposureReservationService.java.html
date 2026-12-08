@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">exposurereservation</a> / <span>ExposureReservationService.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">212 lines · 9.0 KB · <a href="ExposureReservationService.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.exposurereservation;
+
+import edu.yu.velocitytrading.memory.Repository;
+import edu.yu.velocitytrading.model.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.*;
+
+/**
+ * Service responsible for managing exposure limits and reservations.
+ * Tracks bid and ask exposure independently, each capped at the global limit.
+ * Bid exposure represents potential long position increases.
+ * Ask exposure represents potential short position decreases.
+ */
+public class ExposureReservationService {
+    private final Logger logger;
+    private final Repository&lt;String, Reservation&gt; reservations;
+
+    private static final int MAX_RESERVATION_LIMIT = 100;
+
+    public ExposureReservationService(Repository&lt;String, Reservation&gt; repo) {
+        this.reservations = repo;
+        this.logger = LoggerFactory.getLogger(ExposureReservationService.class);
+    }
+
+    /**
+     * Creates a new exposure reservation for both bid and ask sides of a quote.
+     * Each side is checked independently against the global limit.
+     *
+     * @param quote The requested quote containing bid and ask quantities.
+     * @return The response containing the reservation ID and the actual granted quantities per side.
+     */
+    public synchronized ReservationResponse createReservation(Quote quote) {
+        logger.info(&quot;Creating reservation for Symbol: {}, BidQty: {}, AskQty: {}&quot;,
+                quote.symbol(), quote.bidQuantity(), quote.askQuantity());
+
+        // Quote replacement: release the old reservation first if this symbol is already active.
+        if (reservations.get(quote.symbol()).isPresent()) {
+            release(quote.symbol());
+        }
+
+        // Each side is capped at MAX_RESERVATION_LIMIT *globally* across all
+        // symbols (see class javadoc and unit tests). Summing without a
+        // per-symbol filter is required so that aggregate usage never exceeds
+        // capacity; getExposureState() also reports the global sum, so the
+        // two would otherwise disagree.
+        int currentBidUsage = reservations.getAll().stream()
+                .mapToInt(Reservation::grantedBid)
+                .sum();
+        int currentAskUsage = reservations.getAll().stream()
+                .mapToInt(Reservation::grantedAsk)
+                .sum();
+
+        logger.debug(&quot;Current exposure usage: Bid={}/{}, Ask={}/{}&quot;,
+                currentBidUsage, MAX_RESERVATION_LIMIT, currentAskUsage, MAX_RESERVATION_LIMIT);
+
+        // Calculate available capacity per side
+        int availableBid = Math.max(0, MAX_RESERVATION_LIMIT - currentBidUsage);
+        int availableAsk = Math.max(0, MAX_RESERVATION_LIMIT - currentAskUsage);
+
+        // Determine requested quantities
+        int requestedBid = Math.max(0, quote.bidQuantity());
+        int requestedAsk = Math.max(0, quote.askQuantity());
+
+        // Grant only what is available per side, never exceeding the limit
+        int grantedBid = Math.min(requestedBid, availableBid);
+        int grantedAsk = Math.min(requestedAsk, availableAsk);
+
+        // Determine overall status based on both sides
+        ReservationStatus status = determineStatus(requestedBid, grantedBid, requestedAsk, grantedAsk);
+
+        Reservation r = new Reservation(quote.symbol(), quote.symbol(),
+                requestedBid, grantedBid, requestedAsk, grantedAsk, status);
+
+        reservations.put(r);
+
+        logger.info(&quot;Reservation result: ID={}, Status={}, GrantedBid={}, GrantedAsk={}&quot;,
+                r.id(), status, grantedBid, grantedAsk);
+        return new ReservationResponse(r.id(), r.status(), r.grantedBid(), r.grantedAsk());
+    }
+
+    /**
+     * Applies a fill to an active reservation on a specific side.
+     * When a trade executes, the reserved exposure is converted to actual position,
+     * so we free up the reserved capacity corresponding to the fill.
+     *
+     * @param symbol    The symbol key of the reservation.
+     * @param filledQty The quantity that was filled.
+     * @param side      The side of the fill (BUY reduces bid exposure, SELL reduces ask exposure).
+     * @return The amount of capacity freed by this operation.
+     * @throws RuntimeException if the reservation is not found.
+     */
+    public synchronized int applyFill(String symbol, int filledQty, Side side) {
+        logger.info(&quot;Applying fill: symbol={}, FilledQty={}, Side={}&quot;, symbol, filledQty, side);
+
+        Optional&lt;Reservation&gt; r = reservations.get(symbol);
+        if (r.isEmpty()) {
+            logger.error(&quot;Failed to apply fill: reservation for symbol {} not found&quot;, symbol);
+            throw new RuntimeException(&quot;Reservation not found&quot;);
+        }
+
+        Reservation reservation = r.get();
+        int freed = reduceGrantOnFill(reservation, filledQty, side);
+
+        logger.info(&quot;Fill applied successfully: symbol={}, Side={}, FreedCapacity={}&quot;, symbol, side, freed);
+        return freed;
+    }
+
+    /**
+     * Releases all remaining capacity for a specific reservation on both sides.
+     * This is typically called when a quote is cancelled or expires.
+     *
+     * @param symbol The symbol key of the reservation.
+     * @return The total capacity freed (bid + ask).
+     * @throws RuntimeException if the reservation is not found.
+     */
+    public synchronized int release(String symbol) {
+        logger.info(&quot;Releasing reservation: symbol={}&quot;, symbol);
+
+        Optional&lt;Reservation&gt; r = reservations.get(symbol);
+        if (r.isEmpty()) {
+            logger.error(&quot;Failed to release: reservation for symbol {} not found&quot;, symbol);
+            throw new RuntimeException(&quot;Reservation not found&quot;);
+        }
+
+        Reservation reservation = r.get();
+        int freed = releaseRemaining(reservation);
+
+        logger.info(&quot;Reservation released: symbol={}, FreedCapacity={}&quot;, symbol, freed);
+        return freed;
+    }
+
+    /**
+     * Reduces the granted (reserved) amount on a specific side based on a fill.
+     *
+     * @param r       The reservation to modify.
+     * @param fillQty The quantity filled.
+     * @param side    The side of the fill.
+     * @return The amount of capacity freed.
+     */
+    private int reduceGrantOnFill(Reservation r, int fillQty, Side side) {
+        int toFree;
+        Reservation updated;
+
+        if (side == Side.BUY) {
+            toFree = Math.min(r.grantedBid(), fillQty);
+            int newGrantedBid = r.grantedBid() - toFree;
+            updated = new Reservation(r.id(), r.symbol(),
+                    r.requestedBid(), newGrantedBid, r.requestedAsk(), r.grantedAsk(), r.status());
+        } else {
+            toFree = Math.min(r.grantedAsk(), fillQty);
+            int newGrantedAsk = r.grantedAsk() - toFree;
+            updated = new Reservation(r.id(), r.symbol(),
+                    r.requestedBid(), r.grantedBid(), r.requestedAsk(), newGrantedAsk, r.status());
+        }
+
+        logger.debug(&quot;Reducing grant: ID={}, Side={}, Fill={}, Freed={}&quot;, r.id(), side, fillQty, toFree);
+        reservations.put(updated);
+        return toFree;
+    }
+
+    /**
+     * Sets both granted amounts to zero, effectively releasing the entire reservation.
+     *
+     * @param r The reservation to release.
+     * @return The total amount of capacity freed (bid + ask).
+     */
+    private int releaseRemaining(Reservation r) {
+        int toFree = r.grantedBid() + r.grantedAsk();
+
+        logger.debug(&quot;Releasing remaining: ID={}, FreedBid={}, FreedAsk={}, TotalFreed={}&quot;,
+                r.id(), r.grantedBid(), r.grantedAsk(), toFree);
+
+        Reservation updated = new Reservation(r.id(), r.symbol(),
+                r.requestedBid(), 0, r.requestedAsk(), 0, r.status());
+        reservations.put(updated);
+
+        return toFree;
+    }
+
+    /**
+     * Calculates the current system-wide exposure state.
+     *
+     * @return Snapshot of bid/ask usage, capacity, and active count.
+     */
+    public ExposureState getExposureState() {
+        int bidUsage = reservations.getAll().stream().mapToInt(Reservation::grantedBid).sum();
+        int askUsage = reservations.getAll().stream().mapToInt(Reservation::grantedAsk).sum();
+        int activeCount = (int) reservations.getAll().stream()
+                .filter(r -&gt; r.grantedBid() &gt; 0 || r.grantedAsk() &gt; 0)
+                .count();
+
+        logger.debug(&quot;Exposure state: BidUsage={}/{}, AskUsage={}/{}, ActiveReservations={}&quot;,
+                bidUsage, MAX_RESERVATION_LIMIT, askUsage, MAX_RESERVATION_LIMIT, activeCount);
+        return new ExposureState(bidUsage, askUsage, MAX_RESERVATION_LIMIT, activeCount);
+    }
+
+    /**
+     * Determines the overall reservation status based on what was granted vs requested on both sides.
+     */
+    private ReservationStatus determineStatus(int requestedBid, int grantedBid, int requestedAsk, int grantedAsk) {
+        boolean bidFullyGranted = grantedBid &gt;= requestedBid;
+        boolean askFullyGranted = grantedAsk &gt;= requestedAsk;
+        boolean bidDenied = grantedBid == 0 &amp;&amp; requestedBid &gt; 0;
+        boolean askDenied = grantedAsk == 0 &amp;&amp; requestedAsk &gt; 0;
+
+        if (bidDenied &amp;&amp; askDenied) return ReservationStatus.DENIED;
+        if (bidFullyGranted &amp;&amp; askFullyGranted) return ReservationStatus.GRANTED;
+        return ReservationStatus.PARTIAL;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

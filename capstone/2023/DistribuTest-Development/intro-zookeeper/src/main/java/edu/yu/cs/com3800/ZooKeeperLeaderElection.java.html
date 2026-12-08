@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../../../../index.html">intro-zookeeper</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">cs</a> / <a href="index.html">com3800</a> / <span>ZooKeeperLeaderElection.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">258 lines · 11.3 KB · <a href="ZooKeeperLeaderElection.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.cs.com3800;
+
+import edu.yu.cs.com3800.Message.MessageType;
+import edu.yu.cs.com3800.ZooKeeperPeerServer.ServerState;
+import edu.yu.cs.com3800.stage5.ZooKeeperPeerServerImpl;
+
+import java.util.concurrent.*;
+import java.nio.ByteBuffer;
+import java.util.*;
+import java.util.logging.Level;
+
+import static edu.yu.cs.com3800.ZooKeeperPeerServer.ServerState.LOOKING;
+
+public class ZooKeeperLeaderElection {
+
+    /**
+     * time to wait once we believe we&#x27;ve reached the end of leader election.
+     */
+    private final static int finalizeWait = 2000;
+
+    /**
+     * Upper bound on the amount of time between two consecutive notification
+     * checks.
+     * This impacts the amount of time to get the system up again after long
+     * partitions. Currently 60 seconds.
+     */
+    private final static int maxNotificationInterval = 60000;
+
+    /////////////////////////////////////
+    /// ZooKeeper Election Algorithm ///
+    /////////////////////////////////////
+
+    private ZooKeeperPeerServerImpl myPeerServer;
+    private LinkedBlockingQueue&lt;Message&gt; incomingMessages;
+    private Map&lt;Long, ElectionNotification&gt; votesReceived;
+    private Long proposedLeader;
+    private Long proposedEpoch;
+    private int timeOut;
+    private boolean foundLeader;
+
+    public ZooKeeperLeaderElection(ZooKeeperPeerServer server, LinkedBlockingQueue&lt;Message&gt; incomingMessages) {
+        this.incomingMessages = incomingMessages;
+        this.myPeerServer = (ZooKeeperPeerServerImpl) server;
+        this.votesReceived = new HashMap&lt;&gt;();
+        this.proposedLeader = server.getServerId();
+        this.proposedEpoch = server.getPeerEpoch();
+        this.timeOut = finalizeWait;
+    }
+
+    private synchronized Vote getCurrentVote() {
+        return new Vote(this.proposedLeader, this.proposedEpoch);
+    }
+
+    public synchronized Vote lookForLeader() {
+        this.foundLeader = false;
+        sendNotifications(); // send initial notifications to other peers to get things started
+        while (isLooking() || isObserving()) {
+            processMessage();
+        } // Loop, exchanging notifications with other servers until we find a leader
+        return getCurrentVote(); // Return the vote of what this server believes is the LEADER
+    }
+
+    private boolean isLooking() {
+        return this.myPeerServer.getPeerState() == ServerState.LOOKING;
+    }
+
+    private boolean isObserving() {
+        return this.myPeerServer.getPeerState() == ServerState.OBSERVER &amp;&amp; !foundLeader;
+    }
+
+    private Vote acceptElectionWinner(ElectionNotification n) {
+        // Set my state to either LEADING or FOLLOWING
+        ServerState oldState = myPeerServer.getPeerState();
+
+        if (n.getProposedLeaderID() == this.myPeerServer.getServerId())
+            this.myPeerServer.setPeerState(ServerState.LEADING);
+        else if (this.myPeerServer.getPeerState() == ServerState.LOOKING)
+            this.myPeerServer.setPeerState(ServerState.FOLLOWING);
+
+        if (!oldState.equals(myPeerServer.getPeerState())) {
+            String stateChange;
+            if (myPeerServer.getPeerState() == ServerState.FOLLOWING) {
+                stateChange = String.format(&quot;%02d&quot;, myPeerServer.getServerId()) + &quot;: switching from &quot; + oldState
+                        + &quot; to &quot; + myPeerServer.getPeerState() + &quot;. FOLLOWING: &quot; + this.proposedLeader;
+            } else {
+                stateChange = String.format(&quot;%02d&quot;, myPeerServer.getServerId()) + &quot;: switching from &quot; + oldState
+                        + &quot; to &quot; + myPeerServer.getPeerState();
+            }
+            this.myPeerServer.getLogger().log(Level.FINE, stateChange);
+            System.out.println(stateChange);
+        }
+
+        // Clear out the incoming queue before returning
+        this.foundLeader = true;
+        this.incomingMessages.clear();
+        return new Vote(this.proposedLeader, this.proposedEpoch);
+    }
+
+    /*
+     * We return true if one of the following two cases hold:
+     * 1- New epoch is higher
+     * 2- New epoch is the same as current epoch, but server id is higher.
+     */
+    protected boolean supersedesCurrentVote(long newId, long newEpoch) {
+        return (newEpoch &gt; this.proposedEpoch) || ((newEpoch == this.proposedEpoch) &amp;&amp; (newId &gt; this.proposedLeader));
+    }
+
+    /**
+     * Termination predicate. Given a set of votes, determines if have sufficient
+     * support for the proposal to declare the end of the election round.
+     * Who voted for who isn&#x27;t relevant, we only care that each server has one
+     * current vote
+     */
+    protected boolean haveEnoughVotes(Map&lt;Long, ElectionNotification&gt; votes, Vote proposal) {
+        // is the number of votes for the proposal &gt;= the size of my peer server’s
+        // quorum?
+        int voterCount = 0;
+        for (ElectionNotification en : votes.values()) {
+            if ((en != null) &amp;&amp; (en.getProposedLeaderID() == proposal.getProposedLeaderID()))
+                voterCount++;
+        }
+        return voterCount &gt;= this.myPeerServer.getQuorumSize();
+    }
+
+    private void updateVote(Long proposedLeaderID, Long proposedEpoch) {
+        this.proposedLeader = proposedLeaderID;
+        this.proposedEpoch = proposedEpoch;
+    }
+
+    // Retrieve the next message from the incoming queue. Implementing exponential
+    // back-off is no messages received.
+    private void processMessage() {
+        // //Remove next notification from queue, timing out after 2 times the
+        // termination time
+        Message msg = null;
+        try {
+            msg = incomingMessages.poll(this.timeOut * 2, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignore) {
+        }
+        // if no notifications received..
+        if (msg == null) {
+            sendNotifications(); // ..resend notifications to prompt a reply from others..
+            exponentialBackOff(); // .and implement exponential back-off when notifications not received..
+        } else {
+            processVote(msg);
+        }
+    }
+
+    private void exponentialBackOff() {
+        this.timeOut = Math.min((this.timeOut * 2), maxNotificationInterval);
+    }
+
+    private void processVote(Message msg) {
+        ElectionNotification electionNotification = getNotificationFromMessage(msg);
+        if (electionNotification.getPeerEpoch() &gt;= this.proposedEpoch) {
+            votesReceived.put(electionNotification.getSenderID(), electionNotification);
+            switch (electionNotification.getState()) {
+                case LOOKING:
+                    senderLookingForLeader(electionNotification);
+                    break;
+                case FOLLOWING:
+                case LEADING:
+                    senderKnowsLeader(electionNotification);
+                    break;
+                default:
+            }
+        }
+    }
+
+    private void senderLookingForLeader(ElectionNotification electionNotification) {
+        long enProposedLeaderID = electionNotification.getProposedLeaderID();
+        long enPeerEpoch = electionNotification.getPeerEpoch();
+        if (supersedesCurrentVote(enProposedLeaderID, enPeerEpoch)) { // if the received message has a vote for a leader
+                                                                      // which supersedes mine.
+            updateVote(enProposedLeaderID, enPeerEpoch); // change my vote
+            sendNotifications(); // and tell all my peers what my new vote is.
+        }
+        if (haveEnoughVotes(this.votesReceived, electionNotification)) {
+            try {
+                Thread.sleep(finalizeWait);
+            } catch (Exception ignore) {
+            }
+            if (this.incomingMessages.isEmpty()) {
+                updateVoteAndAcceptElectionWinner(electionNotification);
+            }
+        }
+    }
+
+    private void senderKnowsLeader(ElectionNotification electionNotification) {
+        // IF: see if the sender&#x27;s vote allows me to reach a conclusion based on the
+        // election epoch that I&#x27;m in, i.e. it gives the majority to the vote of the
+        // FOLLOWING or LEADING peer whose vote I just received.
+        if (electionNotification.getPeerEpoch() == this.proposedEpoch) {
+            // if so, accept the election winner.
+            // As, once someone declares a winner, we are done. We are not worried about /
+            // accounting for misbehaving peers.
+            if (haveEnoughVotes(this.votesReceived, electionNotification)) {
+                try {
+                    Thread.sleep(finalizeWait);
+                } catch (Exception ignore) {
+                }
+                if (this.incomingMessages.isEmpty()) {
+                    updateVoteAndAcceptElectionWinner(electionNotification);
+                }
+            }
+        }
+        // n is from a LATER election epoch
+        if (electionNotification.getPeerEpoch() &gt; this.proposedEpoch) {
+            // IF a quorum from that epoch are voting for the same peer as the vote of the
+            // FOLLOWING or LEADING peer whose vote I just received.
+            // THEN accept their leader, and update my epoch to be their epoch
+            updateVote(electionNotification.getProposedLeaderID(), electionNotification.getPeerEpoch());
+            acceptElectionWinner(electionNotification);
+        }
+    }
+
+    private void updateVoteAndAcceptElectionWinner(ElectionNotification electionNotification) {
+        updateVote(electionNotification.getProposedLeaderID(), electionNotification.getPeerEpoch());
+        acceptElectionWinner(electionNotification);
+    }
+
+    // Update all the other Servers in the cluster by sending them your current
+    // vote.
+    private void sendNotifications() {
+        ElectionNotification electionNotification = new ElectionNotification(this.proposedLeader,
+                this.myPeerServer.getPeerState(), this.myPeerServer.getServerId(), this.proposedEpoch);
+        byte[] msgContent = buildMsgContent(electionNotification);
+        this.myPeerServer.sendBroadcast(MessageType.ELECTION, msgContent);
+    }
+
+    //////// Zookeeper Election Utility Methods /////////
+    protected static ElectionNotification getNotificationFromMessage(Message msg) {
+        // Build ElectionNotification from message content:
+        byte[] messageContents = msg.getMessageContents();
+        ByteBuffer byteBuffer = ByteBuffer.wrap(messageContents);
+        long proposedLeaderID = byteBuffer.getLong();
+        char stateChar = byteBuffer.getChar();
+        long senderID = byteBuffer.getLong();
+        long peerEpoch = byteBuffer.getLong();
+        ZooKeeperPeerServer.ServerState state = ZooKeeperPeerServer.ServerState.getServerState(stateChar);
+        return new ElectionNotification(proposedLeaderID, state, senderID, peerEpoch);
+    }
+
+    protected static byte[] buildMsgContent(ElectionNotification notification) {
+        // Build Message content from Election Notifiction:
+        // Allocate 8 bytes for each long: 8 * 3 = 24
+        // Allocate 2 Bytes for each char: 2 * 1 = 02
+        // Total bytes to build message content: = 26
+
+        ByteBuffer byteBuffer = ByteBuffer.allocate(26);
+        byteBuffer.clear();
+        byteBuffer.putLong(notification.getProposedLeaderID());
+        byteBuffer.putChar(notification.getState().getChar());
+        byteBuffer.putLong(notification.getSenderID());
+        byteBuffer.putLong(notification.getPeerEpoch());
+        return byteBuffer.array();
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

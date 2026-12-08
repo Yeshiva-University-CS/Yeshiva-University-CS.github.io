@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+    <script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs"; mermaid.initialize({ startOnLoad: true, securityLevel: "strict" });</script>
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">DistributedSecretsVault</a> / <a href="index.html">docs</a> / <span>kubernetes.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="kubernetes.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="kubernetes-architecture-and-configuration">Kubernetes Architecture and Configuration</h1>
+<p>The Kubernetes deployment runs DSV as a leaderless app cluster with per-node Redis sidecars and a Kafka broker. All manifests use the <strong><code>dsv</code></strong> namespace.</p>
+<h2 id="high-level-architecture">High-Level Architecture</h2>
+<pre class="mermaid">graph TD
+    Client([Client])
+    Ingress[Ingress]
+    Service[dsv-app-service]
+    Kafka[(Kafka)]
+
+    Client --&gt; Ingress
+    Ingress --&gt; Service
+
+    subgraph AppPods[DSV StatefulSet]
+        App1[DSV App 0 + Redis Sidecar]
+        App2[DSV App 1 + Redis Sidecar]
+        App3[DSV App 2 + Redis Sidecar]
+        AppN[DSV App N + Redis Sidecar]
+    end
+
+    Service --&gt; App1
+    Service --&gt; App2
+    Service --&gt; App3
+    Service --&gt; AppN
+
+    App1 &lt;--&gt; Kafka
+    App2 &lt;--&gt; Kafka
+    App3 &lt;--&gt; Kafka
+    AppN &lt;--&gt; Kafka
+</pre>
+<h2 id="dsv-app-and-redis">DSV App and Redis</h2>
+<p>The app runs as a StatefulSet. Each pod includes:</p>
+<ul>
+<li>a Spring Boot DSV container</li>
+<li>a Redis sidecar on <code>localhost:6379</code></li>
+<li>a PVC mounted into Redis for durable shard storage</li>
+</ul>
+<p>This keeps shard storage local to the DSV pod while still allowing Kubernetes to reschedule pods with their persistent volumes.</p>
+<h2 id="cluster-discovery">Cluster Discovery</h2>
+<p><code>dsv-app-headless</code> is a headless service that returns DNS records for app pods. ScaleCube uses:</p>
+<ul>
+<li><code>SEED_DNS_HOST=dsv-app-headless.dsv.svc.cluster.local</code></li>
+<li><code>SEED_DNS_PORT=4801</code></li>
+<li><code>CLUSTER_PORT=4801</code></li>
+</ul>
+<p>The app service <code>dsv-app-service</code> separately provides load-balanced HTTP traffic on port <strong>9080</strong> (container <code>SERVER_PORT=9080</code>, avoiding common <strong>8080</strong> conflicts).</p>
+<h2 id="kafka">Kafka</h2>
+<p>Kafka runs as a single-broker KRaft StatefulSet in the current manifests. DSV app pods connect through:</p>
+<pre><code class="language-text">KAFKA_BOOTSTRAP_SERVERS=kafka.dsv.svc.cluster.local:9092
+</code></pre>
+<h2 id="testing-environment">Testing Environment</h2>
+<p><code>k8s/testing</code> is intended for Docker Desktop, Minikube, or K3d. It runs three DSV app replicas without production node-affinity constraints.</p>
+<pre><code class="language-bash">kubectl apply -k k8s/testing/
+kubectl get pods -n dsv -w
+</code></pre>
+<h2 id="production-environment">Production Environment</h2>
+<p><code>k8s/production</code> targets a multi-node cluster (e.g. 3 control-plane + 10 workers):</p>
+<ul>
+<li>app pods avoid control-plane nodes</li>
+<li>app pods use pod anti-affinity (one DSV pod per worker)</li>
+<li><strong>10 replicas</strong> with <code>cluster.totalNodes=10</code>, <code>thresholdK=3</code>, <code>quorumM=5</code></li>
+</ul>
+<p>Image is pulled from Docker Hub on each node. Build/push: <a href="docker-hub.md.html">docker-hub.md</a>. Deploy steps: <a href="production-kubernetes-deploy.md.html">production-kubernetes-deploy.md</a>.</p>
+<pre><code class="language-bash">kubectl apply -k k8s/production/ --dry-run=client
+kubectl apply -k k8s/production/
+</code></pre>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">processing-service</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">processing</a> / <a href="index.html">db</a> / <span>ProcessingUploadTaskRepository.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">314 lines · 11.4 KB · <a href="ProcessingUploadTaskRepository.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.processing.db;
+
+import com.distributed26.videostreaming.processing.LocalSpoolUploadTask;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import javax.sql.DataSource;
+
+public class ProcessingUploadTaskRepository {
+    private final DataSource dataSource;
+
+    public record UploadTaskMetadata(
+            String spoolOwner,
+            String spoolPath,
+            String state,
+            String claimedBy
+    ) {
+    }
+
+    public ProcessingUploadTaskRepository(DataSource dataSource) {
+        this.dataSource = dataSource;
+        ensureSpoolOwnerColumn();
+    }
+
+    public static ProcessingUploadTaskRepository fromEnv() {
+        return new ProcessingUploadTaskRepository(ProcessingDataSource.create());
+    }
+
+    public void upsertPending(
+            String videoId,
+            String spoolOwner,
+            String profile,
+            int segmentNumber,
+            String chunkKey,
+            String outputKey,
+            String spoolPath,
+            long sizeBytes,
+            double outputTsOffsetSeconds
+    ) {
+        String sql = &quot;&quot;&quot;
+            INSERT INTO processing_upload_task (
+                video_id,
+                spool_owner,
+                profile,
+                segment_number,
+                chunk_key,
+                output_key,
+                spool_path,
+                size_bytes,
+                output_ts_offset_seconds,
+                state,
+                attempt_count,
+                updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, &#x27;PENDING&#x27;, 0, NOW())
+            ON CONFLICT (video_id, profile, segment_number) DO UPDATE
+            SET spool_owner = EXCLUDED.spool_owner,
+                chunk_key = EXCLUDED.chunk_key,
+                output_key = EXCLUDED.output_key,
+                spool_path = EXCLUDED.spool_path,
+                size_bytes = EXCLUDED.size_bytes,
+                output_ts_offset_seconds = EXCLUDED.output_ts_offset_seconds,
+                state = &#x27;PENDING&#x27;,
+                claimed_by = NULL,
+                updated_at = NOW()
+            &quot;&quot;&quot;;
+        try (Connection conn = dataSource.getConnection();
+            PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, UUID.fromString(videoId));
+            ps.setString(2, spoolOwner);
+            ps.setString(3, profile);
+            ps.setInt(4, segmentNumber);
+            ps.setString(5, chunkKey);
+            ps.setString(6, outputKey);
+            ps.setString(7, spoolPath);
+            ps.setLong(8, sizeBytes);
+            ps.setDouble(9, outputTsOffsetSeconds);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException(&quot;Failed to upsert processing_upload_task&quot;, e);
+        }
+    }
+
+    public Optional&lt;LocalSpoolUploadTask&gt; claimNextReady(String claimedBy, long staleMillis) {
+        String sql = &quot;&quot;&quot;
+            WITH next_task AS (
+                SELECT id
+                FROM processing_upload_task
+                WHERE spool_owner = ?
+                  AND (
+                        state = &#x27;PENDING&#x27;
+                     OR (state = &#x27;UPLOADING&#x27; AND updated_at &lt; NOW() - (? * INTERVAL &#x27;1 millisecond&#x27;))
+                  )
+                ORDER BY updated_at ASC, id ASC
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE processing_upload_task t
+            SET state = &#x27;UPLOADING&#x27;,
+                claimed_by = ?,
+                attempt_count = t.attempt_count + 1,
+                updated_at = NOW()
+            FROM next_task
+            WHERE t.id = next_task.id
+            RETURNING t.id,
+                      t.video_id,
+                      t.spool_owner,
+                      t.profile,
+                      t.segment_number,
+                      t.chunk_key,
+                      t.output_key,
+                      t.spool_path,
+                      t.size_bytes,
+                      t.output_ts_offset_seconds,
+                      t.attempt_count
+            &quot;&quot;&quot;;
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, claimedBy);
+            ps.setLong(2, staleMillis);
+            ps.setString(3, claimedBy);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return Optional.empty();
+                }
+                return Optional.of(mapRow(rs));
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException(&quot;Failed to claim processing_upload_task&quot;, e);
+        }
+    }
+
+    public void markPending(long id) {
+        updateState(id, &quot;PENDING&quot;);
+    }
+
+    public int resetUploadingTasks() {
+        String sql = &quot;&quot;&quot;
+            UPDATE processing_upload_task
+            SET state = &#x27;PENDING&#x27;, claimed_by = NULL, updated_at = NOW()
+            WHERE state = &#x27;UPLOADING&#x27;
+            &quot;&quot;&quot;;
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            return ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException(&quot;Failed to reset processing_upload_task state&quot;, e);
+        }
+    }
+
+    public void deleteById(long id) {
+        String sql = &quot;DELETE FROM processing_upload_task WHERE id = ?&quot;;
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException(&quot;Failed to delete processing_upload_task&quot;, e);
+        }
+    }
+
+    public boolean hasOpenTask(String videoId, String profile, int segmentNumber) {
+        String sql = &quot;&quot;&quot;
+            SELECT 1
+            FROM processing_upload_task
+            WHERE video_id = ? AND profile = ? AND segment_number = ?
+            LIMIT 1
+            &quot;&quot;&quot;;
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, UUID.fromString(videoId));
+            ps.setString(2, profile);
+            ps.setInt(3, segmentNumber);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException(&quot;Failed to query processing_upload_task&quot;, e);
+        }
+    }
+
+    public Optional&lt;UploadTaskMetadata&gt; findTask(String videoId, String profile, int segmentNumber) {
+        String sql = &quot;&quot;&quot;
+            SELECT spool_owner, spool_path, state, claimed_by
+            FROM processing_upload_task
+            WHERE video_id = ? AND profile = ? AND segment_number = ?
+            LIMIT 1
+            &quot;&quot;&quot;;
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, UUID.fromString(videoId));
+            ps.setString(2, profile);
+            ps.setInt(3, segmentNumber);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return Optional.empty();
+                }
+                return Optional.of(new UploadTaskMetadata(
+                        rs.getString(&quot;spool_owner&quot;),
+                        rs.getString(&quot;spool_path&quot;),
+                        rs.getString(&quot;state&quot;),
+                        rs.getString(&quot;claimed_by&quot;)
+                ));
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException(&quot;Failed to query processing_upload_task metadata&quot;, e);
+        }
+    }
+
+    public Set&lt;Integer&gt; findOpenSegmentNumbers(String videoId, String profile) {
+        String sql = &quot;&quot;&quot;
+            SELECT segment_number
+            FROM processing_upload_task
+            WHERE video_id = ? AND profile = ?
+            &quot;&quot;&quot;;
+        Set&lt;Integer&gt; segmentNumbers = new HashSet&lt;&gt;();
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, UUID.fromString(videoId));
+            ps.setString(2, profile);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    segmentNumbers.add(rs.getInt(&quot;segment_number&quot;));
+                }
+            }
+            return segmentNumbers;
+        } catch (SQLException e) {
+            throw new RuntimeException(&quot;Failed to list processing_upload_task segments&quot;, e);
+        }
+    }
+
+    public List&lt;String&gt; findVideoIdsWithOpenTasks() {
+        String sql = &quot;SELECT DISTINCT video_id FROM processing_upload_task&quot;;
+        List&lt;String&gt; videoIds = new ArrayList&lt;&gt;();
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                videoIds.add(rs.getString(&quot;video_id&quot;));
+            }
+            return videoIds;
+        } catch (SQLException e) {
+            throw new RuntimeException(&quot;Failed to list processing_upload_task video ids&quot;, e);
+        }
+    }
+
+    public int countByState(String state) {
+        String sql = &quot;SELECT COUNT(*) FROM processing_upload_task WHERE state = ?&quot;;
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, state);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+                return 0;
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException(&quot;Failed to count processing_upload_task by state&quot;, e);
+        }
+    }
+
+    private void updateState(long id, String state) {
+        String sql = &quot;&quot;&quot;
+            UPDATE processing_upload_task
+            SET state = ?, claimed_by = NULL, updated_at = NOW()
+            WHERE id = ?
+            &quot;&quot;&quot;;
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, state);
+            ps.setLong(2, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException(&quot;Failed to update processing_upload_task state&quot;, e);
+        }
+    }
+
+    private LocalSpoolUploadTask mapRow(ResultSet rs) throws SQLException {
+        return new LocalSpoolUploadTask(
+                rs.getLong(&quot;id&quot;),
+                rs.getString(&quot;video_id&quot;),
+                rs.getString(&quot;spool_owner&quot;),
+                rs.getString(&quot;profile&quot;),
+                rs.getInt(&quot;segment_number&quot;),
+                rs.getString(&quot;chunk_key&quot;),
+                rs.getString(&quot;output_key&quot;),
+                rs.getString(&quot;spool_path&quot;),
+                rs.getLong(&quot;size_bytes&quot;),
+                rs.getDouble(&quot;output_ts_offset_seconds&quot;),
+                rs.getInt(&quot;attempt_count&quot;)
+        );
+    }
+
+    private void ensureSpoolOwnerColumn() {
+        String sql = &quot;&quot;&quot;
+            ALTER TABLE processing_upload_task
+            ADD COLUMN IF NOT EXISTS spool_owner VARCHAR(128)
+            &quot;&quot;&quot;;
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException(&quot;Failed to ensure processing_upload_task.spool_owner&quot;, e);
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

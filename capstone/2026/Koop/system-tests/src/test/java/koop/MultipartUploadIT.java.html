@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../index.html">
+                    <img src="../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../index.html">2026 archive</a> / <a href="../../../../../index.html">Koop</a> / <a href="../../../../index.html">system-tests</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">test</a> / <a href="../index.html">java</a> / <a href="index.html">koop</a> / <span>MultipartUploadIT.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">909 lines · 38.9 KB · <a href="MultipartUploadIT.java">View raw file</a></p>
+            <pre class="code-view"><code>package koop;
+
+import com.github.koop.common.metadata.ErasureSetConfiguration;
+import com.github.koop.common.metadata.ErasureSetConfiguration.ErasureSet;
+import com.github.koop.common.metadata.ErasureSetConfiguration.Machine;
+import com.github.koop.common.metadata.MemoryFetcher;
+import com.github.koop.common.metadata.MetadataClient;
+import com.github.koop.common.metadata.PartitionSpreadConfiguration;
+import com.github.koop.common.metadata.PartitionSpreadConfiguration.PartitionSpread;
+import com.github.koop.common.pubsub.MemoryPubSub;
+import com.github.koop.common.pubsub.PubSubClient;
+import com.github.koop.queryprocessor.gateway.StorageServices.StorageService;
+import com.github.koop.queryprocessor.processor.CommitCoordinator;
+import com.github.koop.queryprocessor.processor.MultipartUploadManager;
+import com.github.koop.queryprocessor.processor.MultipartUploadResult;
+import com.github.koop.queryprocessor.processor.StorageWorker;
+import com.github.koop.queryprocessor.processor.cache.MemoryCacheClient;
+import com.github.koop.queryprocessor.processor.cache.MultipartUploadSession;
+import com.github.koop.storagenode.RocksDbRepairQueue;
+import com.github.koop.storagenode.StorageNodeServerV2;
+import com.github.koop.storagenode.db.Database;
+import com.github.koop.storagenode.db.RocksDbStorageStrategy;
+import org.junit.jupiter.api.*;
+
+import java.io.*;
+import java.net.*;
+import java.nio.file.*;
+import java.security.SecureRandom;
+import java.time.LocalTime;
+import java.util.*;
+import java.util.concurrent.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+public class MultipartUploadIT {
+
+    private static final int TOTAL_NODES = 9;
+    private static final String BUCKET = &quot;test-bucket&quot;;
+
+    private final List&lt;StorageNodeServerV2&gt; servers = new ArrayList&lt;&gt;();
+    private final List&lt;Path&gt; dataDirs = new ArrayList&lt;&gt;();
+    private final List&lt;Database&gt; databases = new ArrayList&lt;&gt;();
+    private List&lt;InetSocketAddress&gt; addrs;
+
+    private MemoryFetcher sharedFetcher;
+    private MemoryPubSub sharedPubSub;
+    private MetadataClient sharedMetadataClient;
+    private PubSubClient sharedPubSubClient;
+    private CommitCoordinator commitCoordinator;
+    private StorageWorker worker;
+    private MultipartUploadManager multipartManager;
+    private MemoryCacheClient cache;
+
+    private static void log(String msg) {
+        System.out.printf(&quot;[%s] %s%n&quot;,
+                LocalTime.now().withNano(0),
+                msg);
+    }
+
+    @BeforeEach
+    void startCluster() throws Exception {
+        log(&quot;=== STARTING STORAGE CLUSTER (MultipartUploadIT) ===&quot;);
+
+        addrs = new ArrayList&lt;&gt;();
+        sharedFetcher = new MemoryFetcher();
+        sharedPubSub = new MemoryPubSub();
+
+        sharedPubSubClient = new PubSubClient(sharedPubSub);
+        sharedPubSubClient.start();
+
+        sharedMetadataClient = new MetadataClient(sharedFetcher);
+        sharedMetadataClient.start();
+
+        commitCoordinator = new CommitCoordinator(sharedPubSubClient, 0, 10);
+        worker = new StorageWorker(sharedMetadataClient, commitCoordinator);
+
+        cache = new MemoryCacheClient();
+        multipartManager = new MultipartUploadManager(worker, cache);
+
+        for (int i = 0; i &lt; TOTAL_NODES; i++) {
+            int port = freePort();
+            Path dir = Files.createTempDirectory(&quot;mpu-storagenode-&quot; + i + &quot;-&quot;);
+
+            RocksDbStorageStrategy strategy = new RocksDbStorageStrategy(dir.resolve(&quot;db&quot;).toString());
+            RocksDbRepairQueue repairQueue = new RocksDbRepairQueue(strategy);
+            Database db = new Database(strategy);
+            StorageNodeServerV2 server =
+                    new StorageNodeServerV2(port, &quot;127.0.0.1&quot;, db, dir.resolve(&quot;data&quot;),
+                            sharedMetadataClient, sharedPubSubClient, repairQueue);
+
+            servers.add(server);
+            dataDirs.add(dir);
+            databases.add(db);
+
+            addrs.add(new InetSocketAddress(&quot;127.0.0.1&quot;, port));
+            log(&quot;[NODE &quot; + i + &quot;] READY on port &quot; + port);
+        }
+
+        ErasureSetConfiguration esConfig = new ErasureSetConfiguration();
+        ErasureSet es = new ErasureSet();
+        es.setNumber(1);
+        es.setN(9);
+        es.setM(6);
+        es.setWriteQuorum(7);
+        List&lt;Machine&gt; machines = new ArrayList&lt;&gt;();
+        for (InetSocketAddress addr : addrs) {
+            Machine m = new Machine();
+            m.setIp(addr.getHostString());
+            m.setPort(addr.getPort());
+            machines.add(m);
+        }
+        es.setMachines(machines);
+        esConfig.setErasureSets(List.of(es));
+
+        PartitionSpreadConfiguration psConfig = new PartitionSpreadConfiguration();
+        PartitionSpread ps = new PartitionSpread();
+        ps.setErasureSet(1);
+        List&lt;Integer&gt; parts = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 3; i++) parts.add(i);
+        ps.setPartitions(parts);
+        psConfig.setPartitionSpread(List.of(ps));
+
+        sharedFetcher.update(esConfig);
+        sharedFetcher.update(psConfig);
+
+        servers.forEach(StorageNodeServerV2::start);
+        log(&quot;=== CLUSTER READY ===&quot;);
+    }
+
+    @AfterEach
+    void stopCluster() throws Exception {
+        log(&quot;=== STOPPING CLUSTER ===&quot;);
+
+        if (worker != null) worker.shutdown();
+        if (sharedMetadataClient != null) sharedMetadataClient.close();
+        if (sharedPubSubClient != null) sharedPubSubClient.close();
+
+        for (int i = 0; i &lt; servers.size(); i++) {
+            log(&quot;Stopping node &quot; + i);
+            servers.get(i).stop();
+        }
+
+        for (Database db : databases) {
+            try { db.close(); } catch (Exception ignored) {}
+        }
+
+        for (Path d : dataDirs) deleteRecursive(d);
+
+        servers.clear();
+        databases.clear();
+        dataDirs.clear();
+
+        log(&quot;=== CLUSTER STOPPED ===&quot;);
+    }
+
+    @Test
+    void multipartUpload_fullLifecycle_roundTrip() throws Exception {
+        String key = &quot;photos/vacation.jpg&quot;;
+        int partSize = 1024 * 1024;
+        int numParts = 3;
+
+        log(&quot;Generating &quot; + numParts + &quot; parts of &quot; + partSize + &quot; bytes each...&quot;);
+        byte[][] partData = generateParts(numParts, partSize);
+
+        log(&quot;[MPU] Initiating multipart upload...&quot;);
+        String uploadId = multipartManager.initiateMultipartUpload(BUCKET, key);
+        assertNotNull(uploadId, &quot;Upload ID should not be null&quot;);
+        log(&quot;[MPU] Upload ID = &quot; + uploadId);
+
+        for (int i = 0; i &lt; numParts; i++) {
+            int partNumber = i + 1;
+            log(&quot;[MPU] Uploading part &quot; + partNumber + &quot;...&quot;);
+            MultipartUploadResult result = multipartManager.uploadPart(
+                    BUCKET, key, uploadId, partNumber,
+                    new ByteArrayInputStream(partData[i]), partData[i].length);
+            assertTrue(result.isSuccess(),
+                    &quot;Part &quot; + partNumber + &quot; upload should succeed, got: &quot; + result.message());
+        }
+
+        log(&quot;[MPU] Completing multipart upload...&quot;);
+        List&lt;StorageService.CompletedPart&gt; completedParts = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; numParts; i++) {
+            completedParts.add(new StorageService.CompletedPart(i + 1));
+        }
+        MultipartUploadResult completeResult =
+                multipartManager.completeMultipartUpload(BUCKET, key, uploadId, completedParts);
+        assertTrue(completeResult.isSuccess(),
+                &quot;Complete should succeed, got: &quot; + completeResult.message());
+
+        for (int i = 0; i &lt; numParts; i++) {
+            int partNumber = i + 1;
+            String partKey = com.github.koop.queryprocessor.processor.cache.MultipartUploadSession
+                    .partStorageKey(BUCKET, key, uploadId, partNumber);
+            log(&quot;[MPU] GET part &quot; + partNumber + &quot; (key=&quot; + partKey + &quot;)...&quot;);
+
+            StorageWorker.RetrievedObject obj = worker.get(UUID.randomUUID(), BUCKET, partKey);
+            assertNotNull(obj, &quot;Retrieved object should not be null&quot;);
+            try (InputStream in = obj.stream()) {
+                byte[] got = in.readAllBytes();
+                assertArrayEquals(partData[i], got,
+                        &quot;Part &quot; + partNumber + &quot; content should match original&quot;);
+                log(&quot;[MPU] Part &quot; + partNumber + &quot; verified (&quot; + got.length + &quot; bytes)&quot;);
+            }
+        }
+
+        log(&quot;Full multipart lifecycle test completed successfully.&quot;);
+    }
+
+    @Test
+    void multipartUpload_outOfOrderParts_completesCorrectly() throws Exception {
+        String key = &quot;docs/report.pdf&quot;;
+        int partSize = 512 * 1024;
+        int numParts = 4;
+
+        byte[][] partData = generateParts(numParts, partSize);
+
+        String uploadId = multipartManager.initiateMultipartUpload(BUCKET, key);
+        log(&quot;[MPU] Upload ID = &quot; + uploadId);
+
+        int[] uploadOrder = {4, 3, 2, 1};
+        for (int partNumber : uploadOrder) {
+            log(&quot;[MPU] Uploading part &quot; + partNumber + &quot; (out of order)...&quot;);
+            MultipartUploadResult result = multipartManager.uploadPart(
+                    BUCKET, key, uploadId, partNumber,
+                    new ByteArrayInputStream(partData[partNumber - 1]),
+                    partData[partNumber - 1].length);
+            assertTrue(result.isSuccess(),
+                    &quot;Part &quot; + partNumber + &quot; upload should succeed&quot;);
+        }
+
+        List&lt;StorageService.CompletedPart&gt; completedParts = new ArrayList&lt;&gt;();
+        for (int i = 1; i &lt;= numParts; i++) {
+            completedParts.add(new StorageService.CompletedPart(i));
+        }
+        MultipartUploadResult completeResult =
+                multipartManager.completeMultipartUpload(BUCKET, key, uploadId, completedParts);
+        assertTrue(completeResult.isSuccess(),
+                &quot;Complete should succeed for out-of-order uploads&quot;);
+
+        for (int i = 0; i &lt; numParts; i++) {
+            int partNumber = i + 1;
+            String partKey = com.github.koop.queryprocessor.processor.cache.MultipartUploadSession
+                    .partStorageKey(BUCKET, key, uploadId, partNumber);
+            StorageWorker.RetrievedObject obj = worker.get(UUID.randomUUID(), BUCKET, partKey);
+            assertNotNull(obj, &quot;Retrieved object should not be null&quot;);
+            try (InputStream in = obj.stream()) {
+                byte[] got = in.readAllBytes();
+                assertArrayEquals(partData[i], got,
+                        &quot;Part &quot; + partNumber + &quot; content should match after out-of-order upload&quot;);
+            }
+        }
+
+        log(&quot;Out-of-order parts test completed successfully.&quot;);
+    }
+
+    @Test
+    void multipartUpload_abort_cleansUpSessionState() throws Exception {
+        String key = &quot;videos/clip.mp4&quot;;
+        int partSize = 256 * 1024;
+
+        byte[] part1Data = randomBytes(partSize);
+        byte[] part2Data = randomBytes(partSize);
+
+        String uploadId = multipartManager.initiateMultipartUpload(BUCKET, key);
+        log(&quot;[MPU] Upload ID = &quot; + uploadId);
+
+        MultipartUploadResult r1 = multipartManager.uploadPart(
+                BUCKET, key, uploadId, 1,
+                new ByteArrayInputStream(part1Data), part1Data.length);
+        assertTrue(r1.isSuccess(), &quot;Part 1 upload should succeed&quot;);
+
+        MultipartUploadResult r2 = multipartManager.uploadPart(
+                BUCKET, key, uploadId, 2,
+                new ByteArrayInputStream(part2Data), part2Data.length);
+        assertTrue(r2.isSuccess(), &quot;Part 2 upload should succeed&quot;);
+
+        log(&quot;[MPU] Aborting multipart upload...&quot;);
+        MultipartUploadResult abortResult = multipartManager.abortMultipartUpload(BUCKET, key, uploadId);
+        assertTrue(abortResult.isSuccess(), &quot;Abort should succeed&quot;);
+
+        MultipartUploadResult r3 = multipartManager.uploadPart(
+                BUCKET, key, uploadId, 3,
+                new ByteArrayInputStream(randomBytes(partSize)), partSize);
+        assertFalse(r3.isSuccess(),
+                &quot;Upload after abort should fail&quot;);
+        log(&quot;[MPU] Post-abort upload correctly rejected: &quot; + r3.message());
+
+        MultipartUploadResult completeResult = multipartManager.completeMultipartUpload(
+                BUCKET, key, uploadId,
+                List.of(new StorageService.CompletedPart(1), new StorageService.CompletedPart(2)));
+        assertFalse(completeResult.isSuccess(),
+                &quot;Complete after abort should fail&quot;);
+        log(&quot;[MPU] Post-abort complete correctly rejected: &quot; + completeResult.message());
+
+        log(&quot;Abort test completed successfully.&quot;);
+    }
+
+    @Test
+    void multipartUpload_duplicatePartNumber_rejected() throws Exception {
+        String key = &quot;data/file.bin&quot;;
+        int partSize = 128 * 1024;
+
+        byte[] partData = randomBytes(partSize);
+
+        String uploadId = multipartManager.initiateMultipartUpload(BUCKET, key);
+        log(&quot;[MPU] Upload ID = &quot; + uploadId);
+
+        MultipartUploadResult r1 = multipartManager.uploadPart(
+                BUCKET, key, uploadId, 1,
+                new ByteArrayInputStream(partData), partData.length);
+        assertTrue(r1.isSuccess(), &quot;First upload of part 1 should succeed&quot;);
+
+        MultipartUploadResult r1Dup = multipartManager.uploadPart(
+                BUCKET, key, uploadId, 1,
+                new ByteArrayInputStream(partData), partData.length);
+        assertFalse(r1Dup.isSuccess(),
+                &quot;Duplicate part 1 should be rejected&quot;);
+        assertEquals(MultipartUploadResult.Status.CONFLICT, r1Dup.status(),
+                &quot;Duplicate part should return CONFLICT status&quot;);
+
+        log(&quot;Duplicate part rejection test completed successfully.&quot;);
+    }
+
+    @Test
+    void multipartUpload_completeWithMissingPart_rejected() throws Exception {
+        String key = &quot;data/gaps.bin&quot;;
+        int partSize = 128 * 1024;
+
+        String uploadId = multipartManager.initiateMultipartUpload(BUCKET, key);
+
+        MultipartUploadResult r1 = multipartManager.uploadPart(
+                BUCKET, key, uploadId, 1,
+                new ByteArrayInputStream(randomBytes(partSize)), partSize);
+        assertTrue(r1.isSuccess());
+
+        MultipartUploadResult completeResult = multipartManager.completeMultipartUpload(
+                BUCKET, key, uploadId,
+                List.of(new StorageService.CompletedPart(1), new StorageService.CompletedPart(2)));
+        assertFalse(completeResult.isSuccess(),
+                &quot;Complete with un-uploaded part should fail&quot;);
+        assertEquals(MultipartUploadResult.Status.CONFLICT, completeResult.status());
+
+        log(&quot;Complete-with-missing-part test completed successfully.&quot;);
+    }
+
+    @Test
+    void multipartUpload_unknownUploadId_rejected() {
+        String fakeUploadId = UUID.randomUUID().toString();
+        int partSize = 128 * 1024;
+
+        MultipartUploadResult uploadResult = multipartManager.uploadPart(
+                BUCKET, &quot;key.txt&quot;, fakeUploadId, 1,
+                new ByteArrayInputStream(randomBytes(partSize)), partSize);
+        assertFalse(uploadResult.isSuccess());
+        assertEquals(MultipartUploadResult.Status.NOT_FOUND, uploadResult.status());
+
+        MultipartUploadResult completeResult = multipartManager.completeMultipartUpload(
+                BUCKET, &quot;key.txt&quot;, fakeUploadId,
+                List.of(new StorageService.CompletedPart(1)));
+        assertFalse(completeResult.isSuccess());
+        assertEquals(MultipartUploadResult.Status.NOT_FOUND, completeResult.status());
+
+        log(&quot;Unknown upload ID rejection test completed successfully.&quot;);
+    }
+
+    @Test
+    void multipartUpload_abortUnknownUploadId_succeeds() {
+        String fakeUploadId = UUID.randomUUID().toString();
+
+        MultipartUploadResult result = multipartManager.abortMultipartUpload(
+                BUCKET, &quot;key.txt&quot;, fakeUploadId);
+        assertTrue(result.isSuccess(),
+                &quot;Abort of unknown upload should succeed (graceful no-op)&quot;);
+
+        log(&quot;Abort-unknown-upload-id no-op test completed successfully.&quot;);
+    }
+
+    @Test
+    void multipartUpload_manyParts_roundTrip() throws Exception {
+        String key = &quot;archive/backup.tar.gz&quot;;
+        int partSize = 256 * 1024;
+        int numParts = 8;
+
+        log(&quot;Testing multipart upload with &quot; + numParts + &quot; parts of &quot; + partSize + &quot; bytes...&quot;);
+        byte[][] partData = generateParts(numParts, partSize);
+
+        String uploadId = multipartManager.initiateMultipartUpload(BUCKET, key);
+
+        for (int i = 0; i &lt; numParts; i++) {
+            int partNumber = i + 1;
+            MultipartUploadResult result = multipartManager.uploadPart(
+                    BUCKET, key, uploadId, partNumber,
+                    new ByteArrayInputStream(partData[i]), partData[i].length);
+            assertTrue(result.isSuccess(),
+                    &quot;Part &quot; + partNumber + &quot; should upload successfully&quot;);
+        }
+
+        List&lt;StorageService.CompletedPart&gt; completedParts = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; numParts; i++) {
+            completedParts.add(new StorageService.CompletedPart(i + 1));
+        }
+
+        MultipartUploadResult completeResult =
+                multipartManager.completeMultipartUpload(BUCKET, key, uploadId, completedParts);
+        assertTrue(completeResult.isSuccess(),
+                &quot;Complete should succeed for &quot; + numParts + &quot; parts&quot;);
+
+        for (int i = 0; i &lt; numParts; i++) {
+            int partNumber = i + 1;
+            String partKey = com.github.koop.queryprocessor.processor.cache.MultipartUploadSession
+                    .partStorageKey(BUCKET, key, uploadId, partNumber);
+            StorageWorker.RetrievedObject obj = worker.get(UUID.randomUUID(), BUCKET, partKey);
+            assertNotNull(obj, &quot;Retrieved object should not be null&quot;);
+            try (InputStream in = obj.stream()) {
+                byte[] got = in.readAllBytes();
+                assertArrayEquals(partData[i], got,
+                        &quot;Part &quot; + partNumber + &quot; content should match&quot;);
+            }
+        }
+
+        log(&quot;Many-parts roundtrip test completed successfully.&quot;);
+    }
+
+    @Test
+    void multipartUpload_bucketKeyMismatch_rejected() throws Exception {
+        String key = &quot;correct/key.txt&quot;;
+        int partSize = 128 * 1024;
+
+        String uploadId = multipartManager.initiateMultipartUpload(BUCKET, key);
+
+        MultipartUploadResult wrongBucket = multipartManager.uploadPart(
+                &quot;wrong-bucket&quot;, key, uploadId, 1,
+                new ByteArrayInputStream(randomBytes(partSize)), partSize);
+        assertFalse(wrongBucket.isSuccess(),
+                &quot;Upload with wrong bucket should be rejected&quot;);
+        assertEquals(MultipartUploadResult.Status.CONFLICT, wrongBucket.status());
+
+        MultipartUploadResult wrongKey = multipartManager.uploadPart(
+                BUCKET, &quot;wrong/key.txt&quot;, uploadId, 1,
+                new ByteArrayInputStream(randomBytes(partSize)), partSize);
+        assertFalse(wrongKey.isSuccess(),
+                &quot;Upload with wrong key should be rejected&quot;);
+        assertEquals(MultipartUploadResult.Status.CONFLICT, wrongKey.status());
+
+        log(&quot;Bucket/key mismatch rejection test completed successfully.&quot;);
+    }
+
+    @Test
+    void multipartUpload_multipleConcurrentUploads_isolated() throws Exception {
+        String key1 = &quot;upload1/file.bin&quot;;
+        String key2 = &quot;upload2/file.bin&quot;;
+        int partSize = 256 * 1024;
+        int numParts = 3;
+
+        byte[][] partsForUpload1 = generateParts(numParts, partSize);
+        byte[][] partsForUpload2 = generateParts(numParts, partSize);
+
+        String uploadId1 = multipartManager.initiateMultipartUpload(BUCKET, key1);
+        String uploadId2 = multipartManager.initiateMultipartUpload(BUCKET, key2);
+        assertNotEquals(uploadId1, uploadId2, &quot;Upload IDs should be unique&quot;);
+
+        CountDownLatch gate = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+
+        Future&lt;MultipartUploadResult&gt; future1 = pool.submit(() -&gt; {
+            gate.await();
+            for (int i = 0; i &lt; numParts; i++) {
+                int partNumber = i + 1;
+                log(&quot;[THREAD-1] Uploading part &quot; + partNumber);
+                MultipartUploadResult r = multipartManager.uploadPart(
+                        BUCKET, key1, uploadId1, partNumber,
+                        new ByteArrayInputStream(partsForUpload1[i]),
+                        partsForUpload1[i].length);
+                assertTrue(r.isSuccess(),
+                        &quot;Upload1 part &quot; + partNumber + &quot; should succeed: &quot; + r.message());
+            }
+            List&lt;StorageService.CompletedPart&gt; parts = new ArrayList&lt;&gt;();
+            for (int i = 1; i &lt;= numParts; i++) parts.add(new StorageService.CompletedPart(i));
+            return multipartManager.completeMultipartUpload(BUCKET, key1, uploadId1, parts);
+        });
+
+        Future&lt;MultipartUploadResult&gt; future2 = pool.submit(() -&gt; {
+            gate.await();
+            for (int i = 0; i &lt; numParts; i++) {
+                int partNumber = i + 1;
+                log(&quot;[THREAD-2] Uploading part &quot; + partNumber);
+                MultipartUploadResult r = multipartManager.uploadPart(
+                        BUCKET, key2, uploadId2, partNumber,
+                        new ByteArrayInputStream(partsForUpload2[i]),
+                        partsForUpload2[i].length);
+                assertTrue(r.isSuccess(),
+                        &quot;Upload2 part &quot; + partNumber + &quot; should succeed: &quot; + r.message());
+            }
+            List&lt;StorageService.CompletedPart&gt; parts = new ArrayList&lt;&gt;();
+            for (int i = 1; i &lt;= numParts; i++) parts.add(new StorageService.CompletedPart(i));
+            return multipartManager.completeMultipartUpload(BUCKET, key2, uploadId2, parts);
+        });
+
+        gate.countDown();
+
+        MultipartUploadResult complete1 = future1.get(30, TimeUnit.SECONDS);
+        MultipartUploadResult complete2 = future2.get(30, TimeUnit.SECONDS);
+        pool.shutdown();
+
+        assertTrue(complete1.isSuccess(), &quot;First upload complete should succeed&quot;);
+        assertTrue(complete2.isSuccess(), &quot;Second upload complete should succeed&quot;);
+
+        for (int i = 0; i &lt; numParts; i++) {
+            int partNumber = i + 1;
+            String partKey1 = com.github.koop.queryprocessor.processor.cache.MultipartUploadSession
+                    .partStorageKey(BUCKET, key1, uploadId1, partNumber);
+            String partKey2 = com.github.koop.queryprocessor.processor.cache.MultipartUploadSession
+                    .partStorageKey(BUCKET, key2, uploadId2, partNumber);
+
+            StorageWorker.RetrievedObject obj1 = worker.get(UUID.randomUUID(), BUCKET, partKey1);
+            assertNotNull(obj1, &quot;Retrieved object should not be null&quot;);
+            try (InputStream in1 = obj1.stream()) {
+                assertArrayEquals(partsForUpload1[i], in1.readAllBytes(),
+                        &quot;Upload 1 part &quot; + partNumber + &quot; data should be isolated&quot;);
+            }
+
+            StorageWorker.RetrievedObject obj2 = worker.get(UUID.randomUUID(), BUCKET, partKey2);
+            assertNotNull(obj2, &quot;Retrieved object should not be null&quot;);
+            try (InputStream in2 = obj2.stream()) {
+                assertArrayEquals(partsForUpload2[i], in2.readAllBytes(),
+                        &quot;Upload 2 part &quot; + partNumber + &quot; data should be isolated&quot;);
+            }
+        }
+
+        log(&quot;Concurrent uploads isolation test completed successfully.&quot;);
+    }
+
+    @Test
+    void multipartUpload_tenConcurrentUploadsToSameKey_consistentState() throws Exception {
+        String key = &quot;contested/same-key.bin&quot;;
+        int partSize = 128 * 1024;
+        int numUploads = 10;
+        int numParts = 3;
+
+        byte[][][] allPartData = new byte[numUploads][][];
+        String[] uploadIds = new String[numUploads];
+        for (int u = 0; u &lt; numUploads; u++) {
+            allPartData[u] = generateParts(numParts, partSize);
+            uploadIds[u] = multipartManager.initiateMultipartUpload(BUCKET, key);
+        }
+
+        CountDownLatch gate = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(numUploads);
+
+        @SuppressWarnings(&quot;unchecked&quot;)
+        Future&lt;MultipartUploadResult&gt;[] futures = new Future[numUploads];
+        for (int u = 0; u &lt; numUploads; u++) {
+            final int idx = u;
+            futures[u] = pool.submit(() -&gt; {
+                gate.await();
+                for (int p = 0; p &lt; numParts; p++) {
+                    int partNumber = p + 1;
+                    MultipartUploadResult r = multipartManager.uploadPart(
+                            BUCKET, key, uploadIds[idx], partNumber,
+                            new ByteArrayInputStream(allPartData[idx][p]),
+                            allPartData[idx][p].length);
+                    if (!r.isSuccess()) {
+                        log(&quot;[UPLOAD-&quot; + idx + &quot;] Part &quot; + partNumber + &quot; failed: &quot; + r.message());
+                        return r;
+                    }
+                }
+                List&lt;StorageService.CompletedPart&gt; parts = new ArrayList&lt;&gt;();
+                for (int p = 1; p &lt;= numParts; p++) parts.add(new StorageService.CompletedPart(p));
+                return multipartManager.completeMultipartUpload(BUCKET, key, uploadIds[idx], parts);
+            });
+        }
+
+        gate.countDown();
+
+        int successes = 0;
+        List&lt;Integer&gt; succeededIdxs = new ArrayList&lt;&gt;();
+        for (int u = 0; u &lt; numUploads; u++) {
+            MultipartUploadResult result = futures[u].get(60, TimeUnit.SECONDS);
+            if (result.isSuccess()) {
+                successes++;
+                succeededIdxs.add(u);
+            }
+            log(&quot;[UPLOAD-&quot; + u + &quot;] Result: &quot; + result.status() + &quot; - &quot; + result.message());
+        }
+        pool.shutdown();
+
+        assertTrue(successes &gt;= 1,
+                &quot;At least one concurrent upload should complete successfully, got &quot; + successes);
+        log(successes + &quot; out of &quot; + numUploads + &quot; uploads completed successfully&quot;);
+
+        for (int idx : succeededIdxs) {
+            for (int p = 0; p &lt; numParts; p++) {
+                int partNumber = p + 1;
+                String partKey = MultipartUploadSession
+                        .partStorageKey(BUCKET, key, uploadIds[idx], partNumber);
+                StorageWorker.RetrievedObject obj = worker.get(UUID.randomUUID(), BUCKET, partKey);
+                assertNotNull(obj, &quot;Retrieved object should not be null&quot;);
+                try (InputStream in = obj.stream()) {
+                    byte[] got = in.readAllBytes();
+                    assertArrayEquals(allPartData[idx][p], got,
+                            &quot;Upload &quot; + idx + &quot; part &quot; + partNumber + &quot; data should be intact&quot;);
+                }
+            }
+        }
+
+        log(&quot;10 concurrent uploads to same key — consistent state test completed.&quot;);
+    }
+
+    @Test
+    void multipartUpload_abortDuringActiveUploads_noCorruption() throws Exception {
+        String key = &quot;race/abort-vs-upload.bin&quot;;
+        int partSize = 256 * 1024;
+        int numParts = 6;
+
+        byte[][] partData = generateParts(numParts, partSize);
+        String uploadId = multipartManager.initiateMultipartUpload(BUCKET, key);
+
+        for (int i = 0; i &lt; 2; i++) {
+            MultipartUploadResult r = multipartManager.uploadPart(
+                    BUCKET, key, uploadId, i + 1,
+                    new ByteArrayInputStream(partData[i]), partData[i].length);
+            assertTrue(r.isSuccess(), &quot;Initial part &quot; + (i + 1) + &quot; should succeed&quot;);
+        }
+
+        CountDownLatch gate = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+
+        Future&lt;List&lt;MultipartUploadResult&gt;&gt; uploaderFuture = pool.submit(() -&gt; {
+            gate.await();
+            List&lt;MultipartUploadResult&gt; results = new ArrayList&lt;&gt;();
+            for (int i = 2; i &lt; numParts; i++) {
+                int partNumber = i + 1;
+                log(&quot;[UPLOADER] Uploading part &quot; + partNumber);
+                MultipartUploadResult r = multipartManager.uploadPart(
+                        BUCKET, key, uploadId, partNumber,
+                        new ByteArrayInputStream(partData[i]), partData[i].length);
+                results.add(r);
+                log(&quot;[UPLOADER] Part &quot; + partNumber + &quot;: &quot; + r.status());
+            }
+            return results;
+        });
+
+        Future&lt;MultipartUploadResult&gt; abortFuture = pool.submit(() -&gt; {
+            gate.await();
+            log(&quot;[ABORTER] Issuing abort&quot;);
+            return multipartManager.abortMultipartUpload(BUCKET, key, uploadId);
+        });
+
+        gate.countDown();
+
+        MultipartUploadResult abortResult = abortFuture.get(30, TimeUnit.SECONDS);
+        List&lt;MultipartUploadResult&gt; uploadResults = uploaderFuture.get(30, TimeUnit.SECONDS);
+        pool.shutdown();
+
+        assertTrue(abortResult.isSuccess(), &quot;Abort should succeed&quot;);
+
+        MultipartUploadResult completeAfterAbort = multipartManager.completeMultipartUpload(
+                BUCKET, key, uploadId,
+                List.of(new StorageService.CompletedPart(1)));
+        assertFalse(completeAfterAbort.isSuccess(),
+                &quot;Complete after abort should fail&quot;);
+
+        MultipartUploadResult lateUpload = multipartManager.uploadPart(
+                BUCKET, key, uploadId, numParts + 1,
+                new ByteArrayInputStream(randomBytes(partSize)), partSize);
+        assertFalse(lateUpload.isSuccess(),
+                &quot;Upload after abort should fail&quot;);
+
+        log(&quot;Abort-vs-upload race test completed. Abort result: &quot; + abortResult.status()
+                + &quot;, upload results: &quot; + uploadResults.stream()
+                .map(r -&gt; r.status().name()).reduce((a, b) -&gt; a + &quot;,&quot; + b).orElse(&quot;none&quot;));
+    }
+
+    @Test
+    void multipartUpload_concurrentComplete_onlyOneSucceeds() throws Exception {
+        String key = &quot;race/double-complete.bin&quot;;
+        int partSize = 128 * 1024;
+        int numParts = 3;
+
+        byte[][] partData = generateParts(numParts, partSize);
+        String uploadId = multipartManager.initiateMultipartUpload(BUCKET, key);
+
+        for (int i = 0; i &lt; numParts; i++) {
+            MultipartUploadResult r = multipartManager.uploadPart(
+                    BUCKET, key, uploadId, i + 1,
+                    new ByteArrayInputStream(partData[i]), partData[i].length);
+            assertTrue(r.isSuccess(), &quot;Part &quot; + (i + 1) + &quot; should upload successfully&quot;);
+        }
+
+        List&lt;StorageService.CompletedPart&gt; completedParts = new ArrayList&lt;&gt;();
+        for (int i = 1; i &lt;= numParts; i++) completedParts.add(new StorageService.CompletedPart(i));
+
+        CountDownLatch gate = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+
+        Future&lt;MultipartUploadResult&gt; completer1 = pool.submit(() -&gt; {
+            gate.await();
+            log(&quot;[COMPLETER-1] Completing upload&quot;);
+            return multipartManager.completeMultipartUpload(BUCKET, key, uploadId, completedParts);
+        });
+
+        Future&lt;MultipartUploadResult&gt; completer2 = pool.submit(() -&gt; {
+            gate.await();
+            log(&quot;[COMPLETER-2] Completing upload&quot;);
+            return multipartManager.completeMultipartUpload(BUCKET, key, uploadId, completedParts);
+        });
+
+        gate.countDown();
+
+        MultipartUploadResult result1 = completer1.get(30, TimeUnit.SECONDS);
+        MultipartUploadResult result2 = completer2.get(30, TimeUnit.SECONDS);
+        pool.shutdown();
+
+        log(&quot;[COMPLETER-1] Result: &quot; + result1.status() + &quot; - &quot; + result1.message());
+        log(&quot;[COMPLETER-2] Result: &quot; + result2.status() + &quot; - &quot; + result2.message());
+
+        int completeSuccesses = 0;
+        if (result1.isSuccess()) completeSuccesses++;
+        if (result2.isSuccess()) completeSuccesses++;
+
+        assertEquals(1, completeSuccesses,
+                &quot;Exactly one concurrent complete should succeed, but got &quot; + completeSuccesses
+                        + &quot; (r1=&quot; + result1.status() + &quot;, r2=&quot; + result2.status() + &quot;)&quot;);
+
+        for (int i = 0; i &lt; numParts; i++) {
+            int partNumber = i + 1;
+            String partKey = MultipartUploadSession
+                    .partStorageKey(BUCKET, key, uploadId, partNumber);
+            StorageWorker.RetrievedObject obj = worker.get(UUID.randomUUID(), BUCKET, partKey);
+            assertNotNull(obj, &quot;Retrieved object should not be null&quot;);
+            try (InputStream in = obj.stream()) {
+                byte[] got = in.readAllBytes();
+                assertArrayEquals(partData[i], got,
+                        &quot;Part &quot; + partNumber + &quot; data should survive the race&quot;);
+            }
+        }
+
+        log(&quot;Concurrent complete race test completed successfully.&quot;);
+    }
+
+    @Test
+    void multipartUpload_nodeFailureMidUpload_failsGracefully() throws Exception {
+        String key = &quot;failure/mid-upload.bin&quot;;
+        int partSize = 256 * 1024;
+
+        byte[][] partData = generateParts(4, partSize);
+        String uploadId = multipartManager.initiateMultipartUpload(BUCKET, key);
+
+        for (int i = 0; i &lt; 2; i++) {
+            MultipartUploadResult r = multipartManager.uploadPart(
+                    BUCKET, key, uploadId, i + 1,
+                    new ByteArrayInputStream(partData[i]), partData[i].length);
+            assertTrue(r.isSuccess(),
+                    &quot;Part &quot; + (i + 1) + &quot; should succeed with healthy cluster&quot;);
+        }
+
+        log(&quot;Killing 6 nodes mid-upload...&quot;);
+        stopNodes(0, 1, 2, 3, 4, 5);
+
+        MultipartUploadResult r3 = multipartManager.uploadPart(
+                BUCKET, key, uploadId, 3,
+                new ByteArrayInputStream(partData[2]), partData[2].length);
+        log(&quot;Part 3 after node failure: &quot; + r3.status() + &quot; - &quot; + r3.message());
+        assertFalse(r3.isSuccess(),
+                &quot;Part upload should fail when nodes exceed erasure tolerance (6 of 9 down)&quot;);
+
+        List&lt;StorageService.CompletedPart&gt; parts = List.of(
+                new StorageService.CompletedPart(1),
+                new StorageService.CompletedPart(2));
+        MultipartUploadResult complete = multipartManager.completeMultipartUpload(
+                BUCKET, key, uploadId, parts);
+        log(&quot;Complete with partial parts: &quot; + complete.status() + &quot; - &quot; + complete.message());
+        assertFalse(complete.isSuccess(),
+                &quot;Complete should fail when cluster is degraded beyond erasure tolerance&quot;);
+
+        MultipartUploadResult abort = multipartManager.abortMultipartUpload(BUCKET, key, uploadId);
+        assertTrue(abort.isSuccess(),
+                &quot;Abort should succeed even when nodes are down (best-effort cleanup)&quot;);
+
+        log(&quot;Node failure mid-upload test completed successfully.&quot;);
+    }
+
+    @Test
+    void multipartUpload_abandonedUpload_doesNotBlockNewUpload() throws Exception {
+        String key = &quot;reuse/same-key.bin&quot;;
+        int partSize = 128 * 1024;
+
+        byte[] abandonedPart = randomBytes(partSize);
+        byte[] newPart = randomBytes(partSize);
+
+        String abandonedUploadId = multipartManager.initiateMultipartUpload(BUCKET, key);
+        MultipartUploadResult r = multipartManager.uploadPart(
+                BUCKET, key, abandonedUploadId, 1,
+                new ByteArrayInputStream(abandonedPart), abandonedPart.length);
+        assertTrue(r.isSuccess(), &quot;Abandoned upload&#x27;s part 1 should succeed&quot;);
+        log(&quot;Abandoned upload &quot; + abandonedUploadId + &quot; with 1 part (never completed/aborted)&quot;);
+
+        String freshUploadId = multipartManager.initiateMultipartUpload(BUCKET, key);
+        assertNotEquals(abandonedUploadId, freshUploadId,
+                &quot;Fresh upload should get a new upload ID&quot;);
+
+        MultipartUploadResult freshUpload = multipartManager.uploadPart(
+                BUCKET, key, freshUploadId, 1,
+                new ByteArrayInputStream(newPart), newPart.length);
+        assertTrue(freshUpload.isSuccess(), &quot;Fresh upload part should succeed&quot;);
+
+        MultipartUploadResult freshComplete = multipartManager.completeMultipartUpload(
+                BUCKET, key, freshUploadId,
+                List.of(new StorageService.CompletedPart(1)));
+        assertTrue(freshComplete.isSuccess(),
+                &quot;Fresh upload complete should succeed despite abandoned upload&quot;);
+
+        String freshPartKey = MultipartUploadSession
+                .partStorageKey(BUCKET, key, freshUploadId, 1);
+        StorageWorker.RetrievedObject obj = worker.get(UUID.randomUUID(), BUCKET, freshPartKey);
+        assertNotNull(obj, &quot;Retrieved object should not be null&quot;);
+        try (InputStream in = obj.stream()) {
+            assertArrayEquals(newPart, in.readAllBytes(),
+                    &quot;Fresh upload data should be correct&quot;);
+        }
+
+        MultipartUploadResult abortAbandoned = multipartManager.abortMultipartUpload(
+                BUCKET, key, abandonedUploadId);
+        assertTrue(abortAbandoned.isSuccess(),
+                &quot;Aborting the abandoned upload should succeed&quot;);
+
+        MultipartUploadResult lateComplete = multipartManager.completeMultipartUpload(
+                BUCKET, key, abandonedUploadId,
+                List.of(new StorageService.CompletedPart(1)));
+        assertFalse(lateComplete.isSuccess(),
+                &quot;Completing the abandoned (aborted) upload should fail&quot;);
+
+        log(&quot;Abandoned upload doesn&#x27;t block new upload test completed successfully.&quot;);
+    }
+
+    @Test
+    void multipartUpload_singlePart_roundTrip() throws Exception {
+        String key = &quot;tiny/single.bin&quot;;
+        byte[] data = randomBytes(64 * 1024);
+
+        String uploadId = multipartManager.initiateMultipartUpload(BUCKET, key);
+
+        MultipartUploadResult r = multipartManager.uploadPart(
+                BUCKET, key, uploadId, 1,
+                new ByteArrayInputStream(data), data.length);
+        assertTrue(r.isSuccess());
+
+        MultipartUploadResult complete = multipartManager.completeMultipartUpload(
+                BUCKET, key, uploadId,
+                List.of(new StorageService.CompletedPart(1)));
+        assertTrue(complete.isSuccess());
+
+        String partKey = com.github.koop.queryprocessor.processor.cache.MultipartUploadSession
+                .partStorageKey(BUCKET, key, uploadId, 1);
+        StorageWorker.RetrievedObject obj = worker.get(UUID.randomUUID(), BUCKET, partKey);
+        assertNotNull(obj, &quot;Retrieved object should not be null&quot;);
+        try (InputStream in = obj.stream()) {
+            assertArrayEquals(data, in.readAllBytes(),
+                    &quot;Single-part upload data should round-trip correctly&quot;);
+        }
+
+        log(&quot;Single-part multipart upload test completed successfully.&quot;);
+    }
+
+    private byte[][] generateParts(int numParts, int partSize) {
+        byte[][] parts = new byte[numParts][];
+        SecureRandom rng = new SecureRandom();
+        for (int i = 0; i &lt; numParts; i++) {
+            parts[i] = new byte[partSize];
+            rng.nextBytes(parts[i]);
+        }
+        return parts;
+    }
+
+    private byte[] randomBytes(int size) {
+        byte[] data = new byte[size];
+        new SecureRandom().nextBytes(data);
+        return data;
+    }
+
+    private void stopNodes(int... idxs) {
+        for (int idx : idxs) {
+            if (idx &lt; 0 || idx &gt;= servers.size()) {
+                throw new IllegalArgumentException(&quot;Bad node index: &quot; + idx);
+            }
+            log(&quot;Stopping node &quot; + idx + &quot; to simulate failure&quot;);
+            servers.get(idx).stop();
+        }
+    }
+
+    private static int freePort() throws IOException {
+        try (ServerSocket ss = new ServerSocket(0)) {
+            ss.setReuseAddress(true);
+            return ss.getLocalPort();
+        }
+    }
+
+    private static void deleteRecursive(Path root) throws IOException {
+        if (!Files.exists(root)) return;
+
+        Files.walk(root)
+                .sorted(Comparator.reverseOrder())
+                .forEach(p -&gt; {
+                    try { Files.deleteIfExists(p); }
+                    catch (IOException ignored) {}
+                });
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Distributed-Secrets-Vault</a> / <span>docker.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="docker.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="docker-deployment-guide">Docker Deployment Guide</h1>
+<p>This guide covers building and running Distributed Secrets Vault with Docker.</p>
+<h2 id="quick-start">Quick Start</h2>
+<pre><code class="language-bash">cp .env.example .env
+./mvnw clean package -DskipTests
+mkdir -p target/dependency &amp;&amp; (cd target/dependency; jar -xf ../*.jar)
+docker compose -f docker/dsv/docker-compose.dsv-redis-kafka.yml up --build
+</code></pre>
+<p>The application will be available at:</p>
+<ul>
+<li>API: <code>http://localhost:8080</code></li>
+<li>Redis: <code>localhost:6379</code></li>
+<li>Kafka: <code>localhost:9092</code></li>
+</ul>
+<h2 id="compose-files">Compose Files</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Stack</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>docker/dsv/docker-compose.dsv.yml</code></td>
+<td>App only</td>
+</tr>
+<tr>
+<td><code>docker/dsv/docker-compose.dsv-redis.yml</code></td>
+<td>App + Redis</td>
+</tr>
+<tr>
+<td><code>docker/dsv/docker-compose.dsv-redis-kafka.yml</code></td>
+<td>App + Redis + Kafka</td>
+</tr>
+<tr>
+<td><code>docker/dsv/docker-compose.dsv-redis-kafka-3nodes.yml</code></td>
+<td>Three app nodes + per-node Redis + Kafka</td>
+</tr>
+<tr>
+<td><code>docker/redis/docker-compose.redis.yml</code></td>
+<td>Redis only</td>
+</tr>
+<tr>
+<td><code>docker/kafka/docker-compose.kafka.yml</code></td>
+<td>Kafka only</td>
+</tr>
+</tbody>
+</table>
+<h2 id="local-three-node-stack">Local Three-Node Stack</h2>
+<p>Start the three-node stack manually:</p>
+<pre><code class="language-bash">./mvnw clean package -DskipTests
+mkdir -p target/dependency &amp;&amp; (cd target/dependency; jar -xf ../*.jar)
+docker compose -f docker/dsv/docker-compose.dsv-redis-kafka-3nodes.yml up -d --build
+</code></pre>
+<p>The apps listen on:</p>
+<ul>
+<li><code>http://127.0.0.1:8081</code></li>
+<li><code>http://127.0.0.1:8082</code></li>
+<li><code>http://127.0.0.1:8083</code></li>
+</ul>
+<p>Each app in the three-node stack has its own Redis service, matching the Kubernetes sidecar model:</p>
+<ul>
+<li>app1 -&gt; redis1, published at <code>localhost:6381</code></li>
+<li>app2 -&gt; redis2, published at <code>localhost:6382</code></li>
+<li>app3 -&gt; redis3, published at <code>localhost:6383</code></li>
+</ul>
+<h2 id="configuration">Configuration</h2>
+<p>Configuration is loaded from <code>.env</code> in the project root when you run Docker Compose from the project root:</p>
+<pre><code class="language-env">REDIS_PASSWORD=your-secure-password
+SPRING_PROFILES_ACTIVE=dev
+</code></pre>
+<p>Kafka and Redis connection settings are provided by the compose files for containerized runs.</p>
+<h2 id="redis">Redis</h2>
+<p>Redis stores secret shards. The local config in <code>docker/redis/redis.conf</code> enables:</p>
+<ul>
+<li>AOF persistence with <code>appendfsync everysec</code></li>
+<li>RDB snapshots</li>
+<li>no key eviction</li>
+<li>password authentication</li>
+</ul>
+<h2 id="standalone-image">Standalone Image</h2>
+<pre><code class="language-bash">./mvnw clean package -DskipTests
+mkdir -p target/dependency &amp;&amp; (cd target/dependency; jar -xf ../*.jar)
+docker build -t distributed-secrets-vault .
+docker run -p 8080:8080 distributed-secrets-vault
+</code></pre>
+<p>For a standalone container connected to external services:</p>
+<pre><code class="language-bash">docker run \
+  -e &quot;SPRING_PROFILES_ACTIVE=prod&quot; \
+  -e &quot;SPRING_DATA_REDIS_HOST=redis.example.com&quot; \
+  -e &quot;SPRING_DATA_REDIS_PASSWORD=yourpassword&quot; \
+  -e &quot;KAFKA_BOOTSTRAP_SERVERS=kafka.example.com:9092&quot; \
+  -p 8080:8080 distributed-secrets-vault
+</code></pre>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

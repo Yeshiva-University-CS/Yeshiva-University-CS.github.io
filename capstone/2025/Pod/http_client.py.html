@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Pod · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/Pod from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="Pod · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/Pod from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">Pod</a> / <span>http_client.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/Pod</code>, commit <code>45060e64d230</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">129 lines · 5.5 KB · <a href="http_client.py">View raw file</a></p>
+            <pre class="code-view"><code>import asyncio
+import os
+import json
+import requests
+from requests.exceptions import RequestException
+from urllib.parse import urlencode
+from logger import Logger
+
+class HTTPClient:
+    def __init__(self):
+        self.logger = Logger()
+
+    async def process_request(self, message_body):
+        # Extract request details
+        service_name = message_body[&quot;serviceDetails&quot;][&quot;serviceName&quot;]
+        http_request = message_body[&quot;httpRequest&quot;]
+        method = http_request[&quot;method&quot;]
+        path = http_request[&quot;path&quot;]
+        port = http_request[&quot;port&quot;]
+
+        query_params = http_request.get(&quot;queryParams&quot;, {})
+        headers = http_request.get(&quot;headers&quot;, {})
+        body = http_request.get(&quot;body&quot;, None)
+        timeout = http_request.get(&quot;timeout&quot;, 7000) / 1000  # Convert from ms to seconds
+
+        # Handle retry policy
+        retry_policy = http_request.get(&quot;retryPolicy&quot;, {
+            &quot;maxRetries&quot;: 0,
+            &quot;retryInterval&quot;: 1000,
+            &quot;retryStatusCodes&quot;: []
+        })
+        max_retries = retry_policy.get(&quot;maxRetries&quot;, 0)
+        retry_interval = retry_policy.get(&quot;retryInterval&quot;, 1000)
+        retry_status_codes = retry_policy.get(&quot;retryStatusCodes&quot;, [])
+
+        self.logger.info(f&quot;Processing HTTP request for service: {service_name}&quot;)
+        self.logger.debug(f&quot;HTTP request details: {method} {path} port:{port}&quot;)
+        self.logger.debug(f&quot;Query params: {query_params}&quot;)
+        self.logger.debug(f&quot;Headers: {headers}&quot;)
+        self.logger.debug(f&quot;Body: {body}&quot;)
+        self.logger.debug(f&quot;Timeout: {timeout}s&quot;)
+        self.logger.debug(f&quot;Retry policy: max_retries={max_retries}, interval={retry_interval}ms, status_codes={retry_status_codes}&quot;)
+
+        # Prepare the URL
+        domain = os.environ.get(&quot;CLIENT_CONTAINER_NAME&quot;)
+        base_url = f&quot;http://{domain}:{port}&quot;
+        url = f&quot;{base_url}{path}&quot;
+        if query_params:
+            url = f&quot;{url}?{urlencode(query_params)}&quot;
+
+        self.logger.info(f&quot;Making request to URL: {url}&quot;)
+        
+        return await self._send_request(
+            method=method,
+            url=url,
+            headers=headers,
+            body=body,
+            timeout=timeout,
+            max_retries=max_retries,
+            retry_interval=retry_interval,
+            retry_status_codes=retry_status_codes
+        )
+
+    async def _send_request(self, method, url, headers, body, timeout, 
+                           max_retries, retry_interval, retry_status_codes):
+        current_retry = 0
+        
+        while True:
+            try:
+                if method == &quot;POST&quot;:
+                    self.logger.info(&quot;Performing HTTP POST request&quot;)
+                    response = requests.post(url, headers=headers, json=body, timeout=timeout)
+                elif method == &quot;GET&quot;:
+                    self.logger.info(&quot;Performing HTTP GET request&quot;)
+                    response = requests.get(url, headers=headers, timeout=timeout)
+                elif method == &quot;PUT&quot;:
+                    self.logger.info(&quot;Performing HTTP PUT request&quot;)
+                    response = requests.put(url, headers=headers, json=body, timeout=timeout)
+                elif method == &quot;DELETE&quot;:
+                    self.logger.info(&quot;Performing HTTP DELETE request&quot;)
+                    response = requests.delete(url, headers=headers, timeout=timeout)
+                else:
+                    self.logger.error(f&quot;Unsupported HTTP method: {method}&quot;)
+                    return {
+                        &quot;success&quot;: False,
+                        &quot;error&quot;: f&quot;Unsupported HTTP method: {method}&quot;
+                    }
+
+                self.logger.info(f&quot;Received response with status code: {response.status_code}&quot;)
+                
+                # Check if we need to retry
+                if response.status_code in retry_status_codes and current_retry &lt; max_retries:
+                    current_retry += 1
+                    self.logger.warning(f&quot;Received status code {response.status_code}, retrying ({current_retry}/{max_retries})...&quot;)
+                    await asyncio.sleep(retry_interval / 1000)  # Convert from ms to seconds
+                    continue
+
+                # Process the response
+                try:
+                    json_response = response.json()
+                    self.logger.debug(&quot;Response received as JSON&quot;)
+                    return {
+                        &quot;success&quot;: response.status_code &lt; 400,
+                        &quot;statusCode&quot;: response.status_code,
+                        &quot;headers&quot;: dict(response.headers),
+                        &quot;body&quot;: json_response
+                    }
+                except ValueError:
+                    # Response is not JSON
+                    self.logger.debug(&quot;Response received as text (not JSON)&quot;)
+                    return {
+                        &quot;success&quot;: response.status_code &lt; 400,
+                        &quot;statusCode&quot;: response.status_code,
+                        &quot;headers&quot;: dict(response.headers),
+                        &quot;body&quot;: response.text
+                    }
+
+            except RequestException as e:
+                self.logger.error(f&quot;Request error: {e}&quot;)
+                if current_retry &lt; max_retries:
+                    current_retry += 1
+                    self.logger.warning(f&quot;Network error, retrying ({current_retry}/{max_retries})...&quot;)
+                    await asyncio.sleep(retry_interval / 1000)
+                else:
+                    self.logger.error(&quot;Max retries reached, giving up&quot;)
+                    return {
+                        &quot;success&quot;: False,
+                        &quot;error&quot;: str(e)
+                    }</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Velocity-Trading</a> / <span>installation.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="installation.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="velocity-trading-cluster-deployment-guide">Velocity Trading Cluster Deployment Guide</h1>
+<p>This document serves as the comprehensive manual for deploying and testing the <strong>Velocity Trading</strong> distributed system on a 14-node air-gapped K3s cluster.</p>
+<h2 id="overview-of-the-environment">Overview of the Environment</h2>
+<ul>
+<li><strong>Infrastructure</strong>: 3 Control Plane nodes (cp1-cp3), 11 Worker nodes (n1-n12).</li>
+<li><strong>Networking</strong>: Isolated via Mango Router (192.168.8.1 subnet).</li>
+<li><strong>Deployment</strong>: Managed via K3s (Alpine Linux) using imported image bundles.</li>
+</ul>
+<hr>
+<h2 id="step-1-physical-setup-connectivity">Step 1: Physical Setup &amp; Connectivity</h2>
+<ol>
+<li><strong>Network Connection</strong>: Connect the nodes to the Mango Router switch. Connect your laptop to a LAN port or the router's Wi-Fi.</li>
+<li><strong>Laptop Configuration</strong>: Ensure your laptop is on the same subnet (<code>192.168.8.x</code>).</li>
+<li><strong>IP Map</strong>:<ul>
+<li><strong>Control Planes</strong>: <code>192.168.8.11</code> (cp1), <code>192.168.8.12</code> (cp2), <code>192.168.8.13</code> (cp3)</li>
+<li><strong>Workers</strong>: <code>192.168.8.101</code> – <code>192.168.8.112</code> (Note: <code>.107</code> is skipped)</li>
+</ul>
+</li>
+</ol>
+<hr>
+<h2 id="step-2-one-time-security-automation-setup">Step 2: One-Time Security &amp; Automation Setup</h2>
+<p>Perform these steps from PowerShell on your laptop to enable silent script execution.</p>
+<h3 id="a-ssh-key-based-authentication">A. SSH Key-Based Authentication</h3>
+<ol>
+<li><strong>Generate Keys</strong>: <code>ssh-keygen -t rsa -b 4096</code> (Press Enter for all defaults).</li>
+<li><strong>Distribute Keys</strong>: Run <code>.\scripts\setup-keys.ps1</code> to authorize your laptop on all 14 nodes.</li>
+</ol>
+<h3 id="b-passwordless-administrative-access">B. Passwordless Administrative Access</h3>
+<ol>
+<li><strong>Configure <code>doas</code></strong>: Run <code>.\scripts\setup-doas.ps1</code>.<ul>
+<li>This adds <code>permit nopass sack</code> to <code>/etc/doas.d/doas.conf</code> on all nodes, allowing scripts to execute <code>k3s</code> and <code>rc-service</code> commands without prompts.</li>
+</ul>
+</li>
+</ol>
+<hr>
+<h2 id="step-3-cluster-lifecycle-management">Step 3: Cluster Lifecycle Management</h2>
+<p>The K3s services must be running for the container runtime socket (<code>containerd.sock</code>) to be active.</p>
+<ul>
+<li><strong>To Start the Cluster</strong>: Run <code>.\scripts\start-cluster.ps1</code>.<ul>
+<li><em>Note: Wait ~20 seconds after completion for services to fully initialize.</em></li>
+</ul>
+</li>
+<li><strong>To Stop the Cluster</strong>: Run <code>.\scripts\stop-cluster.ps1</code>.</li>
+<li><strong>Hard Reset</strong>: If networking is stuck, run <code>doas /usr/local/bin/k3s-killall.sh</code> on the affected nodes.</li>
+</ul>
+<hr>
+<h2 id="step-4-air-gapped-image-deployment">Step 4: Air-Gapped Image Deployment</h2>
+<p>Since the nodes cannot reach Docker Hub, images must be bundled on a machine with internet and transferred manually.</p>
+<h3 id="a-create-the-image-bundle-laptop-with-internet">A. Create the Image Bundle (Laptop with Internet)</h3>
+<p><strong>1. Build the application image.</strong> <code>Dockerfile.offline</code> copies the Maven jar into a minimal <code>eclipse-temurin</code> image. Build the jar first, then the image:</p>
+<pre><code class="language-powershell">mvn -DskipTests clean package
+docker build -f Dockerfile.offline -t market-maker:1.0.0 .
+</code></pre>
+<p><strong>2. Pull the third-party images</strong> (only needed first time, or after a version bump):</p>
+<pre><code class="language-powershell">docker pull eclipse-temurin:21-jre-alpine
+docker pull postgres:16-alpine
+docker pull zookeeper:3.9
+docker pull rancher/mirrored-pause:3.6
+docker pull rancher/local-path-provisioner:v0.0.35
+docker pull rancher/mirrored-library-busybox:1.37.0
+</code></pre>
+<p>Headlamp is <strong>not</strong> part of this bundle anymore — it has its own tarball and apply step. See <strong>Step 8</strong>.</p>
+<p><strong>3. Save everything into one tarball:</strong></p>
+<pre><code class="language-powershell">docker save -o dist/images.tar `
+  market-maker:1.0.0 `
+  eclipse-temurin:21-jre-alpine `
+  postgres:16-alpine `
+  zookeeper:3.9 `
+  rancher/mirrored-pause:3.6 `
+  rancher/local-path-provisioner:v0.0.35 `
+  rancher/mirrored-library-busybox:1.37.0
+</code></pre>
+<blockquote>
+<p><strong>Shortcut:</strong> <code>bash ./scripts/build-offline-bundle.sh</code> runs steps 1 + 2 + 3 in one shot (requires WSL or git-bash for the bash interpreter).</p>
+<p><strong>Note:</strong> <code>local-path-provisioner</code> and <code>mirrored-library-busybox</code> are required for the postgres and ZK PVCs to bind on an air-gapped cluster — without them, every JPA service in the stack will CrashLoopBackOff because postgres never reaches Ready, and ZK will lose every znode on each pod restart because its <code>/data</code> mount has nothing to back it. The exact tags above match this cluster's installed K3s; if K3s is upgraded, re-run <code>kubectl get deploy -n kube-system local-path-provisioner -o jsonpath='{...}'</code> to confirm the tags before bundling.</p>
+</blockquote>
+<h3 id="b-distribute-and-import-connected-to-cluster">B. Distribute and Import (Connected to Cluster)</h3>
+<pre><code class="language-powershell">.\scripts\distribute-images.ps1
+</code></pre>
+<p>This script:</p>
+<p>1) scps the 500MB+ images.tar to every node.</p>
+<p>2) Imports images into the k8s.io namespace using <code>doas k3s ctr -n k8s.io images import</code>.</p>
+<h2 id="step-5-application-deployment">Step 5: Application Deployment</h2>
+<p>1) Transfer manifests to cp1:</p>
+<pre><code class="language-powershell">ssh sack@192.168.8.11 &quot;mkdir -p /home/sack/marketmaker&quot;
+scp -r ./k8s sack@192.168.8.11:/home/sack/marketmaker/k8s
+</code></pre>
+<p>2) Apply via Kustomize:</p>
+<pre><code class="language-powershell">ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl apply -k /home/sack/marketmaker/k8s/&quot;
+</code></pre>
+<blockquote>
+<p><strong>Upgrading from a pre-PVC ZK install:</strong> the <code>zk</code> StatefulSet now declares <code>volumeClaimTemplates</code> so znodes survive pod restarts. Kubernetes does <strong>not</strong> allow adding <code>volumeClaimTemplates</code> to an existing StatefulSet; if <code>kubectl apply</code> reports <code>Forbidden</code> on the <code>zk</code> resource, delete the StatefulSet first (no app data is at risk — ZK was non-persistent before, so its znodes are already ephemeral): <code>kubectl -n market-maker delete statefulset zk</code>, then re-apply.</p>
+</blockquote>
+<hr>
+<h2 id="step-6-updating-the-application-image-code-cluster">Step 6: Updating the Application Image (Code → Cluster)</h2>
+<p>Use this workflow whenever Java source under <code>src/main/</code> changes. Manifest-only changes (<code>k8s/*.yaml</code>) need only sub-steps D and E from this section; you can skip the rebuild.</p>
+<h3 id="a-rebuild-the-image-on-your-laptop">A. Rebuild the image on your laptop</h3>
+<pre><code class="language-powershell">bash ./scripts/build-offline-bundle.sh
+</code></pre>
+<p>Same build + tarball workflow as Step 4.A, but the third-party images already exist locally so only the new <code>market-maker:1.0.0</code> layer is freshly written — the script finishes in seconds. (Equivalent to running the explicit <code>mvn package</code> + <code>docker build</code> + <code>docker save</code> block in Step 4.A by hand.)</p>
+<h3 id="b-purge-the-stale-image-on-every-node">B. Purge the stale image on every node</h3>
+<p>This is the step that's easy to forget. The MM pods use <code>imagePullPolicy: IfNotPresent</code>, and the new tarball still tags the image as <code>market-maker:1.0.0</code>, so containerd happily keeps the <em>old</em> layer cached and ignores the new one. You must explicitly remove the cached image first:</p>
+<pre><code class="language-powershell">.\scripts\remove-image.ps1
+</code></pre>
+<p>This loops over every node and runs <code>doas k3s ctr -n k8s.io images rm docker.io/library/market-maker:1.0.0</code>. You can verify with:</p>
+<pre><code class="language-powershell">ssh sack@192.168.8.11 &quot;doas k3s ctr -n k8s.io images ls | Select-String market-maker&quot;
+</code></pre>
+<h3 id="c-distribute-the-fresh-tarball">C. Distribute the fresh tarball</h3>
+<pre><code class="language-powershell">.\scripts\distribute-images.ps1
+</code></pre>
+<p>This scps <code>dist/images.tar</code> to every node and re-imports it. Imports are skipped silently for images already present, so only <code>market-maker:1.0.0</code> is actually re-loaded — the rest of the bundle is a cheap no-op.</p>
+<h3 id="d-re-apply-manifests-if-any-changed">D. Re-apply manifests if any changed</h3>
+<p>Skip this step for pure code changes. For YAML or properties changes, ship them too:</p>
+<pre><code class="language-powershell">scp -r ./k8s sack@192.168.8.11:/home/sack/marketmaker/k8s
+ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl apply -k /home/sack/marketmaker/k8s/&quot;
+</code></pre>
+<h3 id="e-restart-pods-so-they-pick-up-the-new-image">E. Restart pods so they pick up the new image</h3>
+<pre><code class="language-powershell">ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n market-maker rollout restart statefulset/mm&quot;
+ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n market-maker rollout status statefulset/mm&quot;
+</code></pre>
+<p>For non-MM services that also use <code>market-maker:1.0.0</code>, restart their workloads too. Note the kinds differ: <code>exchange</code>, <code>trading-state</code>, and <code>exposure-reservation</code> are <strong>StatefulSets</strong> (3 replicas each), while <code>external-publisher</code> is a <strong>Deployment</strong>:</p>
+<pre><code class="language-powershell">ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n market-maker rollout restart statefulset/exchange statefulset/trading-state statefulset/exposure-reservation deploy/external-publisher&quot;
+</code></pre>
+<h3 id="f-verify-the-new-code-is-running">F. Verify the new code is running</h3>
+<pre><code class="language-powershell"># Confirm every node now has only the freshly imported image (single sha)
+ssh sack@192.168.8.11 &quot;doas k3s ctr -n k8s.io images ls | Select-String market-maker&quot;
+
+# Confirm no pods are stuck on a stale image (RestartCount=0 after rollout, all 1/1 Running)
+ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n market-maker get pods -o wide&quot;
+</code></pre>
+<blockquote>
+<p><strong>Common pitfall:</strong> if pods come up but behavior looks unchanged, you almost certainly skipped step B. The new tarball was distributed and re-imported, but containerd kept using the old cached layer because the tag didn't change. Re-run <code>.\scripts\remove-image.ps1</code> and then <code>.\scripts\distribute-images.ps1</code>.</p>
+</blockquote>
+<hr>
+<h2 id="step-7-verification-quorum-troubleshooting">Step 7: Verification &amp; Quorum Troubleshooting</h2>
+<p>Monitor status from cp1:</p>
+<pre><code class="language-powershell">doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get pods -n market-maker -o wide
+</code></pre>
+<h3 id="critical-zookeeper-fixes-in-zookeeperyaml">Critical ZooKeeper fixes in zookeeper.yaml</h3>
+<ul>
+<li><strong>Parallel startup</strong>: <code>podManagementPolicy: Parallel</code> in the <code>StatefulSet</code> avoids the "OrderedReady" deadlock.</li>
+<li><strong>DNS resolution</strong>: <code>publishNotReadyAddresses: true</code> in the <code>zk-hs</code> service lets peers resolve each other's IPs before they are healthy.</li>
+<li><strong>Anti-affinity</strong>: ZK pods are pinned to <code>cp1</code>, <code>cp2</code>, and <code>cp3</code> to separate the coordination layer from worker traffic.</li>
+</ul>
+<h3 id="startup-ordering-mm-initcontainers">Startup ordering (mm initContainers)</h3>
+<p>The <code>mm</code> StatefulSet runs two <code>initContainers</code> (<code>wait-for-zk</code>, <code>wait-for-postgres</code>, both using <code>rancher/mirrored-library-busybox:1.37.0</code>) that block the app from starting until:</p>
+<ol>
+<li>All three ZK peers respond <code>imok</code> on port 2181 (quorum is reachable).</li>
+<li><code>postgres:5432</code> accepts TCP connections.</li>
+</ol>
+<p>This eliminates the prior race where <code>mm</code> would CrashLoop until kubelet backoff happened to land after ZK election / postgres bind. If <code>mm</code> pods sit in <code>Init:0/2</code> for more than a minute, check <code>kubectl logs mm-0 -c wait-for-zk</code> (or <code>-c wait-for-postgres</code>) on cp1 — the loop prints which host it is still waiting on.</p>
+<h3 id="pod-reset-fallback">Pod reset (fallback)</h3>
+<p>If <code>mm</code> pods are still in <code>CrashLoopBackOff</code> after ZK and postgres are Ready, force a restart on cp1:</p>
+<pre><code class="language-powershell">doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl delete pods -l app=mm -n market-maker
+</code></pre>
+<h2 id="step-8-headlamp-cluster-ui">Step 8: Headlamp Cluster UI</h2>
+<p>A web Kubernetes dashboard (Headlamp) is deployed from <code>k8s/headlamp/</code> into its own <code>headlamp</code> namespace and exposed on <strong>NodePort 30090</strong> of every node. It is shipped as a <strong>separate image bundle</strong> so the main <code>dist/images.tar</code> stays focused on application images.</p>
+<h3 id="a-build-the-headlamp-tarball-laptop-with-internet-one-time">A. Build the Headlamp tarball (laptop with internet, one-time)</h3>
+<pre><code class="language-powershell">docker pull ghcr.io/headlamp-k8s/headlamp:v0.39.0
+docker save -o dist/headlamp.tar ghcr.io/headlamp-k8s/headlamp:v0.39.0
+</code></pre>
+<h3 id="b-distribute-and-import-on-every-node">B. Distribute and import on every node</h3>
+<pre><code class="language-powershell">$nodes = @(
+  &quot;192.168.8.11&quot;,&quot;192.168.8.12&quot;,&quot;192.168.8.13&quot;,
+  &quot;192.168.8.101&quot;,&quot;192.168.8.102&quot;,&quot;192.168.8.103&quot;,
+  &quot;192.168.8.104&quot;,&quot;192.168.8.105&quot;,&quot;192.168.8.106&quot;,
+  &quot;192.168.8.109&quot;,&quot;192.168.8.110&quot;,&quot;192.168.8.111&quot;,&quot;192.168.8.112&quot;
+)
+foreach ($n in $nodes) {
+  ssh &quot;sack@${n}&quot; &quot;mkdir -p /home/sack/marketmaker&quot;
+  scp dist/headlamp.tar &quot;sack@${n}:/home/sack/marketmaker/headlamp.tar&quot;
+  ssh -t &quot;sack@${n}&quot; &quot;doas k3s ctr -n k8s.io images import /home/sack/marketmaker/headlamp.tar&quot;
+}
+</code></pre>
+<h3 id="c-apply-the-kustomization">C. Apply the kustomization</h3>
+<pre><code class="language-powershell">scp -r ./k8s sack@192.168.8.11:/home/sack/marketmaker/k8s
+ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl apply -k /home/sack/marketmaker/k8s/headlamp/&quot;
+</code></pre>
+<p>This creates the <code>headlamp</code> namespace, ServiceAccount <code>headlamp</code>, ClusterRoleBinding <code>headlamp-ns-admin</code> → <code>cluster-admin</code>, the Deployment, and the NodePort Service on 30090.</p>
+<p>Browse to <code>http://192.168.8.11:30090</code> (or any other node IP). See <strong>Appendix A</strong> for the login flow, day-to-day workflow, and cluster-specific caveats.</p>
+<h2 id="step-9-stopping-the-application-without-stopping-the-cluster">Step 9: Stopping the Application (Without Stopping the Cluster)</h2>
+<p>Use this when you want to free cluster resources or pause the app between dev sessions, but you want to keep K3s itself running so other workloads stay healthy and you don't have to wait for a full cluster restart.</p>
+<h3 id="option-a-scale-every-workload-to-zero-recommended">Option A: Scale every workload to zero (recommended)</h3>
+<p>Scales all Deployments and StatefulSets in the <code>market-maker</code> namespace to <code>replicas: 0</code>. Pods terminate, but Services, ConfigMaps, and PersistentVolumeClaims are preserved — so postgres rows, ZK znodes, and PVC bindings survive.</p>
+<pre><code class="language-powershell">ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl scale -n market-maker statefulset --all --replicas=0&quot;
+ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl scale -n market-maker deployment --all --replicas=0&quot;
+</code></pre>
+<p>Confirm everything is gone:</p>
+<pre><code class="language-powershell">ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get pods -n market-maker&quot;
+</code></pre>
+<p>Should report <code>No resources found in market-maker namespace.</code> once termination completes (a few seconds).</p>
+<p>To bring it back up, re-apply the manifests — <code>kubectl apply</code> restores each workload's declared replica count from the YAML:</p>
+<pre><code class="language-powershell">ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl apply -k /home/sack/marketmaker/k8s/&quot;
+</code></pre>
+<h3 id="option-b-stop-only-the-mm-jvms-keep-infra-running">Option B: Stop only the MM JVMs (keep infra running)</h3>
+<p>When you want to recycle the seven <code>mm</code> pods but leave exchange, trading-state, exposure-reservation, external-publisher, postgres, and ZK alive:</p>
+<pre><code class="language-powershell">ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl scale -n market-maker statefulset/mm --replicas=0&quot;
+</code></pre>
+<p>Bring them back:</p>
+<pre><code class="language-powershell">ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl scale -n market-maker statefulset/mm --replicas=7&quot;
+</code></pre>
+<h3 id="option-c-delete-everything-in-the-namespace-clean-slate">Option C: Delete everything in the namespace (clean slate)</h3>
+<p>Tears down every workload, Service, and ConfigMap defined in the kustomization. PVCs are <em>retained</em> (the <code>mm</code> StatefulSet declares <code>persistentVolumeClaimRetentionPolicy: Retain</code> and the default storage class on this cluster keeps PVCs across deletes), so postgres and ZK data survive a restore.</p>
+<pre><code class="language-powershell">ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl delete -k /home/sack/marketmaker/k8s/&quot;
+</code></pre>
+<p>If you also want to wipe persistent state (start fresh next time):</p>
+<pre><code class="language-powershell">ssh sack@192.168.8.11 &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl delete pvc -n market-maker --all&quot;
+</code></pre>
+<p>Restore by re-running Step 5 — <code>kubectl apply -k /home/sack/marketmaker/k8s/</code>.</p>
+<blockquote>
+<p><strong>Note:</strong> None of these options stops K3s itself. The kubelet, containerd, and the API server stay running on every node, so re-applying or scaling back up is fast (no node startup time). Use <code>.\scripts\stop-cluster.ps1</code> only when you need to power off the nodes themselves.</p>
+</blockquote>
+<hr>
+<h2 id="step-10-running-the-integration-test">Step 10: Running the Integration Test</h2>
+<p>Execute <code>ClusterIntegrationWithSystemK8sTest.java</code>.</p>
+<p>1) Network: Connect laptop to the Mango Router.</p>
+<p>2) IntelliJ VM options: point the test at a physical node IP by adding this to your Run Configuration:</p>
+<pre><code>-Dcluster.k8s.host=192.168.8.11
+</code></pre>
+<p>3) Run: the test will interface with the cluster, injecting orders and validating distributed state across the 14 nodes.</p>
+<hr>
+<h2 id="appendix-a-using-headlamp">Appendix A: Using Headlamp</h2>
+<p>Headlamp is a web-based Kubernetes dashboard. For this cluster it is exposed on <strong>NodePort 30090</strong> of every node and authenticates with a bearer token tied to the <code>headlamp</code> ServiceAccount in the <code>headlamp</code> namespace (granted <code>cluster-admin</code> via the <code>headlamp-ns-admin</code> ClusterRoleBinding).</p>
+<h3 id="logging-in">Logging In</h3>
+<ol>
+<li>Open <code>http://192.168.8.11:30090</code> (or any other node IP from the IP map) in a browser on a laptop attached to the Mango Router.</li>
+<li>The login screen will ask for a <strong>Cluster</strong> and a <strong>Token</strong>. Leave the cluster picker on its default ("main"); it's the only entry the in-cluster build knows about.</li>
+<li>Generate a token from cp1:
+   <code>powershell
+   ssh sack@192.168.8.11 "doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n headlamp create token headlamp"</code>
+   Tokens default to ~1 hour. For longer sessions, append <code>--duration=24h</code>.</li>
+<li>Paste the token, click <strong>Authenticate</strong>.</li>
+</ol>
+<h3 id="day-to-day-workflow">Day-to-day Workflow</h3>
+<p>After authenticating, the most useful views for this stack:</p>
+<ul>
+<li><strong>Workloads → Pods</strong> (filter namespace to <code>market-maker</code>): live status of <code>mm-0..mm-6</code>, <code>trading-state</code>, <code>exchange</code>, <code>exposure-reservation</code>, <code>external-publisher</code>, <code>postgres-0</code>, <code>zk-0..zk-2</code>. Click a pod to open its <strong>Logs</strong> tab — the same output <code>kubectl logs</code> would give, streamed live, with a <strong>Previous</strong> toggle for inspecting the last crashed container during a CrashLoopBackOff.</li>
+<li><strong>Workloads → StatefulSets</strong>: the <code>mm</code> StatefulSet has a <strong>Scale</strong> button — useful for shrinking to 1 replica during a debug session and scaling back to 7. Pod identity (<code>mm-0</code> … <code>mm-N</code>) is preserved, so the symbol-shard assignment in ZK stays stable.</li>
+<li><strong>Storage → Persistent Volume Claims</strong>: confirms <code>data-postgres-0</code> is <code>Bound</code>. If it's <code>Pending</code>, see <em>Step 4.A</em> — usually the local-path-provisioner image isn't on the node yet.</li>
+<li><strong>Cluster → Nodes</strong>: 14 entries (cp1-cp3, n1-n12 minus n107). A node with <code>NotReady</code> here is your first signal something is wrong with k3s itself before you start digging into application logs.</li>
+<li><strong>Network → Services</strong>: shows the NodePorts (30081-30087 for <code>mm-N-np</code>, 30180-30183 for the support services, 30090 for Headlamp itself) — handy when you forget which port maps to which pod from outside the cluster.</li>
+<li><strong>Config → ConfigMaps</strong>: <code>symbols</code>, <code>hazelcast-members</code>. Editing in-place from the UI takes effect on the next pod restart, useful for adding a symbol without re-applying the kustomization.</li>
+</ul>
+<h3 id="exec-into-a-pod">Exec Into a Pod</h3>
+<p>Headlamp's pod page has a <strong>Terminal</strong> tab that runs <code>kubectl exec -it … -- sh</code> inside the browser. For the JVM pods this lands you in the Spring app container; the helpful diagnostic commands:</p>
+<pre><code class="language-sh"># inside an mm pod
+ls /config                        # confirms the symbols.txt mount
+echo ruok | nc -w 2 zk-0.zk-hs 2181   # confirms ZK reachability from this pod
+wget -qO- http://localhost:8080/actuator/health   # what the kubelet probe sees
+</code></pre>
+<h3 id="token-expired">Token Expired</h3>
+<p>If the UI suddenly reports 401s on every panel, the token expired. Re-run the <code>kubectl create token</code> command and paste the new value via the <strong>Settings → Cluster Settings → Token</strong> field — no need to log out fully.</p>
+<h3 id="caveats-specific-to-this-cluster">Caveats Specific to This Cluster</h3>
+<ul>
+<li><strong>Air-gapped pulls</strong>: Headlamp's image (<code>ghcr.io/headlamp-k8s/headlamp:v0.39.0</code>) is shipped in its <strong>own</strong> tarball (<code>dist/headlamp.tar</code>), separate from the main <code>dist/images.tar</code>. If the pod is <code>ErrImageNeverPull</code> or <code>ImagePullBackOff</code>, re-run <strong>Step 8.A / 8.B</strong> to rebuild and re-import the Headlamp tar on every node.</li>
+<li><strong>One Headlamp pod, one node</strong>: there's only 1 replica. If the node hosting it goes down, NodePort 30090 on <em>other</em> nodes still routes correctly (k3s's klipper-lb forwards to wherever the pod actually is), but during the eviction/reschedule window the UI is briefly unavailable. Bumping <code>replicas: 2</code> in <code>k8s/headlamp/headlamp.yaml</code> is fine if you want HA — Headlamp itself is stateless.</li>
+<li><strong>No persistent settings</strong>: Headlamp stores user preferences in the browser, so cluster bookmarks / saved filters disappear if you switch laptops. Nothing to back up.</li>
+</ul>
+<hr>
+<h2 id="appendix-b-connecting-to-the-position-ui">Appendix B: Connecting to the Position UI</h2>
+<p>The Position UI is a single-page dashboard (<code>src/main/resources/static/index.html</code>) served by the <strong><code>trading-state</code></strong> service. There is no separate <code>position-ui</code> deployment in the cluster — the standalone <code>position-ui</code> Spring profile (and its <code>compose.yml</code> service) is for local Docker Compose only. On k3s, the same web page is bundled with <code>trading-state</code> and reached through its NodePort.</p>
+<h3 id="address">Address</h3>
+<p>Browse to NodePort <strong>30180</strong> on any cluster node:</p>
+<pre><code>http://192.168.8.11:30180/
+</code></pre>
+<p>Any node IP works equally — k3s's klipper-lb forwards to whichever pod the <code>trading-state</code> Service currently selects. Cp1 is convenient because it is already the SSH entry point; cp2/cp3 (<code>192.168.8.12</code>, <code>192.168.8.13</code>) and the workers (<code>192.168.8.101</code>–<code>.112</code>, skipping <code>.107</code>) all resolve to the same UI.</p>
+<h3 id="what-the-page-shows">What the page shows</h3>
+<p>A live table keyed by symbol with columns: <strong>Symbol</strong>, <strong>Net Qty</strong>, <strong>Version</strong>, <strong>Last Trade</strong>, <strong>Bid</strong>, <strong>Ask</strong>, <strong>Last Fill ID</strong>. New fills cause the affected row to flash. The status pill in the header reads <code>connected to leader</code> when the WebSocket is healthy and <code>disconnected — retrying</code> otherwise.</p>
+<p>Backing endpoints on the same pod (handy for <code>curl</code> checks):</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET</td>
+<td><code>/positions</code></td>
+<td>All positions (JSON)</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/positions/{symbol}</code></td>
+<td>Single position</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/quotes/{symbol}</code></td>
+<td>Latest bid/ask (used to populate a row)</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/state/fills</code></td>
+<td>Fill history</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/leader-info</code></td>
+<td>Which <code>trading-state</code> replica is leader</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/health</code></td>
+<td>Liveness/readiness (same path the probe uses)</td>
+</tr>
+<tr>
+<td>WS</td>
+<td><code>/ws</code> (SockJS+STOMP)</td>
+<td><code>/app/positions.snapshot</code> for the initial dump, <code>/topic/positions</code> for live updates</td>
+</tr>
+</tbody>
+</table>
+<h3 id="caveats-specific-to-this-cluster_1">Caveats specific to this cluster</h3>
+<ul>
+<li><strong>Leader-only push</strong>: only the elected <code>trading-state</code> leader publishes to <code>/topic/positions</code>. The NodePort balances across all 3 replicas, but each replica re-broadcasts the leader's snapshots, so the UI works identically no matter which pod the WebSocket lands on. If the status pill stays on <code>disconnected — retrying</code> after a few seconds, check <code>kubectl -n market-maker get pods -l app=trading-state</code> — if zero are Ready, ZK or Postgres is the upstream cause (see <em>Step 7</em>).</li>
+<li><strong>CDN dependencies</strong>: the page loads <code>sockjs-client</code> and <code>@stomp/stompjs</code> from <code>cdn.jsdelivr.net</code>. The browser making the request needs outbound internet — the cluster itself doesn't. On an air-gapped laptop the table will render empty (the page loads from the cluster, the JS doesn't), and the browser console will show <code>net::ERR_*</code> for jsdelivr.</li>
+<li><strong>Symbol set</strong>: rows appear only for symbols with at least one fill recorded. To populate the dashboard from a fresh deploy, drive traffic via the integration test (<code>-Dcluster.k8s.host=192.168.8.11</code>) or <code>POST</code> fills to <code>trading-state</code> directly.</li>
+<li><strong>No auth</strong>: unlike Headlamp, the Position UI has no token — anyone on the <code>192.168.8.x</code> subnet who can reach <code>:30180</code> can view positions. The Mango Router boundary is the only access control.</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

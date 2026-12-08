@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">storage-node</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">storagenode</a> / <a href="index.html">db</a> / <span>RocksDbStorageStrategyTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">269 lines · 10.2 KB · <a href="RocksDbStorageStrategyTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.storagenode.db;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class RocksDbStorageStrategyTest {
+
+    @TempDir
+    Path tempDir;
+
+    private RocksDbStorageStrategy strategy;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        strategy = new RocksDbStorageStrategy(tempDir.toAbsolutePath().toString());
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        if (strategy != null) strategy.close();
+    }
+
+    @Test
+    void testAddLogAndGetLogsRange() throws Exception {
+        int partition = 1;
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            for (long i = 1; i &lt;= 5; i++) {
+                txn.putLog(new OpLog(partition, i, &quot;file_&quot; + i, Operation.PUT));
+            }
+            txn.commit();
+        }
+
+        try (Stream&lt;OpLog&gt; stream = strategy.getLogs(partition, 4L, 2L)) {
+            List&lt;OpLog&gt; logs = stream.collect(Collectors.toList());
+            assertEquals(3, logs.size());
+            assertEquals(4L, logs.get(0).seqNum());
+            assertEquals(3L, logs.get(1).seqNum());
+            assertEquals(2L, logs.get(2).seqNum());
+        }
+    }
+
+    @Test
+    void testGetLogsAcrossMultiplePartitions() throws Exception {
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            txn.putLog(new OpLog(1, 1L, &quot;file_a&quot;, Operation.PUT));
+            txn.putLog(new OpLog(2, 1L, &quot;file_b&quot;, Operation.PUT));
+            txn.putLog(new OpLog(1, 2L, &quot;file_c&quot;, Operation.PUT));
+            txn.putLog(new OpLog(2, 2L, &quot;file_d&quot;, Operation.PUT));
+            txn.commit();
+        }
+
+        try (Stream&lt;OpLog&gt; stream = strategy.getLogs(1, 2L, 1L)) {
+            List&lt;OpLog&gt; logs = stream.collect(Collectors.toList());
+            assertEquals(2, logs.size());
+            assertEquals(&quot;file_c&quot;, logs.get(0).key());
+            assertEquals(&quot;file_a&quot;, logs.get(1).key());
+        }
+
+        try (Stream&lt;OpLog&gt; stream = strategy.getLogs(2, 2L, 1L)) {
+            List&lt;OpLog&gt; logs = stream.collect(Collectors.toList());
+            assertEquals(2, logs.size());
+            assertEquals(&quot;file_d&quot;, logs.get(0).key());
+            assertEquals(&quot;file_b&quot;, logs.get(1).key());
+        }
+    }
+
+    @Test
+    void testUpdateAndGetMetadataRegularVersion() throws Exception {
+        Metadata meta = new Metadata(&quot;animals/cat.jpg&quot;, 1,
+                List.of(new RegularFileVersion(100L, &quot;/data/cat.blob&quot;, true, 2048L)));
+
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            txn.putMetadata(meta);
+            txn.commit();
+        }
+
+        var retrieved = strategy.getMetadata(&quot;animals/cat.jpg&quot;).orElseThrow();
+        assertInstanceOf(RegularFileVersion.class, retrieved.versions().get(0));
+        assertEquals(100L, retrieved.versions().get(0).sequenceNumber());
+        assertEquals(&quot;/data/cat.blob&quot;, ((RegularFileVersion) retrieved.versions().get(0)).location());
+        assertTrue(((RegularFileVersion) retrieved.versions().get(0)).materialized());
+        assertEquals(2048L, retrieved.versions().get(0).size());
+    }
+
+    @Test
+    void testUpdateAndGetMetadataMultipartVersion() throws Exception {
+        Metadata meta = new Metadata(&quot;animals/dog.jpg&quot;, 1,
+                List.of(new MultipartFileVersion(98L, List.of(&quot;chunk-0.blob&quot;, &quot;chunk-1.blob&quot;), 5000L)));
+
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            txn.putMetadata(meta);
+            txn.commit();
+        }
+
+        var retrieved = strategy.getMetadata(&quot;animals/dog.jpg&quot;).orElseThrow();
+        assertInstanceOf(MultipartFileVersion.class, retrieved.versions().get(0));
+        assertEquals(List.of(&quot;chunk-0.blob&quot;, &quot;chunk-1.blob&quot;),
+                ((MultipartFileVersion) retrieved.versions().get(0)).chunks());
+    }
+
+    @Test
+    void testUpdateAndGetMetadataTombstoneVersion() throws Exception {
+        Metadata meta = new Metadata(&quot;animals/cat.jpg&quot;, 1, List.of(
+                new RegularFileVersion(100L, &quot;/data/cat.blob&quot;, false, 1024L),
+                new TombstoneFileVersion(101L)));
+
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            txn.putMetadata(meta);
+            txn.commit();
+        }
+
+        var retrieved = strategy.getMetadata(&quot;animals/cat.jpg&quot;).orElseThrow();
+        assertEquals(2, retrieved.versions().size());
+        assertInstanceOf(RegularFileVersion.class, retrieved.versions().get(0));
+        assertFalse(((RegularFileVersion) retrieved.versions().get(0)).materialized());
+        assertInstanceOf(TombstoneFileVersion.class, retrieved.versions().get(1));
+        assertEquals(101L, retrieved.versions().get(1).sequenceNumber());
+    }
+
+    @Test
+    void testUpdateAndGetMetadataAllThreeTypesRoundTrip() throws Exception {
+        Metadata meta = new Metadata(&quot;mixed/key&quot;, 2, List.of(
+                new RegularFileVersion(10L, &quot;/blob-10&quot;, true, 1024L),
+                new MultipartFileVersion(20L, List.of(&quot;chunk-a&quot;), 5000L),
+                new TombstoneFileVersion(30L)));
+
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            txn.putMetadata(meta);
+            txn.commit();
+        }
+
+        var retrieved = strategy.getMetadata(&quot;mixed/key&quot;).orElseThrow();
+        assertEquals(3, retrieved.versions().size());
+        assertInstanceOf(RegularFileVersion.class, retrieved.versions().get(0));
+        assertInstanceOf(MultipartFileVersion.class, retrieved.versions().get(1));
+        assertInstanceOf(TombstoneFileVersion.class, retrieved.versions().get(2));
+        assertEquals(30L, retrieved.versions().get(2).sequenceNumber());
+    }
+
+    @Test
+    void testAtomicallyUpdateLogAndMetadataInTransaction() throws Exception {
+        long seq = 42L;
+        int partition = 2;
+        String key = &quot;atomic.txt&quot;;
+
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            txn.putLog(new OpLog(partition, seq, key, Operation.DELETE));
+            txn.putMetadata(new Metadata(key, partition, List.of(new TombstoneFileVersion(seq))));
+            txn.commit();
+        }
+
+        assertInstanceOf(TombstoneFileVersion.class,
+                strategy.getMetadata(key).orElseThrow().versions().get(0));
+
+        try (Stream&lt;OpLog&gt; s = strategy.getLogs(partition, seq, seq)) {
+            assertEquals(Operation.DELETE, s.findFirst().orElseThrow().operation());
+        }
+    }
+
+    @Test
+    void testGetMetadataReturnsEmptyForMissingKey() throws Exception {
+        assertTrue(strategy.getMetadata(&quot;missing&quot;).isEmpty());
+    }
+
+    @Test
+    void testStreamMetadataWithPrefix() throws Exception {
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            txn.putMetadata(new Metadata(&quot;photos/cat.jpg&quot;, 1, List.of(new RegularFileVersion(1L, &quot;/l1&quot;, true, 1024L))));
+            txn.putMetadata(new Metadata(&quot;photos/dog.jpg&quot;, 1, List.of(new RegularFileVersion(2L, &quot;/l2&quot;, true, 1024L))));
+            txn.putMetadata(new Metadata(&quot;videos/clip.mp4&quot;, 1, List.of(new RegularFileVersion(3L, &quot;/l3&quot;, false, 1024L))));
+            txn.commit();
+        }
+
+        try (Stream&lt;Metadata&gt; stream = strategy.streamMetadataWithPrefix(&quot;photos/&quot;)) {
+            List&lt;String&gt; keys = stream.map(Metadata::key).collect(Collectors.toList());
+            assertEquals(2, keys.size());
+            assertTrue(keys.containsAll(List.of(&quot;photos/cat.jpg&quot;, &quot;photos/dog.jpg&quot;)));
+        }
+    }
+
+    @Test
+    void testCreateAndCheckBucketExistsInTransaction() throws Exception {
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            txn.putLog(new OpLog(1, 5L, &quot;animals&quot;, Operation.CREATE_BUCKET));
+            txn.putBucket(new Bucket(&quot;animals&quot;, 1, 5L, false));
+            txn.commit();
+        }
+
+        var bucket = strategy.getBucket(&quot;animals&quot;).orElseThrow();
+        assertFalse(bucket.deleted());
+        assertEquals(5L, bucket.sequenceNumber());
+    }
+
+    @Test
+    void testDeleteBucketTombstoneInTransaction() throws Exception {
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            txn.putLog(new OpLog(1, 5L, &quot;animals&quot;, Operation.CREATE_BUCKET));
+            txn.putBucket(new Bucket(&quot;animals&quot;, 1, 5L, false));
+            txn.commit();
+        }
+
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            txn.putLog(new OpLog(1, 10L, &quot;animals&quot;, Operation.DELETE_BUCKET));
+            txn.putBucket(new Bucket(&quot;animals&quot;, 1, 10L, true));
+            txn.commit();
+        }
+
+        assertTrue(strategy.getBucket(&quot;animals&quot;).orElseThrow().deleted());
+    }
+
+    @Test
+    void testBucketSerializationRoundTrip() {
+        Bucket live = new Bucket(&quot;animals&quot;, 3, 42L, false);
+        Bucket rtLive = Bucket.from(live.serialize());
+        assertFalse(rtLive.deleted());
+        assertEquals(42L, rtLive.sequenceNumber());
+
+        Bucket dead = new Bucket(&quot;animals&quot;, 3, 99L, true);
+        Bucket rtDead = Bucket.from(dead.serialize());
+        assertTrue(rtDead.deleted());
+    }
+
+    @Test
+    void testGetBucketReturnsEmptyForMissingKey() throws Exception {
+        assertTrue(strategy.getBucket(&quot;nonexistent&quot;).isEmpty());
+    }
+
+    @Test
+    void testPutAndGetUncommittedWrite() throws Exception {
+        String requestId = &quot;req-12345&quot;;
+        long timestamp = 1680000000000L;
+
+        strategy.putUncommitted(requestId, timestamp);
+
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            Optional&lt;Long&gt; retrieved = txn.getUncommitted(requestId);
+            assertTrue(retrieved.isPresent());
+            assertEquals(timestamp, retrieved.get());
+        }
+    }
+
+    @Test
+    void testDeleteUncommittedWrite() throws Exception {
+        String requestId = &quot;req-99999&quot;;
+        long timestamp = 1680000000000L;
+
+        strategy.putUncommitted(requestId, timestamp);
+
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            txn.deleteUncommitted(requestId);
+            txn.commit();
+        }
+
+        try (StorageTransaction txn = strategy.beginTransaction()) {
+            Optional&lt;Long&gt; retrieved = txn.getUncommitted(requestId);
+            assertTrue(retrieved.isEmpty());
+        }
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

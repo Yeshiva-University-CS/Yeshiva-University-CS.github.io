@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>dashboard · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="dashboard · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../repo-files.html">dashboard</a> / <a href="../index.html">src</a> / <a href="index.html">pages</a> / <span>Calendar.tsx</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/dashboard</code>, commit <code>5cc9b9ade3e8</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">284 lines · 11.2 KB · <a href="Calendar.tsx">View raw file</a></p>
+            <pre class="code-view"><code>import { useState, useRef, useEffect } from &quot;react&quot;;
+import FullCalendar from &quot;@fullcalendar/react&quot;;
+import dayGridPlugin from &quot;@fullcalendar/daygrid&quot;;
+import timeGridPlugin from &quot;@fullcalendar/timegrid&quot;;
+import interactionPlugin from &quot;@fullcalendar/interaction&quot;;
+import { EventInput, DateSelectArg, EventClickArg } from &quot;@fullcalendar/core&quot;;
+import { Modal } from &quot;../components/ui/modal&quot;;
+import { useModal } from &quot;../hooks/useModal&quot;;
+import PageMeta from &quot;../components/common/PageMeta&quot;;
+
+interface CalendarEvent extends EventInput {
+  extendedProps: {
+    calendar: string;
+  };
+}
+
+const Calendar: React.FC = () =&gt; {
+  const [selectedEvent, setSelectedEvent] = useState&lt;CalendarEvent | null&gt;(
+    null
+  );
+  const [eventTitle, setEventTitle] = useState(&quot;&quot;);
+  const [eventStartDate, setEventStartDate] = useState(&quot;&quot;);
+  const [eventEndDate, setEventEndDate] = useState(&quot;&quot;);
+  const [eventLevel, setEventLevel] = useState(&quot;&quot;);
+  const [events, setEvents] = useState&lt;CalendarEvent[]&gt;([]);
+  const calendarRef = useRef&lt;FullCalendar&gt;(null);
+  const { isOpen, openModal, closeModal } = useModal();
+
+  const calendarsEvents = {
+    Danger: &quot;danger&quot;,
+    Success: &quot;success&quot;,
+    Primary: &quot;primary&quot;,
+    Warning: &quot;warning&quot;,
+  };
+
+  useEffect(() =&gt; {
+    // Initialize with some events
+    setEvents([
+      {
+        id: &quot;1&quot;,
+        title: &quot;Event Conf.&quot;,
+        start: new Date().toISOString().split(&quot;T&quot;)[0],
+        extendedProps: { calendar: &quot;Danger&quot; },
+      },
+      {
+        id: &quot;2&quot;,
+        title: &quot;Meeting&quot;,
+        start: new Date(Date.now() + 86400000).toISOString().split(&quot;T&quot;)[0],
+        extendedProps: { calendar: &quot;Success&quot; },
+      },
+      {
+        id: &quot;3&quot;,
+        title: &quot;Workshop&quot;,
+        start: new Date(Date.now() + 172800000).toISOString().split(&quot;T&quot;)[0],
+        end: new Date(Date.now() + 259200000).toISOString().split(&quot;T&quot;)[0],
+        extendedProps: { calendar: &quot;Primary&quot; },
+      },
+    ]);
+  }, []);
+
+  const handleDateSelect = (selectInfo: DateSelectArg) =&gt; {
+    resetModalFields();
+    setEventStartDate(selectInfo.startStr);
+    setEventEndDate(selectInfo.endStr || selectInfo.startStr);
+    openModal();
+  };
+
+  const handleEventClick = (clickInfo: EventClickArg) =&gt; {
+    const event = clickInfo.event;
+    setSelectedEvent(event as unknown as CalendarEvent);
+    setEventTitle(event.title);
+    setEventStartDate(event.start?.toISOString().split(&quot;T&quot;)[0] || &quot;&quot;);
+    setEventEndDate(event.end?.toISOString().split(&quot;T&quot;)[0] || &quot;&quot;);
+    setEventLevel(event.extendedProps.calendar);
+    openModal();
+  };
+
+  const handleAddOrUpdateEvent = () =&gt; {
+    if (selectedEvent) {
+      // Update existing event
+      setEvents((prevEvents) =&gt;
+        prevEvents.map((event) =&gt;
+          event.id === selectedEvent.id
+            ? {
+                ...event,
+                title: eventTitle,
+                start: eventStartDate,
+                end: eventEndDate,
+                extendedProps: { calendar: eventLevel },
+              }
+            : event
+        )
+      );
+    } else {
+      // Add new event
+      const newEvent: CalendarEvent = {
+        id: Date.now().toString(),
+        title: eventTitle,
+        start: eventStartDate,
+        end: eventEndDate,
+        allDay: true,
+        extendedProps: { calendar: eventLevel },
+      };
+      setEvents((prevEvents) =&gt; [...prevEvents, newEvent]);
+    }
+    closeModal();
+    resetModalFields();
+  };
+
+  const resetModalFields = () =&gt; {
+    setEventTitle(&quot;&quot;);
+    setEventStartDate(&quot;&quot;);
+    setEventEndDate(&quot;&quot;);
+    setEventLevel(&quot;&quot;);
+    setSelectedEvent(null);
+  };
+
+  return (
+    &lt;&gt;
+      &lt;PageMeta
+        title=&quot;React.js Calendar Dashboard | TailAdmin - Next.js Admin Dashboard Template&quot;
+        description=&quot;This is React.js Calendar Dashboard page for TailAdmin - React.js Tailwind CSS Admin Dashboard Template&quot;
+      /&gt;
+      &lt;div className=&quot;rounded-2xl border  border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]&quot;&gt;
+        &lt;div className=&quot;custom-calendar&quot;&gt;
+          &lt;FullCalendar
+            ref={calendarRef}
+            plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
+            initialView=&quot;dayGridMonth&quot;
+            headerToolbar={{
+              left: &quot;prev,next addEventButton&quot;,
+              center: &quot;title&quot;,
+              right: &quot;dayGridMonth,timeGridWeek,timeGridDay&quot;,
+            }}
+            events={events}
+            selectable={true}
+            select={handleDateSelect}
+            eventClick={handleEventClick}
+            eventContent={renderEventContent}
+            customButtons={{
+              addEventButton: {
+                text: &quot;Add Event +&quot;,
+                click: openModal,
+              },
+            }}
+          /&gt;
+        &lt;/div&gt;
+        &lt;Modal
+          isOpen={isOpen}
+          onClose={closeModal}
+          className=&quot;max-w-[700px] p-6 lg:p-10&quot;
+        &gt;
+          &lt;div className=&quot;flex flex-col px-2 overflow-y-auto custom-scrollbar&quot;&gt;
+            &lt;div&gt;
+              &lt;h5 className=&quot;mb-2 font-semibold text-gray-800 modal-title text-theme-xl dark:text-white/90 lg:text-2xl&quot;&gt;
+                {selectedEvent ? &quot;Edit Event&quot; : &quot;Add Event&quot;}
+              &lt;/h5&gt;
+              &lt;p className=&quot;text-sm text-gray-500 dark:text-gray-400&quot;&gt;
+                Plan your next big moment: schedule or edit an event to stay on
+                track
+              &lt;/p&gt;
+            &lt;/div&gt;
+            &lt;div className=&quot;mt-8&quot;&gt;
+              &lt;div&gt;
+                &lt;div&gt;
+                  &lt;label className=&quot;mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400&quot;&gt;
+                    Event Title
+                  &lt;/label&gt;
+                  &lt;input
+                    id=&quot;event-title&quot;
+                    type=&quot;text&quot;
+                    value={eventTitle}
+                    onChange={(e) =&gt; setEventTitle(e.target.value)}
+                    className=&quot;dark:bg-dark-900 h-11 w-full rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30 dark:focus:border-brand-800&quot;
+                  /&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+              &lt;div className=&quot;mt-6&quot;&gt;
+                &lt;label className=&quot;block mb-4 text-sm font-medium text-gray-700 dark:text-gray-400&quot;&gt;
+                  Event Color
+                &lt;/label&gt;
+                &lt;div className=&quot;flex flex-wrap items-center gap-4 sm:gap-5&quot;&gt;
+                  {Object.entries(calendarsEvents).map(([key, value]) =&gt; (
+                    &lt;div key={key} className=&quot;n-chk&quot;&gt;
+                      &lt;div
+                        className={`form-check form-check-${value} form-check-inline`}
+                      &gt;
+                        &lt;label
+                          className=&quot;flex items-center text-sm text-gray-700 form-check-label dark:text-gray-400&quot;
+                          htmlFor={`modal${key}`}
+                        &gt;
+                          &lt;span className=&quot;relative&quot;&gt;
+                            &lt;input
+                              className=&quot;sr-only form-check-input&quot;
+                              type=&quot;radio&quot;
+                              name=&quot;event-level&quot;
+                              value={key}
+                              id={`modal${key}`}
+                              checked={eventLevel === key}
+                              onChange={() =&gt; setEventLevel(key)}
+                            /&gt;
+                            &lt;span className=&quot;flex items-center justify-center w-5 h-5 mr-2 border border-gray-300 rounded-full box dark:border-gray-700&quot;&gt;
+                              &lt;span
+                                className={`h-2 w-2 rounded-full bg-white ${
+                                  eventLevel === key ? &quot;block&quot; : &quot;hidden&quot;
+                                }`}
+                              &gt;&lt;/span&gt;
+                            &lt;/span&gt;
+                          &lt;/span&gt;
+                          {key}
+                        &lt;/label&gt;
+                      &lt;/div&gt;
+                    &lt;/div&gt;
+                  ))}
+                &lt;/div&gt;
+              &lt;/div&gt;
+
+              &lt;div className=&quot;mt-6&quot;&gt;
+                &lt;label className=&quot;mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400&quot;&gt;
+                  Enter Start Date
+                &lt;/label&gt;
+                &lt;div className=&quot;relative&quot;&gt;
+                  &lt;input
+                    id=&quot;event-start-date&quot;
+                    type=&quot;date&quot;
+                    value={eventStartDate}
+                    onChange={(e) =&gt; setEventStartDate(e.target.value)}
+                    className=&quot;dark:bg-dark-900 h-11 w-full appearance-none rounded-lg border border-gray-300 bg-transparent bg-none px-4 py-2.5 pl-4 pr-11 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30 dark:focus:border-brand-800&quot;
+                  /&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+
+              &lt;div className=&quot;mt-6&quot;&gt;
+                &lt;label className=&quot;mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400&quot;&gt;
+                  Enter End Date
+                &lt;/label&gt;
+                &lt;div className=&quot;relative&quot;&gt;
+                  &lt;input
+                    id=&quot;event-end-date&quot;
+                    type=&quot;date&quot;
+                    value={eventEndDate}
+                    onChange={(e) =&gt; setEventEndDate(e.target.value)}
+                    className=&quot;dark:bg-dark-900 h-11 w-full appearance-none rounded-lg border border-gray-300 bg-transparent bg-none px-4 py-2.5 pl-4 pr-11 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30 dark:focus:border-brand-800&quot;
+                  /&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+            &lt;div className=&quot;flex items-center gap-3 mt-6 modal-footer sm:justify-end&quot;&gt;
+              &lt;button
+                onClick={closeModal}
+                type=&quot;button&quot;
+                className=&quot;flex w-full justify-center rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03] sm:w-auto&quot;
+              &gt;
+                Close
+              &lt;/button&gt;
+              &lt;button
+                onClick={handleAddOrUpdateEvent}
+                type=&quot;button&quot;
+                className=&quot;btn btn-success btn-update-event flex w-full justify-center rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-600 sm:w-auto&quot;
+              &gt;
+                {selectedEvent ? &quot;Update Changes&quot; : &quot;Add Event&quot;}
+              &lt;/button&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/Modal&gt;
+      &lt;/div&gt;
+    &lt;/&gt;
+  );
+};
+
+const renderEventContent = (eventInfo: any) =&gt; {
+  const colorClass = `fc-bg-${eventInfo.event.extendedProps.calendar.toLowerCase()}`;
+  return (
+    &lt;div
+      className={`event-fc-color flex fc-event-main ${colorClass} p-1 rounded-sm`}
+    &gt;
+      &lt;div className=&quot;fc-daygrid-event-dot&quot;&gt;&lt;/div&gt;
+      &lt;div className=&quot;fc-event-time&quot;&gt;{eventInfo.timeText}&lt;/div&gt;
+      &lt;div className=&quot;fc-event-title&quot;&gt;{eventInfo.event.title}&lt;/div&gt;
+    &lt;/div&gt;
+  );
+};
+
+export default Calendar;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

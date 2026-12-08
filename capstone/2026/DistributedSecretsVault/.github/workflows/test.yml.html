@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">DistributedSecretsVault</a> / <a href="../index.html">.github</a> / <a href="index.html">workflows</a> / <span>test.yml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">171 lines · 6.3 KB · <a href="test.yml">View raw file</a></p>
+            <pre class="code-view"><code># This workflow runs all Maven tests on pull requests with test result and code coverage reporting
+# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-java-with-maven
+
+name: Test Suite with Coverage
+
+on:
+  pull_request:
+    branches: [&quot;**&quot;] # Run on PRs to any branch
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      pull-requests: write # Required to post PR comments
+      checks: write # Required for test reporter
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5.2.0
+        with:
+          java-version: &quot;25&quot;
+          distribution: &quot;temurin&quot;
+          cache: maven
+
+      - name: Run tests with Maven
+        run: ./mvnw -B clean verify
+        # Includes unit, slice, smoke, and single-node ScaleCube integration tests.
+
+      - name: Publish test results
+        uses: dorny/test-reporter@v3.0.0
+        if: always()
+        with:
+          name: Maven Test Results
+          path: target/surefire-reports/*.xml
+          reporter: java-junit
+          fail-on-error: false
+
+      - name: Build testing report payload
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set -euo pipefail
+
+          icon_good=&quot;:white_check_mark:&quot;
+          icon_bad=&quot;:x:&quot;
+          icon_improve=&quot;:yellow_circle:&quot;
+
+          tests=0
+          failures=0
+          errors=0
+          skipped=0
+          duration=0
+
+          if compgen -G &quot;target/surefire-reports/*.xml&quot; &gt; /dev/null; then
+            tests=$(grep -h -oE &#x27;tests=&quot;[0-9]+&quot;&#x27; target/surefire-reports/*.xml | sed -E &#x27;s/[^0-9]//g&#x27; | awk &#x27;{s+=$1} END {print s+0}&#x27;)
+            failures=$(grep -h -oE &#x27;failures=&quot;[0-9]+&quot;&#x27; target/surefire-reports/*.xml | sed -E &#x27;s/[^0-9]//g&#x27; | awk &#x27;{s+=$1} END {print s+0}&#x27;)
+            errors=$(grep -h -oE &#x27;errors=&quot;[0-9]+&quot;&#x27; target/surefire-reports/*.xml | sed -E &#x27;s/[^0-9]//g&#x27; | awk &#x27;{s+=$1} END {print s+0}&#x27;)
+            skipped=$(grep -h -oE &#x27;skipped=&quot;[0-9]+&quot;&#x27; target/surefire-reports/*.xml | sed -E &#x27;s/[^0-9]//g&#x27; | awk &#x27;{s+=$1} END {print s+0}&#x27;)
+            duration=$(grep -h -oE &#x27;time=&quot;[0-9]+(\.[0-9]+)?&quot;&#x27; target/surefire-reports/*.xml | sed -E &#x27;s/[^0-9.]//g&#x27; | awk &#x27;{s+=$1} END {printf &quot;%.2f&quot;, s+0}&#x27;)
+          fi
+
+          passed=$((tests - failures - errors - skipped))
+          if [[ ${passed} -lt 0 ]]; then
+            passed=0
+          fi
+
+          if [[ &quot;${JOB_STATUS}&quot; == &quot;success&quot; ]]; then
+            job_status_icon=&quot;${icon_good}&quot;
+          elif [[ &quot;${JOB_STATUS}&quot; == &quot;cancelled&quot; ]]; then
+            job_status_icon=&quot;${icon_improve}&quot;
+          else
+            job_status_icon=&quot;${icon_bad}&quot;
+          fi
+
+          if [[ ${failures} -eq 0 &amp;&amp; ${errors} -eq 0 ]]; then
+            tests_status_icon=&quot;${icon_good}&quot;
+          else
+            tests_status_icon=&quot;${icon_bad}&quot;
+          fi
+
+          line_coverage=&quot;N/A&quot;
+          branch_coverage=&quot;N/A&quot;
+          instr_coverage=&quot;N/A&quot;
+          line_coverage_num=-1
+          branch_coverage_num=-1
+          instr_coverage_num=-1
+
+          coverage_icon() {
+            local value=&quot;$1&quot;
+            if (( value &gt;= 85 )); then
+              echo &quot;${icon_good}&quot;
+            elif (( value &gt;= 70 )); then
+              echo &quot;${icon_improve}&quot;
+            else
+              echo &quot;${icon_bad}&quot;
+            fi
+          }
+
+          if [[ -f target/site/jacoco/jacoco.xml ]]; then
+            coverage_vals=$(python3 -c &#x27;
+          import xml.etree.ElementTree as ET
+          try:
+              root = ET.parse(&quot;target/site/jacoco/jacoco.xml&quot;).getroot()
+              def get_cov(ctype):
+                  for c in root.findall(&quot;counter&quot;):
+                      if c.attrib.get(&quot;type&quot;) == ctype:
+                          m = int(c.attrib.get(&quot;missed&quot;, 0))
+                          cov = int(c.attrib.get(&quot;covered&quot;, 0))
+                          t = m + cov
+                          return &quot;{:.2f}%&quot;.format(100 * cov / t) if t &gt; 0 else &quot;0.00%&quot;
+                  return &quot;0.00%&quot;
+              print(&quot;{} {} {}&quot;.format(get_cov(&quot;LINE&quot;), get_cov(&quot;BRANCH&quot;), get_cov(&quot;INSTRUCTION&quot;)))
+          except Exception:
+              print(&quot;0.00% 0.00% 0.00%&quot;)
+          &#x27;)
+            read line_coverage branch_coverage instr_coverage &lt;&lt;&lt; &quot;$coverage_vals&quot;
+
+            line_coverage_num=${line_coverage%%%}
+            branch_coverage_num=${branch_coverage%%%}
+            instr_coverage_num=${instr_coverage%%%}
+          fi
+
+          if [[ ${line_coverage_num} == -1 ]]; then
+            line_coverage_status=&quot;${icon_bad}&quot;
+            branch_coverage_status=&quot;${icon_bad}&quot;
+            instr_coverage_status=&quot;${icon_bad}&quot;
+          else
+            line_coverage_status=$(coverage_icon &quot;${line_coverage_num%.*}&quot;)
+            branch_coverage_status=$(coverage_icon &quot;${branch_coverage_num%.*}&quot;)
+            instr_coverage_status=$(coverage_icon &quot;${instr_coverage_num%.*}&quot;)
+          fi
+
+          cat &gt; pr-test-report.md &lt;&lt;EOF
+          ## Test And Coverage Report
+
+          **Job status:** ${job_status_icon} ${JOB_STATUS}
+
+          ### Test Status
+
+          | Metric | Value | Status |
+          | --- | --- | --- |
+          | Total tests | ${tests} | - |
+          | Passed | ${passed} | ${tests_status_icon} |
+          | Failed | ${failures} | $([[ ${failures} -eq 0 ]] &amp;&amp; echo &quot;${icon_good}&quot; || echo &quot;${icon_bad}&quot;) |
+          | Errors | ${errors} | $([[ ${errors} -eq 0 ]] &amp;&amp; echo &quot;${icon_good}&quot; || echo &quot;${icon_bad}&quot;) |
+          | Skipped | ${skipped} | $([[ ${skipped} -eq 0 ]] &amp;&amp; echo &quot;${icon_good}&quot; || echo &quot;${icon_improve}&quot;) |
+          | Total test duration (s) | ${duration} | - |
+
+          ### Coverage Status
+
+          | Metric | Value | Status |
+          | --- | --- | --- |
+          | Instruction coverage | ${instr_coverage} | ${instr_coverage_status} |
+          | Branch coverage | ${branch_coverage} | ${branch_coverage_status} |
+          | Line coverage | ${line_coverage} | ${line_coverage_status} |
+
+          **Coverage thresholds:** ${icon_good} &gt;= 85%, ${icon_improve} 70% to 84.99%, ${icon_bad} &lt; 70%
+          EOF
+
+      - name: Update PR test report comment
+        uses: marocchino/sticky-pull-request-comment@v3
+        if: ${{ always() &amp;&amp; github.event.pull_request.head.repo.full_name == github.repository }}
+        with:
+          header: test-and-coverage-report
+          path: pr-test-report.md
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

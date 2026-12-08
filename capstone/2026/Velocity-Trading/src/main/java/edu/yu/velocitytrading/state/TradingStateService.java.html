@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">state</a> / <span>TradingStateService.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">337 lines · 13.6 KB · <a href="TradingStateService.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.state;
+
+import com.hazelcast.core.HazelcastException;
+import edu.yu.velocitytrading.memory.Repository;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import edu.yu.velocitytrading.model.*;
+import edu.yu.velocitytrading.service.ServiceHealth;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.ResponseEntity;
+import org.springframework.messaging.handler.annotation.*;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.messaging.simp.annotation.SubscribeMapping;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestClient;
+import reactor.core.Disposable;
+import reactor.core.publisher.*;
+import reactor.core.scheduler.Schedulers;
+
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import edu.yu.velocitytrading.ha.LeaderElectionService;
+import edu.yu.velocitytrading.ha.ServiceRegistry;
+
+/**
+ * Trading state service controls system-wide positions.
+ */
+@RestController
+@Profile(&quot;trading-state&quot;)
+public class TradingStateService {
+
+    private static final Logger logger = LoggerFactory.getLogger(TradingStateService.class);
+
+    private final Repository&lt;String, Position&gt; positionRepository;
+    private final Repository&lt;UUID, Fill&gt; fillRepository;
+    private final LeaderElectionService leaderElection;
+    private final Map&lt;String, Object&gt; symbolLocks = new ConcurrentHashMap&lt;&gt;();
+    private final ServiceRegistry serviceRegistry;
+    private final ObjectProvider&lt;SimpMessagingTemplate&gt; messagingProvider;
+    private final RestClient exchangeClient;
+    private volatile Disposable bridgeSubscription;
+
+
+    /**
+     * Hot multicast sink – every call to {@code submitFill} that results in a
+     * position change emits one {@link StateSnapshot} here.  All active
+     * {@code streamState} subscribers receive the event in real time.
+     * {@code onBackpressureBuffer} keeps a small history so a slow subscriber
+     * does not block the publisher.
+     */
+    private final Sinks.Many&lt;StateSnapshot&gt; positionSink =
+            Sinks.many().multicast().onBackpressureBuffer();
+
+    /**
+     * Constructor.
+     * @param positionRepository
+     * @param fillRepository
+     */
+    public TradingStateService(Repository&lt;String, Position&gt; positionRepository,
+                               Repository&lt;UUID, Fill&gt; fillRepository,
+                               LeaderElectionService leaderElection,
+                               ServiceRegistry serviceRegistry,
+                               ObjectProvider&lt;SimpMessagingTemplate&gt; messagingProvider,
+                               @Value(&quot;${exchange.base-url:http://exchange:8080}&quot;) String exchangeBaseUrl) {
+        this.positionRepository = positionRepository;
+        this.fillRepository = fillRepository;
+        this.leaderElection = leaderElection;
+        this.serviceRegistry = serviceRegistry;
+        this.messagingProvider = messagingProvider;
+        this.exchangeClient = RestClient.builder().baseUrl(exchangeBaseUrl).build();
+    }
+
+    /**
+     * Bridges the in-memory {@link #positionSink} to the STOMP topic
+     * {@code /topic/positions} so browser UIs can receive live updates.
+     * &lt;p&gt;
+     * Only the leader replica actually publishes. The bridge is (re)started on
+     * leader acquisition and torn down on leader loss, so non-leader replicas
+     * never push state to UI clients even though their sinks would still emit.
+     */
+    @PostConstruct
+    void initWebSocketBridge() {
+        SimpMessagingTemplate messaging = messagingProvider.getIfAvailable();
+        if (messaging == null) {
+            logger.info(&quot;No SimpMessagingTemplate present — WebSocket bridge disabled&quot;);
+            return;
+        }
+        leaderElection.addListener(new LeaderElectionService.LeadershipListener() {
+            @Override public void onLeaderAcquired() { startBridge(messaging); }
+            @Override public void onLeaderLost()    { stopBridge(); }
+        });
+        if (leaderElection.isLeader()) {
+            startBridge(messaging);
+        }
+    }
+
+    private synchronized void startBridge(SimpMessagingTemplate messaging) {
+        if (bridgeSubscription != null &amp;&amp; !bridgeSubscription.isDisposed()) return;
+        logger.info(&quot;Starting WebSocket position bridge — /topic/positions&quot;);
+        bridgeSubscription = positionSink.asFlux()
+                .publishOn(Schedulers.boundedElastic())
+                .subscribe(
+                        snap -&gt; messaging.convertAndSend(&quot;/topic/positions&quot;, snap),
+                        err  -&gt; logger.error(&quot;WebSocket bridge errored&quot;, err));
+    }
+
+    private synchronized void stopBridge() {
+        if (bridgeSubscription != null) {
+            logger.info(&quot;Stopping WebSocket position bridge — leader lost&quot;);
+            bridgeSubscription.dispose();
+            bridgeSubscription = null;
+        }
+    }
+
+    @PreDestroy
+    void shutdownBridge() { stopBridge(); }
+
+    /**
+     * HTTP: submit a fill via POST /state/fills
+     *
+     * @param fill the fill to record
+     */
+    @PostMapping(&quot;/state/fills&quot;)
+    ResponseEntity&lt;Void&gt; submitFill(@RequestBody Fill fill) {
+        try {
+            processFill(fill);
+            return ResponseEntity.ok().build();
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().build();
+        } catch (HazelcastException e) {
+            return ResponseEntity.internalServerError().build();
+        }
+    }
+
+    /**
+     * TCP/RSocket: submit a fill via request-response on route {@code &quot;state.fills&quot;}.
+     *
+     * @param fill the fill to record
+     * @return {@link Mono} that completes empty on success, or errors on invalid input
+     */
+    @MessageMapping(&quot;state.fills&quot;)
+    public Mono&lt;Void&gt; submitFillRSocket(@Payload Fill fill) {
+        if (!leaderElection.isLeader()) {
+            logger.warn(&quot;Rejecting RSocket fill {} — this replica is not the leader&quot;, fill.getId());
+            return Mono.error(new IllegalStateException(&quot;not leader&quot;));
+        }
+        try {
+            processFill(fill);
+            return Mono.empty();
+        } catch (IllegalArgumentException | HazelcastException e) {
+            return Mono.error(e);
+        }
+    }
+
+    /**
+     * Shared logic for both HTTP and RSocket submitFill endpoints.
+     * Persists the fill, updates the position, and broadcasts
+     * a {@link StateSnapshot} to all active {@code state.stream} subscribers.
+     * Per-symbol locking ensures concurrent fills on the same symbol do not lose updates.
+     *
+     * @param fill the fill to process
+     * @throws HazelcastException if the underlying repository fails
+     */
+    private void processFill(Fill fill) {
+        logger.info(&quot;Processing fill: id={}, symbol={}, side={}, quantity={}&quot;, fill.getId(), fill.symbol(), fill.side(), fill.quantity());
+        String symbol = fill.symbol();
+        Object lock = symbolLocks.computeIfAbsent(symbol, k -&gt; new Object());
+        synchronized (lock) {
+            Optional&lt;Position&gt; position = positionRepository.get(symbol);
+            fillRepository.put(fill);
+            int quantity = fill.side() == Side.BUY ? fill.quantity() : -fill.quantity();
+            Position updatedPosition;
+            if (position.isPresent()) {
+                int newQuantity = position.get().netQuantity() + quantity;
+                updatedPosition = new Position(symbol, newQuantity, position.get().version() + 1, fill.getId());
+                logger.info(&quot;Updated existing position: symbol={}, newNetQuantity={}, version={}&quot;, updatedPosition.symbol(), updatedPosition.netQuantity(), updatedPosition.version());
+            } else {
+                updatedPosition = new Position(symbol, quantity, 0, fill.getId());
+                logger.info(&quot;Created new position: symbol={}, netQuantity={}&quot;, updatedPosition.symbol(), updatedPosition.netQuantity());
+            }
+            positionRepository.put(updatedPosition);
+            logger.info(&quot;Persisted position for symbol={}, emitting StateSnapshot to sink&quot;, symbol);
+            positionSink.tryEmitNext(new StateSnapshot(updatedPosition, fill));
+        }
+    }
+
+    /**
+     * HTTP: get all current positions via GET /positions
+     *
+     * @return a collection of positions
+     */
+    @GetMapping(&quot;/positions&quot;)
+    Collection&lt;Position&gt; getAllPositions() {
+        return positionRepository.getAll();
+    }
+
+    /**
+     * TCP/RSocket: get all current positions via request-stream on route {@code &quot;positions&quot;}.
+     * Each position is emitted as a separate item, then the stream completes.
+     *
+     * @return a {@link Flux} that emits every current {@link Position} and then completes
+     */
+    @MessageMapping(&quot;positions&quot;)
+    public Flux&lt;Position&gt; getAllPositionsRSocket() {
+        return Flux.fromIterable(positionRepository.getAll());
+    }
+
+    /**
+     * HTTP: get a specific position via GET /positions/{symbol}
+     *
+     * @param symbol ticker symbol
+     * @return the position, if present
+     */
+    @GetMapping(&quot;/positions/{symbol}&quot;)
+    Optional&lt;Position&gt; getPosition(@PathVariable String symbol) {
+        return positionRepository.get(symbol);
+    }
+
+    /**
+     * TCP/RSocket: get a specific position via request-response on route
+     * {@code &quot;positions.{symbol}&quot;}.
+     * Example route: {@code &quot;positions.AAPL&quot;}
+     *
+     * @param symbol ticker symbol extracted from the route
+     * @return a {@link Mono} emitting the {@link Position}, or empty if not found
+     */
+    @MessageMapping(&quot;positions.{symbol}&quot;)
+    public Mono&lt;Position&gt; getPositionRSocket(@DestinationVariable String symbol) {
+        return positionRepository.get(symbol)
+                .map(Mono::just)
+                .orElse(Mono.empty());
+    }
+
+    /**
+     * RSocket request-stream endpoint.
+     * Connect via TCP to port 7000 ({@code spring.rsocket.server.port}) and
+     * send route {@code &quot;state.stream&quot;}.
+     * &lt;p&gt;
+     * The subscriber first receives a {@link StateSnapshot} for every position
+     * that already exists at subscription time (the current snapshot), and then
+     * continues to receive a new {@link StateSnapshot} every time a fill is
+     * submitted that updates a position – i.e. the stream never completes while
+     * the connection is open.
+     *
+     * @return a hot {@link Flux} of {@link StateSnapshot} items
+     */
+    @MessageMapping(&quot;state.stream&quot;)
+    public Flux&lt;StateSnapshot&gt; streamPositions() {
+        if (!leaderElection.isLeader()) {
+            return Flux.error(new IllegalStateException(&quot;not leader — reconnect to current leader&quot;));
+        }
+        Flux&lt;StateSnapshot&gt; currentState = Flux.fromIterable(positionRepository.getAll())
+                .map(position -&gt; {
+                    Fill lastFill = position.lastFillId() != null
+                            ? fillRepository.get(position.lastFillId()).orElse(null)
+                            : null;
+                    return new StateSnapshot(position, lastFill);
+                });
+
+        return currentState.concatWith(positionSink.asFlux());
+    }
+
+    /**
+     * HTTP: get every recorded fill. Used by the end-to-end test to audit
+     * fill prices, sides, and quantities against the quotes that produced them.
+     */
+    @GetMapping(&quot;/state/fills&quot;)
+    Collection&lt;Fill&gt; getAllFills() {
+        return fillRepository.getAll();
+    }
+
+    /**
+     * Get health of the trading state service.
+     * @return
+     */
+    @GetMapping(&quot;/health&quot;)
+    ServiceHealth getHealth() {
+        return new ServiceHealth(true, 0, &quot;Trading State Service&quot;);
+    }
+
+    /**
+     * STOMP: served when a browser subscribes to {@code /app/positions.snapshot}.
+     * Returns every current position once so the UI can render its initial table
+     * before live deltas start arriving on {@code /topic/positions}.
+     */
+    @SubscribeMapping(&quot;/positions.snapshot&quot;)
+    public java.util.List&lt;StateSnapshot&gt; snapshot() {
+        return positionRepository.getAll().stream()
+                .map(p -&gt; new StateSnapshot(
+                        p,
+                        p.lastFillId() != null
+                                ? fillRepository.get(p.lastFillId()).orElse(null)
+                                : null))
+                .toList();
+    }
+
+    /**
+     * HTTP: proxy to the Exchange service so the UI can fetch the latest quote
+     * for a symbol from the same origin (avoids CORS). Refreshed by the UI on
+     * each position update — quote freshness is therefore bounded by fill rate,
+     * not true real-time.
+     */
+    @GetMapping(&quot;/quotes/{symbol}&quot;)
+    ResponseEntity&lt;Quote&gt; getQuoteProxy(@PathVariable String symbol) {
+        try {
+            Quote quote = exchangeClient.get()
+                    .uri(&quot;/quotes/{symbol}&quot;, symbol)
+                    .retrieve()
+                    .body(Quote.class);
+            return ResponseEntity.ok(quote);
+        } catch (Exception e) {
+            logger.debug(&quot;Quote proxy failed for {}: {}&quot;, symbol, e.getMessage());
+            return ResponseEntity.notFound().build();
+        }
+    }
+
+    /**
+     * HTTP: return the current trading-state leader&#x27;s advertised hostname.
+     * Sourced from {@link ServiceRegistry}&#x27;s ZK-backed cache so any replica
+     * (leader or standby) returns the same answer.
+     */
+    @GetMapping(&quot;/leader-info&quot;)
+    Map&lt;String, String&gt; getLeaderInfo() {
+        return serviceRegistry.getLeaderAddress(&quot;trading-state&quot;)
+                .map(ep -&gt; Map.of(
+                        &quot;leaderHost&quot;, ep.host,
+                        &quot;httpPort&quot;, String.valueOf(ep.httpPort),
+                        &quot;rsocketPort&quot;, String.valueOf(ep.rsocketPort)))
+                .orElse(Map.of(&quot;leaderHost&quot;, &quot;&quot;));
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

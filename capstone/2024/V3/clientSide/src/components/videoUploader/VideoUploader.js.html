@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V3 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V3 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../index.html">
+                    <img src="../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../index.html">2024 archive</a> / <a href="../../../../index.html">V3</a> / <a href="../../../index.html">clientSide</a> / <a href="../../index.html">src</a> / <a href="../index.html">components</a> / <a href="index.html">videoUploader</a> / <span>VideoUploader.js</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V3</code>, commit <code>0c206260bc18</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">91 lines · 2.5 KB · <a href="VideoUploader.js">View raw file</a></p>
+            <pre class="code-view"><code>import React, { useState, useEffect } from &#x27;react&#x27;;
+
+const VideoUploader = () =&gt; {
+  const [taskStatus, setTaskStatus] = useState(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
+
+  useEffect(() =&gt; {
+    const eventSource = new EventSource(&#x27;http://192.168.1.9:8080/tasks/events/stream&#x27;);
+    eventSource.onmessage = (event) =&gt; {
+      const eventData = JSON.parse(event.data);
+      console.log(&#x27;Received event:&#x27;, eventData);
+      // Check if event is a task update
+      if (eventData.event === &#x27;task-update&#x27;) {
+        // Update task status based on task data
+        const taskData = JSON.parse(eventData.data);
+        setTaskStatus(taskData.status); // Update task status
+      }
+    };
+
+    return () =&gt; {
+      eventSource.close(); // Close connection when component unmounts
+    };
+  }, []);
+
+
+  const dropHandler = async (event) =&gt; {
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+  
+    if (file.type.startsWith(&#x27;video/&#x27;)) {
+      try {
+        const formData = new FormData();
+        formData.append(&#x27;video&#x27;, file);
+  
+        const xhr = new XMLHttpRequest();
+  
+        xhr.upload.onprogress = (e) =&gt; {
+          const progress = Math.round((e.loaded / e.total) * 100);
+          setUploadProgress(progress);
+        };
+  
+        xhr.onload = () =&gt; {
+          if (xhr.status === 200) {
+            setTaskStatus(&#x27;Upload successful.&#x27;); // Change to setTaskStatus
+          } else {
+            setTaskStatus(&#x27;Failed to upload video.&#x27;); // Change to setTaskStatus
+          }
+        };
+  
+        xhr.open(&#x27;POST&#x27;, &#x27;http://192.168.1.168:3001/upload&#x27;, true);
+        xhr.send(formData);
+      } catch (error) {
+        console.error(&#x27;Error uploading video:&#x27;, error);
+        setTaskStatus(&#x27;Error uploading video.&#x27;); // Change to setTaskStatus
+      }
+    } else {
+      setTaskStatus(&#x27;Invalid file type. Please drop a video file.&#x27;); // Change to setTaskStatus
+    }
+  };
+  
+
+  const dragOverHandler = (event) =&gt; {
+    event.preventDefault();
+  };
+
+  const dragLeaveHandler = () =&gt; {
+    // Handle drag leave if needed
+  };
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;FakeFlix&lt;/h1&gt;
+      &lt;div
+        id=&quot;drop-area&quot;
+        onDrop={dropHandler}
+        onDragOver={dragOverHandler}
+        onDragLeave={dragLeaveHandler}
+      &gt;
+        &lt;p&gt;Drag &amp; Drop a video file here&lt;/p&gt;
+      &lt;/div&gt;
+      {uploadProgress &gt; 0 &amp;&amp; uploadProgress &lt; 100 &amp;&amp; (
+        &lt;progress value={uploadProgress} max=&quot;100&quot;&gt;
+          {uploadProgress}%
+        &lt;/progress&gt;
+      )}
+      {taskStatus &amp;&amp; &lt;p&gt;Status: {taskStatus}&lt;/p&gt;}
+    &lt;/div&gt;
+  );
+};
+
+export default VideoUploader;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../main.js"></script>
+</body>
+
+</html>

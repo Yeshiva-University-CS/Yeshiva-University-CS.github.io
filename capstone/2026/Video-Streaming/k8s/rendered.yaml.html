@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">k8s</a> / <span>rendered.yaml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">1318 lines · 37.4 KB · <a href="rendered.yaml">View raw file</a></p>
+            <pre class="code-view"><code>---
+# Source: video-streaming/templates/autoscaler-rbac.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vs-autoscaler
+  namespace: video-streaming
+---
+# Source: video-streaming/templates/rabbitmq.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vs-rabbitmq
+---
+# Source: video-streaming/templates/secrets.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: vs-secrets
+  labels:
+    app.kubernetes.io/managed-by: Helm
+type: Opaque
+data:
+  PG_USER: REDACTED
+  PG_PASSWORD: REDACTED
+  POSTGRES_USER: REDACTED
+  POSTGRES_PASSWORD: REDACTED
+  RABBITMQ_USER: REDACTED
+  RABBITMQ_PASS: REDACTED
+  RABBITMQ_ERLANG_COOKIE: REDACTED
+  MINIO_ACCESS_KEY: REDACTED
+  MINIO_SECRET_KEY: REDACTED
+---
+# Source: video-streaming/templates/configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vs-config
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: video-streaming-0.1.0
+data:
+  MINIO_ENDPOINT: &quot;http://vs-minio:9000&quot;
+  MINIO_PUBLIC_ENDPOINT: &quot;&quot;
+  MINIO_BUCKET_NAME: &quot;uploads&quot;
+  MINIO_REGION: &quot;us-east-1&quot;
+  CHUNK_DURATION_SECONDS: &quot;6&quot;
+  PG_DB: &quot;videostreaming&quot;
+  # When pgbouncer.enabled=true, services connect to PgBouncer which multiplexes
+  # connections onto a small fixed pool toward Postgres.
+  PG_URL: &quot;jdbc:postgresql://vs-pgbouncer:5432/videostreaming&quot;
+  RABBITMQ_HOST: &quot;vs-rabbitmq&quot;
+  RABBITMQ_PORT: &quot;5672&quot;
+  RABBITMQ_MANAGEMENT_PORT: &quot;15672&quot;
+  RABBITMQ_VHOST: &quot;/&quot;
+  RABBITMQ_EXCHANGE: &quot;upload.events&quot;
+  RABBITMQ_STATUS_QUEUE: &quot;upload.status.queue&quot;
+  RABBITMQ_STATUS_BINDING: &quot;upload.status.*&quot;
+  RABBITMQ_STATUS_QUEUE_PROCESSING: &quot;processing.events.queue&quot;
+  RABBITMQ_TASK_QUEUE: &quot;upload.task.queue&quot;
+  RABBITMQ_TASK_BINDING: &quot;upload.task.*&quot;
+  STATUS_PORT: &quot;8081&quot;
+  PROCESSING_PORT: &quot;8082&quot;
+  STREAMING_PORT: &quot;8083&quot;
+  WORKER_POOL_SIZE: &quot;1&quot;
+  UPLOAD_THREAD_POOL_SIZE: &quot;16&quot;
+  PG_POOL_SIZE: &quot;10&quot;
+  PROCESSING_RECOVERY_RECONCILIATION_MILLIS: &quot;15000&quot;
+  PROCESSING_RECOVERY_QUEUED_STALE_MILLIS: &quot;45000&quot;
+  LOCAL_UPLOAD_WORKER_COUNT: &quot;6&quot;
+  THREADS_PER_WORKER: &quot;1&quot;
+  FFMPEG_PRESET: &quot;superfast&quot;
+  PROCESSING_SPOOL_ROOT: &quot;/app/processing-spool&quot;
+  STORAGE_RETRY_INITIAL_DELAY_MS: &quot;500&quot;
+  STORAGE_RETRY_MAX_DELAY_MS: &quot;5000&quot;
+  STORAGE_RETRY_MAX_ATTEMPTS: &quot;3&quot;
+  DEV_LOG_MAX_PEEK: &quot;100&quot;
+---
+# Source: video-streaming/templates/postgres-init.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vs-postgres-init
+data:
+  schema.sql: |
+    CREATE TABLE IF NOT EXISTS video_upload (
+        id SERIAL PRIMARY KEY,
+        video_id UUID NOT NULL UNIQUE,
+        video_name VARCHAR(256) NOT NULL DEFAULT &#x27;&#x27;,
+        total_segments INTEGER NOT NULL DEFAULT 0,
+        status VARCHAR(32) NOT NULL,
+        machine_id VARCHAR(128),
+        container_id VARCHAR(128)
+    );
+    ALTER TABLE video_upload ADD COLUMN IF NOT EXISTS container_id VARCHAR(128);
+    ALTER TABLE video_upload ADD COLUMN IF NOT EXISTS video_name VARCHAR(256) NOT NULL DEFAULT &#x27;&#x27;;
+
+    CREATE TABLE IF NOT EXISTS segment_upload (
+        id SERIAL PRIMARY KEY,
+        video_id UUID NOT NULL REFERENCES video_upload(video_id) ON DELETE CASCADE,
+        segment_number INTEGER NOT NULL,
+        UNIQUE (video_id, segment_number)
+    );
+    CREATE INDEX IF NOT EXISTS idx_segment_upload_video_id ON segment_upload(video_id);
+
+    CREATE TABLE IF NOT EXISTS transcoded_segment_status (
+        id SERIAL PRIMARY KEY,
+        video_id UUID NOT NULL REFERENCES video_upload(video_id) ON DELETE CASCADE,
+        profile VARCHAR(32) NOT NULL,
+        segment_number INTEGER NOT NULL,
+        state VARCHAR(32) NOT NULL,
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        UNIQUE (video_id, profile, segment_number)
+    );
+    CREATE INDEX IF NOT EXISTS idx_transcoded_segment_status_video_profile_state
+        ON transcoded_segment_status(video_id, profile, state);
+
+    CREATE TABLE IF NOT EXISTS processing_upload_task (
+        id SERIAL PRIMARY KEY,
+        video_id UUID NOT NULL REFERENCES video_upload(video_id) ON DELETE CASCADE,
+        spool_owner VARCHAR(128),
+        profile VARCHAR(32) NOT NULL,
+        segment_number INTEGER NOT NULL,
+        chunk_key VARCHAR(512) NOT NULL,
+        output_key VARCHAR(512) NOT NULL,
+        spool_path VARCHAR(1024) NOT NULL,
+        size_bytes BIGINT NOT NULL,
+        output_ts_offset_seconds DOUBLE PRECISION NOT NULL DEFAULT 0,
+        state VARCHAR(32) NOT NULL,
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        claimed_by VARCHAR(128),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        UNIQUE (video_id, profile, segment_number)
+    );
+    ALTER TABLE processing_upload_task ADD COLUMN IF NOT EXISTS spool_owner VARCHAR(128);
+    CREATE INDEX IF NOT EXISTS idx_processing_upload_task_state_updated
+        ON processing_upload_task(state, updated_at);
+
+    CREATE TABLE IF NOT EXISTS processing_task_claim (
+        id SERIAL PRIMARY KEY,
+        video_id UUID NOT NULL REFERENCES video_upload(video_id) ON DELETE CASCADE,
+        profile VARCHAR(32) NOT NULL,
+        segment_number INTEGER NOT NULL,
+        stage VARCHAR(32) NOT NULL,
+        claimed_by VARCHAR(128) NOT NULL,
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        UNIQUE (video_id, profile, segment_number)
+    );
+    CREATE INDEX IF NOT EXISTS idx_processing_task_claim_claimed_by
+        ON processing_task_claim(claimed_by, updated_at);
+---
+# Source: video-streaming/templates/rabbitmq.yaml
+# ── RabbitMQ config ──────────────────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vs-rabbitmq-config
+data:
+  enabled_plugins: |
+    [rabbitmq_management,rabbitmq_peer_discovery_k8s].
+  rabbitmq.conf: |
+    ## Clustering via K8s API
+    cluster_formation.peer_discovery_backend = rabbit_peer_discovery_k8s
+    cluster_formation.k8s.host = kubernetes.default.svc.cluster.local
+    cluster_formation.k8s.address_type = hostname
+    cluster_formation.k8s.service_name = vs-rabbitmq-headless
+    cluster_formation.k8s.hostname_suffix = .vs-rabbitmq-headless.video-streaming.svc.cluster.local
+    cluster_formation.node_cleanup.interval = 30
+    cluster_formation.node_cleanup.only_log_warning = true
+
+    ## HA: mirror all queues to all nodes
+    queue_master_locator = min-masters
+
+    ## Networking
+    loopback_users.guest = false
+
+    ## Allow deprecated feature to avoid startup failure
+    deprecated_features.permit.management_metrics_collection = true
+---
+# Source: video-streaming/templates/autoscaler-rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: vs-autoscaler
+rules:
+  # Node cordon/uncordon
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;nodes&quot;]
+    verbs: [&quot;get&quot;, &quot;list&quot;, &quot;watch&quot;, &quot;patch&quot;]
+  # Pod eviction checks
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;pods&quot;]
+    verbs: [&quot;get&quot;, &quot;list&quot;, &quot;watch&quot;]
+  # Graceful pod eviction
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;pods/eviction&quot;]
+    verbs: [&quot;create&quot;]
+  # Leader election lease
+  - apiGroups: [&quot;coordination.k8s.io&quot;]
+    resources: [&quot;leases&quot;]
+    verbs: [&quot;get&quot;, &quot;create&quot;, &quot;update&quot;, &quot;patch&quot;]
+  # StatefulSet replica management
+  - apiGroups: [&quot;apps&quot;]
+    resources: [&quot;statefulsets&quot;]
+    verbs: [&quot;get&quot;, &quot;list&quot;, &quot;watch&quot;, &quot;patch&quot;, &quot;update&quot;]
+---
+# Source: video-streaming/templates/autoscaler-rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: vs-autoscaler
+subjects:
+  - kind: ServiceAccount
+    name: vs-autoscaler
+    namespace: video-streaming
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: REDACTED
+  name: vs-autoscaler
+---
+# Source: video-streaming/templates/rabbitmq.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vs-rabbitmq
+rules:
+  - apiGroups: [&quot;&quot;]
+    resources: [&quot;endpoints&quot;, &quot;pods&quot;]
+    verbs: [&quot;get&quot;, &quot;list&quot;, &quot;watch&quot;]
+---
+# Source: video-streaming/templates/rabbitmq.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vs-rabbitmq
+subjects:
+  - kind: ServiceAccount
+    name: vs-rabbitmq
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vs-rabbitmq
+---
+# Source: video-streaming/templates/autoscaler.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: vs-autoscaler
+spec:
+  type: REDACTED
+  selector:
+    app: vs-autoscaler
+  ports:
+    - port: 8084
+      targetPort: 8084
+---
+# Source: video-streaming/templates/minio.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: vs-minio
+spec:
+  type: REDACTED
+  selector:
+    app: vs-minio
+  ports:
+    - name: api
+      port: 9000
+      targetPort: 9000
+    - name: console
+      port: 9001
+      targetPort: 9001
+---
+# Source: video-streaming/templates/pgbouncer.yaml
+# ── PgBouncer — connection pooler between app pods and Postgres ──────────────
+#
+# Why this exists:
+#   With autoscaling, total DB connections = pods × pool_size_per_pod.
+#   At full scale (e.g. 12 nodes × 6 replicas × pool_size=10 = 720 connections)
+#   this easily exceeds Postgres&#x27;s max_connections.
+#
+#   PgBouncer runs in TRANSACTION mode between apps and Postgres:
+#     - App pods connect to PgBouncer (cheap — just a socket)
+#     - PgBouncer maintains pgbouncer.serverPoolSize real Postgres connections
+#     - So Postgres only sees pgbouncer.serverPoolSize connections, regardless of pod count
+#
+# Connection flow:
+#   processing-service (HikariCP pool) → pgbouncer-service:5432 → postgres:5432
+#
+apiVersion: v1
+kind: Service
+metadata:
+  name: vs-pgbouncer
+  labels:
+    app: vs-pgbouncer
+spec:
+  type: REDACTED
+  selector:
+    app: vs-pgbouncer
+  ports:
+    - name: pgbouncer
+      port: 5432
+      targetPort: 5432
+---
+# Source: video-streaming/templates/postgres.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: vs-postgres
+spec:
+  type: REDACTED
+  selector:
+    app: vs-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+# Source: video-streaming/templates/processing-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: vs-processing
+spec:
+  type: REDACTED
+  selector:
+    app: vs-processing
+  ports:
+    - port: 8082
+      targetPort: 8082
+---
+# Source: video-streaming/templates/rabbitmq.yaml
+# ── Headless Service: peer discovery + StatefulSet DNS ──
+# publishNotReadyAddresses: true is CRITICAL — without it, new nodes can&#x27;t
+# discover the seed node because they aren&#x27;t &quot;ready&quot; yet during boot.
+apiVersion: v1
+kind: Service
+metadata:
+  name: vs-rabbitmq-headless
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: vs-rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+    - name: epmd
+      port: 4369
+    - name: cluster
+      port: 25672
+---
+# Source: video-streaming/templates/rabbitmq.yaml
+# ── Client Service: what your app services connect to ──
+apiVersion: v1
+kind: Service
+metadata:
+  name: vs-rabbitmq
+spec:
+  type: REDACTED
+  selector:
+    app: vs-rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: 5672
+    - name: management
+      port: 15672
+      targetPort: 15672
+---
+# Source: video-streaming/templates/status-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: vs-status
+spec:
+  type: REDACTED
+  selector:
+    app: vs-status
+  ports:
+    - port: 8081
+      targetPort: 8081
+---
+# Source: video-streaming/templates/streaming-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: vs-streaming
+spec:
+  type: REDACTED
+  selector:
+    app: vs-streaming
+  ports:
+    - port: 8083
+      targetPort: 8083
+---
+# Source: video-streaming/templates/upload-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: vs-upload
+spec:
+  type: REDACTED
+  selector:
+    app: vs-upload
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+# Source: video-streaming/templates/autoscaler.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vs-autoscaler
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: vs-autoscaler
+  template:
+    metadata:
+      labels:
+        app: vs-autoscaler
+    spec:
+      serviceAccountName: vs-autoscaler
+      
+      nodeSelector:
+        workload-role: infra
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/master
+          operator: Exists
+      # Spread across different infra nodes for HA
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: vs-autoscaler
+                topologyKey: kubernetes.io/hostname
+      initContainers:
+        - name: wait-for-rabbitmq
+          image: busybox:1.36
+          imagePullPolicy: REDACTED
+          command: [&quot;sh&quot;, &quot;-c&quot;]
+          args:
+            - |
+              echo &quot;Waiting for vs-rabbitmq:5672...&quot;
+              until nc -z vs-rabbitmq 5672 2&gt;/dev/null; do
+                sleep 2
+              done
+              echo &quot;vs-rabbitmq:5672 is up.&quot;
+      containers:
+        - name: autoscaler
+          image: &quot;tanigross/video-streaming-autoscaler:1.6-upload-task-recovery-20260517&quot;
+          imagePullPolicy: REDACTED
+          ports:
+            - containerPort: 8084
+              name: health
+          env:
+            - name: KUBE_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: HELM_RELEASE_NAME
+              value: &quot;vs&quot;
+            - name: STATEFULSET_NAME
+              value: &quot;vs-processing&quot;
+            - name: TOTAL_NODES
+              value: &quot;12&quot;
+            - name: MIN_ACTIVE_NODES
+              value: &quot;2&quot;
+            - name: REPLICAS_PER_NODE
+              value: &quot;1&quot;
+            - name: REPLICAS_PER_CPU
+              value: &quot;1&quot;
+            - name: SCALE_UP_THRESHOLD
+              value: &quot;20&quot;
+            - name: SCALE_DOWN_THRESHOLD
+              value: &quot;5&quot;
+            - name: MAX_SCALE_UP_STEP
+              value: &quot;3&quot;
+            - name: MAX_SCALE_DOWN_STEP
+              value: &quot;1&quot;
+            - name: POLL_INTERVAL_SECONDS
+              value: &quot;10&quot;
+            - name: SCALE_COOLDOWN_SECONDS
+              value: &quot;10&quot;
+            - name: SCALE_DOWN_IDLE_POLLS
+              value: &quot;6&quot;
+            - name: NODE_LABEL_SELECTOR
+              value: &quot;workload-role=app&quot;
+            - name: RABBITMQ_HOST
+              value: &quot;vs-rabbitmq&quot;
+            - name: RABBITMQ_PORT
+              value: &quot;5672&quot;
+            - name: RABBITMQ_MANAGEMENT_PORT
+              value: &quot;15672&quot;
+            - name: RABBITMQ_VHOST
+              value: &quot;/&quot;
+            - name: RABBITMQ_EXCHANGE
+              value: &quot;upload.events&quot;
+            - name: RABBITMQ_TASK_QUEUE
+              value: &quot;upload.task.queue&quot;
+            - name: RABBITMQ_TASK_BINDING
+              value: &quot;upload.task.*&quot;
+            - name: PG_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: vs-config
+                  key: PG_URL
+            - name: PG_USER
+              valueFrom:
+                secretKeyRef:
+                  REDACTED vs-secrets
+                  key: PG_USER
+            - name: PG_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  REDACTED vs-secrets
+                  key: PG_PASSWORD
+            - name: UPLOAD_TASK_RECOVERY_STALE_MILLIS
+              value: &quot;60000&quot;
+            - name: RABBITMQ_USER
+              valueFrom:
+                secretKeyRef:
+                  REDACTED vs-secrets
+                  key: RABBITMQ_USER
+            - name: RABBITMQ_PASS
+              valueFrom:
+                secretKeyRef:
+                  REDACTED vs-secrets
+                  key: RABBITMQ_PASS
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8084
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8084
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: &quot;128Mi&quot;
+              cpu: &quot;100m&quot;
+            limits:
+              memory: &quot;256Mi&quot;
+              cpu: &quot;500m&quot;
+---
+# Source: video-streaming/templates/pgbouncer.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vs-pgbouncer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vs-pgbouncer
+  template:
+    metadata:
+      labels:
+        app: vs-pgbouncer
+    spec:
+      
+      nodeSelector:
+        workload-role: infra
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/master
+          operator: Exists
+      initContainers:
+        - name: wait-for-postgres
+          image: busybox:1.36
+          imagePullPolicy: REDACTED
+          command: [&quot;sh&quot;, &quot;-c&quot;]
+          args:
+            - |
+              echo &quot;Waiting for vs-postgres:5432...&quot;
+              until nc -z vs-postgres 5432 2&gt;/dev/null; do
+                sleep 2
+              done
+              echo &quot;vs-postgres:5432 is up.&quot;
+      containers:
+        - name: pgbouncer
+          image: &quot;edoburu/pgbouncer:latest&quot;
+          imagePullPolicy: REDACTED
+          ports:
+            - containerPort: 5432
+              name: REDACTED
+          env:
+            # ── Upstream Postgres ──────────────────────────────────────────────
+            - name: DB_HOST
+              value: &quot;vs-postgres&quot;
+            - name: DB_PORT
+              value: &quot;5432&quot;
+            - name: DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: vs-config
+                  key: PG_DB
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  REDACTED vs-secrets
+                  key: POSTGRES_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  REDACTED vs-secrets
+                  key: POSTGRES_PASSWORD
+            # ── PgBouncer tuning ───────────────────────────────────────────────
+            # TRANSACTION mode: connection is released back to the pool after each
+            # transaction — ideal for short-lived queries with no session state.
+            - name: POOL_MODE
+              value: &quot;transaction&quot;
+            # Real Postgres connections kept open by PgBouncer.
+            - name: DEFAULT_POOL_SIZE
+              value: &quot;25&quot;
+            - name: MIN_POOL_SIZE
+              value: &quot;5&quot;
+            # Max inbound connections from all app pods combined.
+            - name: MAX_CLIENT_CONN
+              value: &quot;1000&quot;
+            - name: SERVER_IDLE_TIMEOUT
+              value: &quot;300&quot;
+            - name: AUTH_TYPE
+              value: &quot;scram-sha-256&quot;
+          livenessProbe:
+            tcpSocket:
+              port: 5432
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: 5432
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: &quot;50m&quot;
+              memory: &quot;64Mi&quot;
+            limits:
+              cpu: &quot;200m&quot;
+              memory: &quot;128Mi&quot;
+---
+# Source: video-streaming/templates/status-service.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vs-status
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vs-status
+  template:
+    metadata:
+      labels:
+        app: vs-status
+    spec:
+      
+      nodeSelector:
+        workload-role: infra
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/master
+          operator: Exists
+      initContainers:
+        - name: wait-for-rabbitmq
+          image: busybox:1.36
+          imagePullPolicy: REDACTED
+          command: [&quot;sh&quot;, &quot;-c&quot;]
+          args:
+            - |
+              echo &quot;Waiting for vs-rabbitmq:5672...&quot;
+              until nc -z vs-rabbitmq 5672 2&gt;/dev/null; do
+                sleep 2
+              done
+              echo &quot;vs-rabbitmq:5672 is up.&quot;
+        - name: wait-for-postgres
+          image: busybox:1.36
+          imagePullPolicy: REDACTED
+          command: [&quot;sh&quot;, &quot;-c&quot;]
+          args:
+            - |
+              echo &quot;Waiting for vs-postgres:5432...&quot;
+              until nc -z vs-postgres 5432 2&gt;/dev/null; do
+                sleep 2
+              done
+              echo &quot;vs-postgres:5432 is up.&quot;
+      containers:
+        - name: status-service
+          image: &quot;tanigross/video-streaming-app:10-recovery-fix-20260514-1432&quot;
+          imagePullPolicy: REDACTED
+          ports:
+            - containerPort: 8081
+          env:
+            - name: SERVICE_MODE
+              value: &quot;status&quot;
+          envFrom:
+            - configMapRef:
+                name: vs-config
+            - secretRef:
+                REDACTED vs-secrets
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            failureThreshold: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              memory: &quot;512Mi&quot;
+              cpu: &quot;250m&quot;
+            limits:
+              memory: &quot;1Gi&quot;
+              cpu: &quot;1000m&quot;
+---
+# Source: video-streaming/templates/streaming-service.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vs-streaming
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vs-streaming
+  template:
+    metadata:
+      labels:
+        app: vs-streaming
+    spec:
+      
+      nodeSelector:
+        workload-role: infra
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/master
+          operator: Exists
+      initContainers:
+        - name: wait-for-postgres
+          image: busybox:1.36
+          imagePullPolicy: REDACTED
+          command: [&quot;sh&quot;, &quot;-c&quot;]
+          args:
+            - |
+              echo &quot;Waiting for vs-postgres:5432...&quot;
+              until nc -z vs-postgres 5432 2&gt;/dev/null; do
+                sleep 2
+              done
+              echo &quot;vs-postgres:5432 is up.&quot;
+        - name: wait-for-minio
+          image: busybox:1.36
+          imagePullPolicy: REDACTED
+          command: [&quot;sh&quot;, &quot;-c&quot;]
+          args:
+            - |
+              echo &quot;Waiting for vs-minio:9000...&quot;
+              until nc -z vs-minio 9000 2&gt;/dev/null; do
+                sleep 2
+              done
+              echo &quot;vs-minio:9000 is up.&quot;
+      containers:
+        - name: streaming-service
+          image: &quot;tanigross/video-streaming-app:10-recovery-fix-20260514-1432&quot;
+          imagePullPolicy: REDACTED
+          ports:
+            - containerPort: 8083
+          env:
+            - name: SERVICE_MODE
+              value: &quot;streaming&quot;
+            # Inject the node&#x27;s own IP via the Downward API, then build
+            # MINIO_PUBLIC_ENDPOINT from it. In k3s (and most bare-metal clusters)
+            # every LoadBalancer service is reachable on any node IP, so the pod&#x27;s
+            # host IP is always a valid external address for MinIO.
+            # This env entry overrides the empty value from the ConfigMap.
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: MINIO_PUBLIC_ENDPOINT
+              value: &quot;http://$(NODE_IP):9000&quot;
+          envFrom:
+            - configMapRef:
+                name: vs-config
+            - secretRef:
+                REDACTED vs-secrets
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8083
+            failureThreshold: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8083
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8083
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              memory: &quot;512Mi&quot;
+              cpu: &quot;250m&quot;
+            limits:
+              memory: &quot;1Gi&quot;
+              cpu: &quot;1000m&quot;
+---
+# Source: video-streaming/templates/upload-service.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vs-upload
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vs-upload
+  template:
+    metadata:
+      labels:
+        app: vs-upload
+    spec:
+      
+      nodeSelector:
+        workload-role: infra
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/master
+          operator: Exists
+      initContainers:
+        - name: wait-for-rabbitmq
+          image: busybox:1.36
+          imagePullPolicy: REDACTED
+          command: [&quot;sh&quot;, &quot;-c&quot;]
+          args:
+            - |
+              echo &quot;Waiting for vs-rabbitmq:5672...&quot;
+              until nc -z vs-rabbitmq 5672 2&gt;/dev/null; do
+                sleep 2
+              done
+              echo &quot;vs-rabbitmq:5672 is up.&quot;
+        - name: wait-for-postgres
+          image: busybox:1.36
+          imagePullPolicy: REDACTED
+          command: [&quot;sh&quot;, &quot;-c&quot;]
+          args:
+            - |
+              echo &quot;Waiting for vs-postgres:5432...&quot;
+              until nc -z vs-postgres 5432 2&gt;/dev/null; do
+                sleep 2
+              done
+              echo &quot;vs-postgres:5432 is up.&quot;
+      containers:
+        - name: upload-service
+          image: &quot;tanigross/video-streaming-app:10-recovery-fix-20260514-1432&quot;
+          imagePullPolicy: REDACTED
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SERVICE_MODE
+              value: &quot;upload&quot;
+            - name: HELM_RELEASE_NAME
+              value: &quot;vs&quot;
+            - name: AUTOSCALER_INTERNAL_URL
+              value: &quot;http://vs-autoscaler:8084&quot;
+          envFrom:
+            - configMapRef:
+                name: vs-config
+            - secretRef:
+                REDACTED vs-secrets
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            failureThreshold: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              memory: &quot;512Mi&quot;
+              cpu: &quot;250m&quot;
+            limits:
+              memory: &quot;1Gi&quot;
+              cpu: &quot;1000m&quot;
+---
+# Source: video-streaming/templates/minio.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vs-minio
+spec:
+  serviceName: vs-minio
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vs-minio
+  template:
+    metadata:
+      labels:
+        app: vs-minio
+    spec:
+      
+      nodeSelector:
+        workload-role: infra
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/master
+          operator: Exists
+      containers:
+        - name: minio
+          image: quay.io/minio/minio:latest
+          imagePullPolicy: REDACTED
+          args: [&quot;server&quot;, &quot;/data&quot;, &quot;--console-address&quot;, &quot;:9001&quot;]
+          ports:
+            - containerPort: 9000
+            - containerPort: 9001
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom:
+                secretKeyRef:
+                  REDACTED vs-secrets
+                  key: MINIO_ACCESS_KEY
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  REDACTED vs-secrets
+                  key: MINIO_SECRET_KEY
+          volumeMounts:
+            - name: minio-data
+              mountPath: /data
+          resources:
+            requests:
+              memory: &quot;1Gi&quot;
+              cpu: &quot;1000m&quot;
+            limits:
+              memory: &quot;2Gi&quot;
+              cpu: &quot;2000m&quot;
+          readinessProbe:
+            httpGet:
+              path: REDACTED
+              port: 9000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: REDACTED
+              port: 9000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+  volumeClaimTemplates:
+    - metadata:
+        name: minio-data
+      spec:
+        accessModes: [&quot;ReadWriteOnce&quot;]
+        resources:
+          requests:
+            storage: 10Gi
+---
+# Source: video-streaming/templates/postgres.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vs-postgres
+spec:
+  serviceName: vs-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vs-postgres
+  template:
+    metadata:
+      labels:
+        app: vs-postgres
+    spec:
+      
+      nodeSelector:
+        workload-role: infra
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/master
+          operator: Exists
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: REDACTED
+          # Pass max_connections as an arg — entrypoint forwards it to the postgres binary.
+          # Using `command` would bypass docker-entrypoint.sh and run as root (not allowed).
+          args: [&quot;-c&quot;, &quot;max_connections=100&quot;]
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  REDACTED vs-secrets
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  REDACTED vs-secrets
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: vs-config
+                  key: PG_DB
+          volumeMounts:
+            - name: postgres-data
+              mountPath: REDACTED
+            - name: init-schema
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+          readinessProbe:
+            exec:
+              command: [&quot;pg_isready&quot;, &quot;-U&quot;, &quot;admin&quot;]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: [&quot;pg_isready&quot;, &quot;-U&quot;, &quot;admin&quot;]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+      volumes:
+        - name: init-schema
+          configMap:
+            name: vs-postgres-init
+  volumeClaimTemplates:
+    - metadata:
+        name: postgres-data
+      spec:
+        accessModes: [&quot;ReadWriteOnce&quot;]
+        resources:
+          requests:
+            storage: 5Gi
+---
+# Source: video-streaming/templates/processing-service.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vs-processing
+spec:
+  serviceName: vs-processing
+  replicas: 2
+  podManagementPolicy: REDACTED
+  selector:
+    matchLabels:
+      app: vs-processing
+  template:
+    metadata:
+      labels:
+        app: vs-processing
+    spec:
+      nodeSelector:
+        workload-role: app
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  app: vs-processing
+              topologyKey: kubernetes.io/hostname
+            weight: 100
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: REDACTED
+          labelSelector:
+            matchLabels:
+              app: vs-processing
+      volumes:
+        - name: processing-spool
+          emptyDir:
+            sizeLimit: 5Gi
+      initContainers:
+        - name: wait-for-rabbitmq
+          image: busybox:1.36
+          imagePullPolicy: REDACTED
+          command: [&quot;sh&quot;, &quot;-c&quot;]
+          args:
+            - |
+              echo &quot;Waiting for vs-rabbitmq:5672...&quot;
+              until nc -z vs-rabbitmq 5672 2&gt;/dev/null; do
+                sleep 2
+              done
+              echo &quot;vs-rabbitmq:5672 is up.&quot;
+        - name: wait-for-postgres
+          image: busybox:1.36
+          imagePullPolicy: REDACTED
+          command: [&quot;sh&quot;, &quot;-c&quot;]
+          args:
+            - |
+              echo &quot;Waiting for vs-postgres:5432...&quot;
+              until nc -z vs-postgres 5432 2&gt;/dev/null; do
+                sleep 2
+              done
+              echo &quot;vs-postgres:5432 is up.&quot;
+      containers:
+        - name: processing-service
+          image: &quot;tanigross/video-streaming-app:10-recovery-fix-20260514-1432&quot;
+          imagePullPolicy: REDACTED
+          ports:
+            - containerPort: 8082
+          env:
+            - name: SERVICE_MODE
+              value: &quot;processing&quot;
+            - name: WORKER_POOL_SIZE
+              value: &quot;1&quot;
+            - name: THREADS_PER_WORKER
+              value: &quot;1&quot;
+          envFrom:
+            - configMapRef:
+                name: vs-config
+            - secretRef:
+                REDACTED vs-secrets
+          volumeMounts:
+            - name: processing-spool
+              mountPath: /app/processing-spool
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8082
+            failureThreshold: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8082
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8082
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              memory: &quot;1Gi&quot;
+              cpu: &quot;1000m&quot;
+            limits:
+              memory: &quot;2Gi&quot;
+              cpu: &quot;1000m&quot;
+---
+# Source: video-streaming/templates/rabbitmq.yaml
+# ── StatefulSet: 3-node RabbitMQ cluster ──
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vs-rabbitmq
+spec:
+  serviceName: vs-rabbitmq-headless
+  replicas: 1
+  podManagementPolicy: REDACTED
+  selector:
+    matchLabels:
+      app: vs-rabbitmq
+  template:
+    metadata:
+      labels:
+        app: vs-rabbitmq
+    spec:
+      serviceAccountName: vs-rabbitmq
+      terminationGracePeriodSeconds: 120
+      
+      nodeSelector:
+        workload-role: infra
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/master
+          operator: Exists
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:3-management
+          imagePullPolicy: REDACTED
+          ports:
+            - containerPort: 5672
+              name: amqp
+            - containerPort: 15672
+              name: REDACTED
+            - containerPort: 4369
+              name: epmd
+            - containerPort: 25672
+              name: cluster
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom:
+                secretKeyRef:
+                  REDACTED vs-secrets
+                  key: RABBITMQ_USER
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef:
+                  REDACTED vs-secrets
+                  key: RABBITMQ_PASS
+            - name: RABBITMQ_ERLANG_COOKIE
+              valueFrom:
+                secretKeyRef:
+                  REDACTED vs-secrets
+                  key: RABBITMQ_ERLANG_COOKIE
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: RABBITMQ_NODENAME
+              value: &quot;rabbit@$(POD_NAME).vs-rabbitmq-headless.video-streaming.svc.cluster.local&quot;
+            - name: RABBITMQ_USE_LONGNAME
+              value: &quot;true&quot;
+          volumeMounts:
+            - name: rabbitmq-data
+              mountPath: REDACTED
+            - name: config
+              mountPath: /etc/rabbitmq/rabbitmq.conf
+              subPath: rabbitmq.conf
+            - name: plugins
+              mountPath: /etc/rabbitmq/enabled_plugins
+              subPath: enabled_plugins
+          readinessProbe:
+            exec:
+              command: [&quot;rabbitmq-diagnostics&quot;, &quot;ping&quot;]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 10
+          livenessProbe:
+            exec:
+              command: [&quot;rabbitmq-diagnostics&quot;, &quot;status&quot;]
+            initialDelaySeconds: 90
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 5
+          resources:
+            requests:
+              memory: &quot;512Mi&quot;
+              cpu: &quot;250m&quot;
+            limits:
+              memory: &quot;1Gi&quot;
+              cpu: &quot;500m&quot;
+      volumes:
+        - name: config
+          configMap:
+            name: vs-rabbitmq-config
+        - name: plugins
+          configMap:
+            name: vs-rabbitmq-config
+  volumeClaimTemplates:
+    - metadata:
+        name: rabbitmq-data
+      spec:
+        accessModes: [&quot;ReadWriteOnce&quot;]
+        resources:
+          requests:
+            storage: 2Gi
+---
+# Source: video-streaming/templates/minio-endpoint-patcher.yaml
+# MINIO_PUBLIC_ENDPOINT is now set directly in the streaming-service Deployment
+# using the Downward API (status.hostIP). No patcher Job needed.
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

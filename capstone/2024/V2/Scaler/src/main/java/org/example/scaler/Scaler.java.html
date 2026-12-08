@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V2 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V2 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../index.html">V2</a> / <a href="../../../../../../index.html">Scaler</a> / <a href="../../../../../index.html">src</a> / <a href="../../../../index.html">main</a> / <a href="../../../index.html">java</a> / <a href="../../index.html">org</a> / <a href="../index.html">example</a> / <a href="index.html">scaler</a> / <span>Scaler.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V2</code>, commit <code>c3b410466e9c</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">401 lines · 15.6 KB · <a href="Scaler.java">View raw file</a></p>
+            <pre class="code-view"><code>/*
+ * Scaler class manages the scaling up and down of nodes and containers based on received thresholds.
+ */
+package org.example.scaler;
+
+import org.json.JSONObject;
+
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Scaler class manages the scaling up and down of nodes and containers based on received thresholds.
+ */
+public class Scaler {
+    private final int SCALE_UP_THRESHOLD; // Threshold to trigger scaling up
+    private final int SCALE_DOWN_THRESHOLD; // Threshold to trigger scaling down
+    List&lt;String&gt; freeIps = new ArrayList&lt;&gt;(); // List of available IP addresses
+    List&lt;String&gt; usedIps = new ArrayList&lt;&gt;(); // List of used IP addresses
+    private final int MAX_INSTANCES_PER_MACHINE;
+
+    /**
+     * Constructor to initialize Scaler with scale up and scale down thresholds.
+     *
+     * @param SCALE_UP_THRESHOLD   Threshold to trigger scaling up
+     * @param SCALE_DOWN_THRESHOLD Threshold to trigger scaling down
+     */
+    public Scaler(int SCALE_UP_THRESHOLD, int SCALE_DOWN_THRESHOLD) {
+        this.SCALE_UP_THRESHOLD = SCALE_UP_THRESHOLD;
+        this.SCALE_DOWN_THRESHOLD = SCALE_DOWN_THRESHOLD;
+        this.MAX_INSTANCES_PER_MACHINE = System.getenv(&quot;MAX_INSTANCES_PER_MACHINE&quot;) == null ? 4 : Integer.parseInt(System.getenv(&quot;MAX_INSTANCES_PER_MACHINE&quot;));
+        String commaSeparatedIps = System.getenv(&quot;IP_ADDRESSES&quot;);
+        if(commaSeparatedIps == null){
+            return;
+        }
+        // Turn comma-separated string into a list
+        String[] ips = commaSeparatedIps.split(&quot;,&quot;);
+        freeIps.addAll(Arrays.asList(ips));
+    }
+
+    /**
+     * Method to scale up or down based on the received scaling factor and service name.
+     *
+     * @param scalingFactor Scaling factor to determine whether to scale up or down
+     * @param name          Name of the service to scale
+     * @return 1 if scaling up, -1 if scaling down, 0 if no scaling needed
+     * @throws IOException If an I/O exception occurs while executing Docker commands
+     */
+    public int scale(int scalingFactor, String name) throws IOException {
+        if ( (scalingFactor &gt; SCALE_UP_THRESHOLD &amp;&amp; checkRatioOfInstancesPerMachineScalingUp(name)) ) {
+            String message = System.getenv(&quot;DOCKER_TOKEN&quot;);
+            // Remove any quotes from the message
+            message = message.replaceAll(&quot;\&quot;&quot;, &quot;&quot;);
+//            if(!sendMessageToFastAPI(message)){
+//                return 0;
+//            }
+            sendMessageToFastAPI(message);
+        }
+        if(scalingFactor &lt; SCALE_DOWN_THRESHOLD &amp;&amp; checkRatioOfInstancesPerMachineScalingDown(name)){
+            scaleDownOneNode();
+        }
+        // Scale Docker Swarm services based on message count
+        if (scalingFactor &gt; SCALE_UP_THRESHOLD &amp;&amp; !checkRatioOfInstancesPerMachineScalingUp(name)) {
+            System.out.println(&quot;Scaling up&quot;);
+            scaleServices(1, name); // Scale up by 1 instance
+            return 1;
+        } else if (scalingFactor &lt; SCALE_DOWN_THRESHOLD) {
+            System.out.println(&quot;Scaling down&quot;);
+            scaleServices(-1, name); // Scale down by 1 instance
+            return -1;
+        } else {
+            // Do nothing
+            System.out.println(&quot;No scaling needed.&quot;);
+            return 0;
+        }
+    }
+
+    /**
+     * Method to check the ratio of instances to machines before scaling up.
+     *
+     * @param name Name of the service to check the ratio for
+     * @return true if the ratio is sufficient for scaling up, false otherwise
+     * @throws IOException If an I/O exception occurs while executing Docker commands
+     */
+    private boolean checkRatioOfInstancesPerMachineScalingUp(String name) throws IOException {
+        // Implement your logic to check the ratio of instances to machines here
+        // Return true if the ratio is 4 or more, otherwise false
+        int numInstances = getNumInstances(name) + 1;
+        int numMachines = getNumMachines();
+        if (numInstances / numMachines &gt;= this.MAX_INSTANCES_PER_MACHINE) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Method to check the ratio of instances to machines before scaling down.
+     *
+     * @param name Name of the service to check the ratio for
+     * @return true if the ratio is sufficient for scaling down, false otherwise
+     * @throws IOException If an I/O exception occurs while executing Docker commands
+     */
+    private boolean checkRatioOfInstancesPerMachineScalingDown(String name) throws IOException {
+        // Implement your logic to check the ratio of instances to machines here
+        // Return true if the ratio is 4 or more, otherwise false
+        int numInstances = getNumInstances(name) - 1;
+        int numMachines = getNumMachines();
+        if (numInstances / numMachines &lt;= 1) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Method to get the current number of instances for a given service.
+     *
+     * @param name Name of the service
+     * @return Number of instances for the service
+     * @throws IOException If an I/O exception occurs while executing Docker commands
+     */
+    private int getNumInstances(String name) throws IOException {
+        // Execute Docker command to get the current number of instances
+        String command = &quot;docker service inspect --format=&#x27;{{.Spec.Mode.Replicated.Replicas}}&#x27; &quot; + name;
+        Process process = Runtime.getRuntime().exec(command);
+
+        // Read the current number of instances from the output of the Docker command
+        BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
+        String output = reader.readLine();
+        System.err.println(&quot;Output: &quot; + output);
+        output = output.replaceAll(&quot;&#x27;&quot;, &quot;&quot;); // Remove single quotes from the output
+        return Integer.parseInt(output.trim());
+    }
+
+    /**
+     * Method to get the current number of machines in the swarm.
+     *
+     * @return Number of machines in the swarm
+     * @throws IOException If an I/O exception occurs while executing Docker commands
+     */
+    public int getNumMachines() throws IOException {
+        int count = usedIps.size() + 1;
+        System.out.println(&quot;Number of hosts: &quot; + count);
+        return count;
+    }
+
+    /**
+     * Method to scale services based on the scaling factor.
+     *
+     * @param scalingFactor Scaling factor to determine the number of instances to scale by
+     * @param name          Name of the service to scale
+     */
+    public void scaleServices(int scalingFactor, String name) {
+        try {
+            int currentInstances = getNumInstances(name);
+
+            // Calculate the desired number of instances after scaling
+            int desiredInstances = currentInstances + scalingFactor;
+            if(desiredInstances &lt; 1){
+                System.out.println(&quot;Cannot scale below 1 instance&quot;);
+                return;
+            }
+
+            // Execute Docker command to scale services
+            String command = &quot;docker service scale myapp_receiver=&quot; + desiredInstances;
+            Process process = Runtime.getRuntime().exec(command);
+
+            // Capture both standard output and error output
+            BufferedReader stdInput = new BufferedReader(new InputStreamReader(process.getInputStream()));
+            BufferedReader stdError = new BufferedReader(new InputStreamReader(process.getErrorStream()));
+
+            // Wait for the process to finish
+            int exitCode = process.waitFor();
+
+            System.err.println(&quot;Scaling by &quot; + scalingFactor);
+
+            // Print any output of the command
+            String line;
+            while ((line = stdInput.readLine()) != null) {
+                System.out.println(line);
+            }
+
+            // Print any error output of the command
+            while ((line = stdError.readLine()) != null) {
+                System.err.println(line);
+            }
+
+            if (exitCode == 0) {
+                System.out.println(&quot;Scaling successful&quot;);
+            } else {
+                System.err.println(&quot;Scaling failed with exit code: &quot; + exitCode);
+            }
+        } catch (IOException | InterruptedException e) {
+            e.printStackTrace();
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Method to scale down one node from the swarm.
+     */
+    public void scaleDownOneNode() {
+        try {
+            // Execute Docker command to list running nodes
+            ProcessBuilder listNodesProcessBuilder = new ProcessBuilder(&quot;docker&quot;, &quot;node&quot;, &quot;ls&quot;, &quot;--format&quot;, &quot;{{.ID}}&quot;);
+            Process listNodesProcess = listNodesProcessBuilder.start();
+            listNodesProcess.waitFor();
+
+            // Read the output of the Docker command
+            BufferedReader reader = new BufferedReader(new InputStreamReader(listNodesProcess.getInputStream()));
+            String line = reader.readLine();
+            System.out.println(&quot;Line: &quot; + line);
+            if (line != null) {
+                String nodeToRemove = line.trim();
+
+                // Get the IP address of the node
+
+                String ipAddress = null;
+                try {
+                    ipAddress = usedIps.get(0);
+                } catch (Exception e) {
+                }
+                if(ipAddress == null){
+                    System.out.println(&quot;No IP address found for node: &quot; + nodeToRemove);
+                    return;
+                }
+                System.out.println(&quot;IP Address: &quot; + ipAddress);
+
+                // Execute Docker command to drain the node
+                ProcessBuilder drainProcessBuilder = new ProcessBuilder(&quot;docker&quot;, &quot;node&quot;, &quot;update&quot;, &quot;--availability&quot;, &quot;drain&quot;, nodeToRemove);
+                Process drainProcess = drainProcessBuilder.start();
+                drainProcess.waitFor();
+
+                // Update IP lists
+                if (ipAddress != null) {
+                    usedIps.remove(ipAddress);
+                    freeIps.add(ipAddress);
+                }
+
+                sendMessageToFastAPI(&quot;docker swarm leave --force&quot;, ipAddress);
+
+                System.out.println(&quot;Node &quot; + nodeToRemove + &quot; scaled down.&quot;);
+            } else {
+                System.out.println(&quot;No running nodes to scale down.&quot;);
+            }
+        } catch (IOException | InterruptedException e) {
+            e.printStackTrace();
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Method to retrieve the IP address of a node in the swarm.
+     *
+     * @param nodeId ID of the node
+     * @return IP address of the node
+     */
+//    private static String getIpAddressOfNode(String nodeId) {
+//        try {
+//            ProcessBuilder inspectNodeProcessBuilder = new ProcessBuilder(&quot;docker&quot;, &quot;node&quot;, &quot;inspect&quot;, &quot;--format&quot;, &quot;{{.Status.Addr}}&quot;, nodeId);
+//            Process inspectNodeProcess = inspectNodeProcessBuilder.start();
+//            inspectNodeProcess.waitFor();
+//
+//            // Read the output of the Docker command to get the IP address
+//            BufferedReader reader = new BufferedReader(new InputStreamReader(inspectNodeProcess.getInputStream()));
+//            String ipAddress;
+//            if ((ipAddress = reader.readLine()) != null) {
+//                return ipAddress.trim();
+//            } else {
+//                System.err.println(&quot;Failed to retrieve IP address of node: &quot; + nodeId);
+//                return null;
+//            }
+//        } catch (IOException | InterruptedException e) {
+//            e.printStackTrace();
+//            throw new RuntimeException(e);
+//        }
+//    }
+
+    /**
+     * Method to send a message to FastAPI.
+     *
+     * @param command Command to send to FastAPI
+     */
+    public boolean sendMessageToFastAPI(String command) {
+        try {
+            // Prepare JSON payload
+            System.out.println(&quot;Sending message to FastAPI: &quot; + command);
+            JSONObject jsonPayload = new JSONObject();
+            jsonPayload.put(&quot;command&quot;, command);
+            String ip = getAvailableIp();
+            if (ip == null) {
+                System.out.println(&quot;No free IPs available&quot;);
+                return false;
+            }
+            String FASTAPI_ENDPOINT = &quot;http://&quot; + ip + &quot;:8000/scale/&quot;;
+            sendRequest(FASTAPI_ENDPOINT, jsonPayload);
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+        return true;
+    }
+
+    /**
+     * Method to retrieve an available IP address.
+     *
+     * @return An available IP address
+     */
+    private String getAvailableIp() {
+        if (freeIps.isEmpty()) {
+            return null;
+        }
+        String ip = freeIps.remove(0);
+        usedIps.add(ip);
+        return ip;
+    }
+
+    /**
+     * Method to send a message to FastAPI with a specified IP address.
+     *
+     * @param command Command to send to FastAPI
+     * @param ip      IP address to send the message to
+     */
+    private void sendMessageToFastAPI(String command, String ip) {
+        try {
+            // Prepare JSON payload
+            System.out.println(&quot;Sending message to FastAPI: &quot; + command);
+            JSONObject jsonPayload = new JSONObject();
+            jsonPayload.put(&quot;command&quot;, command);
+            String FASTAPI_ENDPOINT = &quot;http://&quot; + ip + &quot;:8000/scale/&quot;;
+            sendRequest(FASTAPI_ENDPOINT, jsonPayload);
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    /**
+     * Method to send an HTTP request with JSON payload to a specified endpoint.
+     *
+     * @param endpoint    Endpoint to send the request to
+     * @param jsonPayload JSON payload to include in the request
+     * @throws IOException If an I/O exception occurs while sending the request
+     */
+    private void sendRequest(String endpoint, JSONObject jsonPayload) throws IOException {
+        URL url = new URL(endpoint);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod(&quot;POST&quot;);
+        conn.setRequestProperty(&quot;Content-Type&quot;, &quot;application/json&quot;);
+        conn.setDoOutput(true);
+
+        // Write JSON payload to the connection&#x27;s output stream
+        try (OutputStream os = conn.getOutputStream()) {
+            byte[] input = jsonPayload.toString().getBytes(&quot;utf-8&quot;);
+            os.write(input, 0, input.length);
+        }
+
+        // Check response code
+        int responseCode = conn.getResponseCode();
+        if (responseCode == HttpURLConnection.HTTP_OK) {
+            // Read response
+            BufferedReader in = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+            StringBuilder response = new StringBuilder();
+            String inputLine;
+            while ((inputLine = in.readLine()) != null) {
+                response.append(inputLine);
+            }
+            in.close();
+            System.out.println(&quot;Message sent to FastAPI successfully&quot;);
+        } else {
+            System.out.println(&quot;HTTP POST request to FastAPI failed with response code: &quot; + responseCode);
+            // get more details about the error
+            BufferedReader in = new BufferedReader(new InputStreamReader(conn.getErrorStream()));
+            StringBuilder response = new StringBuilder();
+            String inputLine;
+            while ((inputLine = in.readLine()) != null) {
+                response.append(inputLine);
+            }
+            in.close();
+            System.out.println(&quot;Error: &quot; + response.toString());
+        }
+    }
+
+    /**
+     * Method to add an IP address to the list of free IPs.
+     *
+     * @param ip IP address to add to the list of free IPs
+     */
+    public void addFreeIp(String ip) {
+        freeIps.add(ip);
+    }
+
+    /**
+     * Method to remove an IP address from the list of free IPs.
+     *
+     * @param ip IP address to remove from the list of free IPs
+     */
+    public void removeFreeIp(String ip) {
+        freeIps.remove(ip);
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

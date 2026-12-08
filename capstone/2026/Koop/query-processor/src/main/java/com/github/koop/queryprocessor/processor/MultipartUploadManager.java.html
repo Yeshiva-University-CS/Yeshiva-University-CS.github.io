@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">query-processor</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">queryprocessor</a> / <a href="index.html">processor</a> / <span>MultipartUploadManager.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">376 lines · 17.7 KB · <a href="MultipartUploadManager.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.queryprocessor.processor;
+
+import com.github.koop.queryprocessor.gateway.StorageServices.StorageService;
+import com.github.koop.queryprocessor.processor.cache.CacheClient;
+import com.github.koop.queryprocessor.processor.cache.MultipartUploadSession;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Orchestrates multipart-upload lifecycle using StorageWorker + cache state.
+ *
+ * &lt;p&gt;&lt;b&gt;Completion flow:&lt;/b&gt; Upon completion, instead of materializing the full
+ * object, a manifest (MultipartCommitMessage) is sent to storage nodes listing
+ * all part numbers. The individual erasure-coded parts remain in storage unchanged.
+ * Reconstruction happens on read, avoiding the I/O cost of assembly on write.
+ */
+public class MultipartUploadManager {
+
+    private static final Logger logger = LogManager.getLogger(MultipartUploadManager.class);
+
+    private final StorageWorker storageWorker;
+    private final CacheClient cache;
+
+    public MultipartUploadManager(StorageWorker storageWorker, CacheClient cache) {
+        this.storageWorker = storageWorker;
+        this.cache = cache;
+    }
+
+    public String initiateMultipartUpload(String bucket, String key) {
+        String uploadId = UUID.randomUUID().toString();
+        logger.trace(&quot;initiateMultipartUpload: bucket={} key={} uploadId={}&quot;, bucket, key, uploadId);
+        MultipartUploadSession session = new MultipartUploadSession(
+                uploadId,
+                bucket,
+                key,
+                MultipartUploadSession.UploadStatus.ACTIVE);
+
+        cache.put(MultipartUploadSession.sessionKey(uploadId), session.serialize());
+        cache.setCreate(MultipartUploadSession.partsKey(uploadId));
+        return uploadId;
+    }
+
+    /**
+     * Uploads a single part of an in-progress multipart upload.
+     *
+     * &lt;p&gt;Ordering: the part number is atomically reserved in the cache&#x27;s parts set
+     * via {@link CacheClient#setAddIfAbsent} before any shard data is written, then
+     * the part bytes are streamed to storage nodes. On storage failure or a
+     * concurrent abort the reservation is rolled back (and any successfully
+     * stored shard is best-effort deleted). Part data itself is never cached —
+     * only the reservation flag and, on success, the part&#x27;s byte size.
+     */
+    public MultipartUploadResult uploadPart(String bucket, String key, String uploadId,
+                             int partNumber, InputStream data, long length)
+            {
+        MultipartUploadSession session = findSession(uploadId);
+        if (session == null) {
+            return MultipartUploadResult.failure(MultipartUploadResult.Status.NOT_FOUND,
+                    &quot;No such upload: &quot; + uploadId);
+        }
+
+        MultipartUploadResult mismatch = rejectSessionTargetMismatch(session, bucket, key, uploadId);
+        if (mismatch != null) {
+            return mismatch;
+        }
+
+        if (session.status() != MultipartUploadSession.UploadStatus.ACTIVE) {
+            return MultipartUploadResult.failure(MultipartUploadResult.Status.CONFLICT,
+                    &quot;Upload &quot; + uploadId + &quot; is not ACTIVE (status=&quot; + session.status() + &quot;)&quot;);
+        }
+
+        String partsKey = MultipartUploadSession.partsKey(uploadId);
+        String partMember = String.valueOf(partNumber);
+
+        // Atomically reserve this part number in an existing parts set.
+        // Returns false if the upload was aborted (set deleted) or if this
+        // part number was already uploaded.
+        if (!cache.setAddIfAbsent(partsKey, partMember)) {
+            return MultipartUploadResult.failure(MultipartUploadResult.Status.CONFLICT,
+                &quot;Part &quot; + partNumber + &quot; already uploaded for upload &quot; + uploadId);
+        }
+
+        String sessionBucket = session.bucket();
+        String sessionKey = session.key();
+        String partStorageKey = MultipartUploadSession.partStorageKey(sessionBucket, sessionKey, uploadId, partNumber);
+        logger.trace(&quot;uploadPart: bucket={} key={} uploadId={} partNumber={} length={} storageKey={}&quot;,
+                bucket, key, uploadId, partNumber, length, partStorageKey);
+        boolean stored;
+        try {
+            stored = storageWorker.put(UUID.randomUUID(), sessionBucket, partStorageKey, length, data);
+        } catch (Exception e) {
+            logger.error(&quot;uploadPart storage exception: bucket={} key={} uploadId={} partNumber={}&quot;, bucket, key, uploadId, partNumber, e);
+            cache.setRemove(partsKey, partMember);
+            return MultipartUploadResult.failure(MultipartUploadResult.Status.STORAGE_FAILURE,
+                    &quot;Exception storing part &quot; + partNumber + &quot; for upload &quot; + uploadId);
+        }
+        if (!stored) {
+            logger.error(&quot;uploadPart storage failure (quorum not reached): bucket={} key={} uploadId={} partNumber={}&quot;, bucket, key, uploadId, partNumber);
+            cache.setRemove(partsKey, partMember);
+            return MultipartUploadResult.failure(MultipartUploadResult.Status.STORAGE_FAILURE,
+                    &quot;Failed to store part &quot; + partNumber + &quot; for upload &quot; + uploadId);
+        }
+
+        if (!cache.exists(MultipartUploadSession.sessionKey(uploadId))) {
+            cache.setRemove(partsKey, partMember);
+            // Best effort to remove the orphaned shard
+            try {
+                storageWorker.delete(UUID.randomUUID(), sessionBucket, partStorageKey);
+            } catch (Exception e) {
+                logger.warn(&quot;uploadPart cleanup failed for orphaned shard: storageKey={} uploadId={}&quot;, partStorageKey, uploadId, e);
+            }
+            return MultipartUploadResult.failure(MultipartUploadResult.Status.CONFLICT,
+                    &quot;Upload &quot; + uploadId + &quot; is no longer ACTIVE&quot;);
+        }
+
+        cache.put(MultipartUploadSession.partSizeKey(uploadId, partNumber), String.valueOf(length));
+        return MultipartUploadResult.success();
+    }
+
+    /**
+     * Finalizes an in-progress multipart upload.
+     * 
+     * Instead of materializing the full object, this sends a manifest to the
+     * storage nodes (via pub/sub) listing all part numbers. The parts remain
+     * as individual erasure-coded shards in storage; reconstruction happens on
+     * read. This avoids the I/O cost of assembly on write.
+     */
+    public MultipartUploadResult completeMultipartUpload(String bucket, String key, String uploadId,
+                                          List&lt;StorageService.CompletedPart&gt; parts)
+            {
+        MultipartUploadSession session = findSession(uploadId);
+        if (session == null) {
+            return MultipartUploadResult.failure(MultipartUploadResult.Status.NOT_FOUND,
+                    &quot;No such upload: &quot; + uploadId);
+        }
+
+        MultipartUploadResult mismatch = rejectSessionTargetMismatch(session, bucket, key, uploadId);
+        if (mismatch != null) {
+            return mismatch;
+        }
+
+        if (session.status() != MultipartUploadSession.UploadStatus.ACTIVE) {
+            return MultipartUploadResult.failure(MultipartUploadResult.Status.CONFLICT,
+                    &quot;Upload &quot; + uploadId + &quot; is not ACTIVE (status=&quot; + session.status() + &quot;)&quot;);
+        }
+
+        String partsKey = MultipartUploadSession.partsKey(uploadId);
+        if (!cache.setExists(partsKey)) {
+            return MultipartUploadResult.failure(MultipartUploadResult.Status.CONFLICT,
+                    &quot;Upload &quot; + uploadId + &quot; was aborted&quot;);
+        }
+
+        Set&lt;String&gt; uploadedParts = cache.setMembers(partsKey);
+        for (StorageService.CompletedPart part : parts) {
+            String partMember = String.valueOf(part.partNumber());
+            if (!uploadedParts.contains(partMember)) {
+                return MultipartUploadResult.failure(MultipartUploadResult.Status.CONFLICT,
+                        &quot;Part &quot; + part.partNumber() + &quot; was not uploaded for upload &quot; + uploadId);
+            }
+        }
+
+        String sessionBucket = session.bucket();
+        String sessionKey = session.key();
+        List&lt;Integer&gt; sortedPartNumbers = sortedUniquePartNumbers(parts);
+
+        // Validate all part sizes are available (needed for potential reconstruction on read)
+        for (int partNumber : sortedPartNumbers) {
+            String sizeValue = cache.get(MultipartUploadSession.partSizeKey(uploadId, partNumber));
+            if (sizeValue == null) {
+                return MultipartUploadResult.failure(MultipartUploadResult.Status.CONFLICT,
+                        &quot;Missing cached size for part &quot; + partNumber + &quot; of upload &quot; + uploadId);
+            }
+            try {
+                Long.parseLong(sizeValue);
+            } catch (NumberFormatException e) {
+                return MultipartUploadResult.failure(MultipartUploadResult.Status.CONFLICT,
+                        &quot;Invalid cached size for part &quot; + partNumber + &quot; of upload &quot; + uploadId);
+            }
+        }
+
+        if (!transitionToCompleting(uploadId)) {
+            return MultipartUploadResult.failure(
+                    MultipartUploadResult.Status.CONFLICT,
+                    &quot;Upload &quot; + uploadId + &quot; is not ACTIVE&quot;);
+        }
+
+        if (!isCompletingForTarget(uploadId, sessionBucket, sessionKey)) {
+            return MultipartUploadResult.failure(
+                MultipartUploadResult.Status.CONFLICT,
+                &quot;Upload &quot; + uploadId + &quot; was aborted&quot;);
+        }
+        long totalSize = 0;
+        for (int partNumber : sortedPartNumbers) {
+            String sizeValue = cache.get(MultipartUploadSession.partSizeKey(uploadId, partNumber));
+            if (sizeValue == null) {
+                return MultipartUploadResult.failure(MultipartUploadResult.Status.CONFLICT, &quot;Missing cached size&quot;);
+            }
+            try {
+                totalSize += Long.parseLong(sizeValue);
+            } catch (NumberFormatException e) {
+                return MultipartUploadResult.failure(MultipartUploadResult.Status.CONFLICT, &quot;Invalid cached size&quot;);
+            }
+        }
+
+        // Build the chunk list using actual storage keys for each part.
+        // handleMultipartGet() uses these as routing keys to fetch individual
+        // part shards, so they MUST be the same keys used in uploadPart().
+        List&lt;String&gt; chunkKeys = new ArrayList&lt;&gt;();
+        for (int partNum : sortedPartNumbers) {
+            chunkKeys.add(sessionBucket + &quot;/&quot; + MultipartUploadSession.partStorageKey(
+                    sessionBucket, sessionKey, uploadId, partNum));
+        }
+
+        logger.trace(&quot;completeMultipartUpload: bucket={} key={} uploadId={} parts={} totalSize={}&quot;,
+                sessionBucket, sessionKey, uploadId, sortedPartNumbers.size(), totalSize);
+        boolean published;
+        try {
+            published = storageWorker.beginMultipartCommit(sessionBucket, sessionKey, uploadId, chunkKeys, totalSize);
+        } catch (Exception e) {
+            logger.error(&quot;completeMultipartUpload commit exception: bucket={} key={} uploadId={}&quot;, sessionBucket, sessionKey, uploadId, e);
+            restoreSessionToActiveIfStillCompleting(uploadId, sessionBucket, sessionKey);
+            return MultipartUploadResult.failure(MultipartUploadResult.Status.STORAGE_FAILURE,
+                    &quot;Exception publishing multipart manifest: &quot; + e.getMessage());
+        }
+
+        if (!published) {
+            logger.error(&quot;completeMultipartUpload commit failed (quorum not reached): bucket={} key={} uploadId={}&quot;, sessionBucket, sessionKey, uploadId);
+            restoreSessionToActiveIfStillCompleting(uploadId, sessionBucket, sessionKey);
+            return MultipartUploadResult.failure(MultipartUploadResult.Status.STORAGE_FAILURE,
+                    &quot;Failed to publish multipart manifest for upload &quot; + uploadId);
+        }
+        logger.trace(&quot;completeMultipartUpload committed: bucket={} key={} uploadId={}&quot;, sessionBucket, sessionKey, uploadId);
+
+        // Explicitly delete the active session keys since the Storage Nodes are 
+        // now the source of truth for the completed multipart upload.
+        cache.delete(MultipartUploadSession.sessionKey(uploadId));
+        cache.setDelete(MultipartUploadSession.partsKey(uploadId));
+        
+        // Clean up part size metadata, but keep parts in storage for reconstruction on read
+        for (int partNumber : sortedPartNumbers) {
+            cache.delete(MultipartUploadSession.partSizeKey(uploadId, partNumber));
+        }
+
+        return MultipartUploadResult.success();
+    }
+
+    public MultipartUploadResult abortMultipartUpload(String bucket, String key, String uploadId) {
+        String serialized = cache.get(MultipartUploadSession.sessionKey(uploadId));
+        if (serialized == null) {
+            return MultipartUploadResult.success(); // graceful no-op for unknown uploadId
+        }
+
+        MultipartUploadSession session = MultipartUploadSession.deserialize(serialized);
+
+        MultipartUploadResult mismatch = rejectSessionTargetMismatch(session, bucket, key, uploadId);
+        if (mismatch != null) {
+            return mismatch;
+        }
+
+        String sessionBucket = session.bucket();
+        String sessionKey = session.key();
+        if (!cache.putIfPresent(
+            MultipartUploadSession.sessionKey(uploadId),
+            session.withStatus(MultipartUploadSession.UploadStatus.ABORTING).serialize())) {
+            return MultipartUploadResult.success();
+        }
+
+        Set&lt;String&gt; partMembers = cache.setMembers(MultipartUploadSession.partsKey(uploadId));
+        // Freeze parts set immediately after getting snapshot to prevent new reservations
+        cache.setDelete(MultipartUploadSession.partsKey(uploadId));
+
+        // TODO(architecture): The architecture doc specify that 
+        // part deletion should be scheduled/asynchronous here. The client should receive 
+        // an immediate ACK, and the query-processor (or a background GC process) should 
+        // issue the delete commands to the Storage Nodes later. Currently we block synchronously.
+        logger.trace(&quot;abortMultipartUpload: bucket={} key={} uploadId={} parts={}&quot;, sessionBucket, sessionKey, uploadId, partMembers.size());
+        for (String partMember : partMembers) {
+            int partNumber = Integer.parseInt(partMember);
+            String partStorageKey = MultipartUploadSession.partStorageKey(sessionBucket, sessionKey, uploadId, partNumber);
+            try {
+                storageWorker.delete(UUID.randomUUID(), sessionBucket, partStorageKey);
+            } catch (Exception e) {
+                logger.warn(&quot;abortMultipartUpload part cleanup failed: uploadId={} partNumber={} storageKey={}&quot;, uploadId, partNumber, partStorageKey, e);
+            }
+            cache.delete(MultipartUploadSession.partSizeKey(uploadId, partNumber));
+        }
+
+        cache.delete(MultipartUploadSession.sessionKey(uploadId));
+
+        return MultipartUploadResult.success();
+    }
+
+    // -------------------------------------------------------------------------
+    // Private helpers
+    // -------------------------------------------------------------------------
+
+    private MultipartUploadSession findSession(String uploadId) {
+        String serialized = cache.get(MultipartUploadSession.sessionKey(uploadId));
+        if (serialized == null) {
+            return null;
+        }
+        return MultipartUploadSession.deserialize(serialized);
+    }
+
+    private MultipartUploadResult rejectSessionTargetMismatch(
+            MultipartUploadSession session,
+            String requestBucket,
+            String requestKey,
+            String uploadId) {
+        if (!session.bucket().equals(requestBucket) || !session.key().equals(requestKey)) {
+            return MultipartUploadResult.failure(
+                    MultipartUploadResult.Status.CONFLICT,
+                    &quot;Upload &quot; + uploadId + &quot; target mismatch&quot;);
+        }
+        return null;
+    }
+
+    private boolean transitionToCompleting(String uploadId) {
+        MultipartUploadSession current = findSession(uploadId);
+        if (current == null || current.status() != MultipartUploadSession.UploadStatus.ACTIVE) {
+            return false;
+        }
+        return cache.putIfPresent(
+                MultipartUploadSession.sessionKey(uploadId),
+                current.withStatus(MultipartUploadSession.UploadStatus.COMPLETING).serialize());
+    }
+
+    private boolean isCompletingForTarget(String uploadId, String expectedBucket, String expectedKey) {
+        MultipartUploadSession current = findSession(uploadId);
+        if (current == null) {
+            return false;
+        }
+        if (!current.bucket().equals(expectedBucket) || !current.key().equals(expectedKey)) {
+            return false;
+        }
+        return current.status() == MultipartUploadSession.UploadStatus.COMPLETING;
+    }
+
+    private void restoreSessionToActiveIfStillCompleting(String uploadId, String expectedBucket, String expectedKey) {
+        MultipartUploadSession current = findSession(uploadId);
+        if (current == null) {
+            return;
+        }
+        if (!current.bucket().equals(expectedBucket) || !current.key().equals(expectedKey)) {
+            return;
+        }
+        if (current.status() != MultipartUploadSession.UploadStatus.COMPLETING) {
+            return;
+        }
+        cache.putIfPresent(
+                MultipartUploadSession.sessionKey(uploadId),
+                current.withStatus(MultipartUploadSession.UploadStatus.ACTIVE).serialize());
+    }
+
+    private static List&lt;Integer&gt; sortedUniquePartNumbers(List&lt;StorageService.CompletedPart&gt; parts) {
+        Set&lt;Integer&gt; seen = new HashSet&lt;&gt;();
+        List&lt;Integer&gt; ordered = new ArrayList&lt;&gt;();
+        for (StorageService.CompletedPart part : parts) {
+            int number = part.partNumber();
+            if (seen.add(number)) {
+                ordered.add(number);
+            }
+        }
+        Collections.sort(ordered);
+        return ordered;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

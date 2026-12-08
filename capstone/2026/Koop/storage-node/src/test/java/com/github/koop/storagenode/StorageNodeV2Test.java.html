@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../index.html">storage-node</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">github</a> / <a href="../index.html">koop</a> / <a href="index.html">storagenode</a> / <span>StorageNodeV2Test.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">317 lines · 13.0 KB · <a href="StorageNodeV2Test.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.storagenode;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.github.koop.storagenode.StorageNodeV2.GetObjectResponse;
+import com.github.koop.storagenode.StorageNodeV2.MultipartData;
+import com.github.koop.storagenode.StorageNodeV2.Tombstone;
+import com.github.koop.storagenode.StorageNodeV2.FileObject;
+import com.github.koop.storagenode.db.Database;
+import com.github.koop.storagenode.db.Metadata;
+import com.github.koop.storagenode.db.MultipartFileVersion;
+import com.github.koop.storagenode.db.RocksDbStorageStrategy;
+
+public class StorageNodeV2Test {
+
+    private Database db;
+    private StorageNodeV2 storageNode;
+    private WriteTracker writeTracker;
+
+    @TempDir
+    Path tempDir;
+
+    @BeforeEach
+    public void setup() throws Exception {
+        db = new Database(new RocksDbStorageStrategy(tempDir.toAbsolutePath().toString()));
+        writeTracker = new WriteTracker();
+        storageNode = new StorageNodeV2(db, tempDir, writeTracker);
+    }
+
+    @AfterEach
+    public void teardown() throws Exception {
+        db.close();
+    }
+
+    @Test
+    public void testStoreAndRetrieve() throws Exception {
+        String key = &quot;my-bucket/my-object&quot;;
+        String requestID = &quot;req-12345&quot;;
+        byte[] requestData = &quot;Hello World&quot;.getBytes();
+        int partition = 1;
+        long seqNumber = 100L;
+
+        storageNode.store(partition, key, requestID, Channels.newChannel(new ByteArrayInputStream(requestData)));
+        storageNode.commit(partition, key, requestID, seqNumber, requestData.length);
+
+        Optional&lt;GetObjectResponse&gt; responseOpt = storageNode.retrieve(key);
+        assertTrue(responseOpt.isPresent(), &quot;Response should be present&quot;);
+
+        GetObjectResponse response = responseOpt.get();
+        assertTrue(response instanceof FileObject, &quot;Expected VersionedObject&quot;);
+
+        try (FileObject vo = (FileObject) response) {
+            assertEquals(seqNumber, vo.version().sequenceNumber());
+
+            ByteBuffer buffer = ByteBuffer.allocate(requestData.length);
+            int totalRead = 0;
+            int read;
+            while (buffer.hasRemaining() &amp;&amp; (read = vo.data().read(buffer)) != -1) {
+                totalRead += read;
+            }
+            assertEquals(requestData.length, totalRead);
+            buffer.flip();
+            byte[] readBytes = new byte[buffer.remaining()];
+            buffer.get(readBytes);
+            assertArrayEquals(requestData, readBytes);
+        }
+
+        Optional&lt;GetObjectResponse&gt; specificVersionOpt = storageNode.retrieve(key, seqNumber);
+        assertTrue(specificVersionOpt.isPresent(), &quot;Response for specific version should be present&quot;);
+        try (FileObject vo = (FileObject) specificVersionOpt.get()) {
+            assertEquals(seqNumber, vo.version().sequenceNumber());
+        }
+
+        Optional&lt;GetObjectResponse&gt; unknownVersionOpt = storageNode.retrieve(key, 999L);
+        assertFalse(unknownVersionOpt.isPresent(), &quot;Unknown version should not be present&quot;);
+    }
+
+    @Test
+    public void testDelete() throws Exception {
+        String key = &quot;bucket/obj-to-delete&quot;;
+        String requestID = &quot;req-del&quot;;
+        byte[] data = &quot;data&quot;.getBytes();
+
+        storageNode.store(1, key, requestID, Channels.newChannel(new ByteArrayInputStream(data)));
+        storageNode.commit(1, key, requestID, 10L, data.length);
+
+        assertTrue(storageNode.retrieve(key).isPresent());
+
+        storageNode.delete(1, key, 11L);
+
+        var responseOpt = storageNode.retrieve(key);
+        assertTrue(responseOpt.isPresent(), &quot;Response should be present after deletion&quot;);
+        var response = responseOpt.get();
+        assertTrue(response instanceof Tombstone, &quot;Expected a Tombstone after deletion&quot;);
+        Tombstone tombstone = (Tombstone) response;
+        assertEquals(11L, tombstone.version().sequenceNumber());
+    }
+
+    @Test
+    public void testPutAfterDelete() throws Exception {
+        String key = &quot;bucket/obj-recreate&quot;;
+        String requestID = &quot;req-recreate&quot;;
+        byte[] data = &quot;data&quot;.getBytes();
+
+        storageNode.store(1, key, requestID, Channels.newChannel(new ByteArrayInputStream(data)));
+        storageNode.commit(1, key, requestID, 10L, data.length);
+
+        storageNode.delete(1, key, 11L);
+
+        byte[] newData = &quot;newdata&quot;.getBytes();
+        storageNode.store(1, key, requestID, Channels.newChannel(new ByteArrayInputStream(newData)));
+        storageNode.commit(1, key, requestID, 12L, newData.length);
+
+        var responseOpt = storageNode.retrieve(key);
+        assertTrue(responseOpt.isPresent(), &quot;Response should be present after recreation&quot;);
+        var response = responseOpt.get();
+        assertTrue(response instanceof FileObject, &quot;Expected a FileObject after recreation&quot;);
+        try (FileObject vo = (FileObject) response) {
+            assertEquals(12L, vo.version().sequenceNumber());
+
+            ByteBuffer buffer = ByteBuffer.allocate(7);
+            int read = vo.data().read(buffer);
+            assertEquals(7, read);
+            buffer.flip();
+            byte[] readBytes = new byte[buffer.remaining()];
+            buffer.get(readBytes);
+            assertArrayEquals(newData, readBytes);
+        }
+    }
+
+    @Test
+    public void testRetrieveEmpty() throws Exception {
+        assertFalse(storageNode.retrieve(&quot;non-existent-key&quot;).isPresent());
+    }
+
+    @Test
+    public void testMultipartCommit() throws Exception {
+        String key = &quot;bucket/multipart-obj&quot;;
+        List&lt;String&gt; chunks = List.of(&quot;chunk1&quot;, &quot;chunk2&quot;, &quot;chunk3&quot;);
+
+        storageNode.multipartCommit(1, key, 50L, chunks, 5000L);
+
+        Optional&lt;GetObjectResponse&gt; responseOpt = storageNode.retrieve(key);
+        assertTrue(responseOpt.isPresent());
+
+        GetObjectResponse response = responseOpt.get();
+        assertTrue(response instanceof MultipartData);
+
+        MultipartData md = (MultipartData) response;
+        MultipartFileVersion mfv = md.version();
+        assertEquals(50L, mfv.sequenceNumber());
+        assertEquals(chunks, mfv.chunks());
+    }
+
+    @Test
+    public void testBucketOperations() throws Exception {
+        String bucketKey = &quot;my-test-bucket&quot;;
+
+        assertFalse(storageNode.bucketExists(bucketKey));
+
+        storageNode.createBucket(1, bucketKey, 1L);
+        assertTrue(storageNode.bucketExists(bucketKey));
+
+        storageNode.deleteBucket(1, bucketKey, 2L);
+        assertFalse(storageNode.bucketExists(bucketKey));
+    }
+
+    @Test
+    public void testWriteTrackerFalseWhenIdle() {
+        assertFalse(writeTracker.isActive(&quot;any-key&quot;),
+                &quot;WriteTracker should not report active write when nothing is writing&quot;);
+    }
+
+    @Test
+    public void testWriteTrackerTrueWhileStoreExecutes() throws Exception {
+        String key = &quot;bucket/concurrent-key&quot;;
+        CountDownLatch writeStarted = new CountDownLatch(1);
+        CountDownLatch allowComplete = new CountDownLatch(1);
+        AtomicBoolean wasActiveWhileWriting = new AtomicBoolean(false);
+
+        var executor = Executors.newSingleThreadExecutor();
+        executor.submit(() -&gt; {
+            try {
+                var blockingChannel = Channels.newChannel(new java.io.InputStream() {
+                    private final byte[] data = &quot;blocking-data&quot;.getBytes();
+                    private int pos = 0;
+                    @Override
+                    public int read() {
+                        if (pos == 0) {
+                            writeStarted.countDown();
+                            try { allowComplete.await(5, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+                        }
+                        return pos &lt; data.length ? (data[pos++] &amp; 0xFF) : -1;
+                    }
+                });
+                storageNode.store(1, key, &quot;req-active&quot;, blockingChannel);
+            } catch (Exception ignored) {}
+        });
+
+        assertTrue(writeStarted.await(5, TimeUnit.SECONDS), &quot;Store should have started&quot;);
+        wasActiveWhileWriting.set(writeTracker.isActive(key));
+        allowComplete.countDown();
+        executor.shutdown();
+        executor.awaitTermination(5, TimeUnit.SECONDS);
+
+        assertTrue(wasActiveWhileWriting.get(), &quot;WriteTracker should be active while store() is executing&quot;);
+        assertFalse(writeTracker.isActive(key), &quot;WriteTracker should be inactive after store() completes&quot;);
+    }
+
+    @Test
+    public void testWriteTrackerFalseAfterStoreCompletes() throws Exception {
+        String key = &quot;bucket/post-store-key&quot;;
+        storageNode.store(1, key, &quot;req-post&quot;, Channels.newChannel(new ByteArrayInputStream(&quot;data&quot;.getBytes())));
+        assertFalse(writeTracker.isActive(key),
+                &quot;WriteTracker should be inactive once store() returns&quot;);
+    }
+
+    @Test
+    public void testCommitReturnsTrueWhenBlobPreStored() throws Exception {
+        String key = &quot;bucket/pre-stored&quot;;
+        String reqId = &quot;req-pre&quot;;
+        byte[] data = &quot;data&quot;.getBytes();
+        storageNode.store(1, key, reqId, Channels.newChannel(new ByteArrayInputStream(data)));
+
+        boolean materialized = storageNode.commit(1, key, reqId, 42L, data.length);
+        assertTrue(materialized, &quot;commit() should return true when blob was stored first&quot;);
+    }
+
+    @Test
+    public void testCommitReturnsFalseWhenBlobNotYetStored() throws Exception {
+        boolean materialized = storageNode.commit(1, &quot;bucket/no-blob&quot;, &quot;req-absent&quot;, 10L, 1024L);
+        assertFalse(materialized, &quot;commit() should return false when blob has not arrived yet&quot;);
+    }
+
+    @Test
+    public void testCommitReturnsTrueForLateArrivalAfterCommit() throws Exception {
+        String key = &quot;bucket/late-arrival&quot;;
+        String reqId = &quot;req-late&quot;;
+        byte[] lateData = &quot;late&quot;.getBytes();
+
+        boolean firstCommit = storageNode.commit(1, key, reqId, 20L, lateData.length);
+        assertFalse(firstCommit, &quot;First commit without blob should return false&quot;);
+
+        storageNode.store(1, key, reqId, Channels.newChannel(new ByteArrayInputStream(lateData)));
+
+        Optional&lt;StorageNodeV2.GetObjectResponse&gt; resp = storageNode.retrieve(key);
+        assertTrue(resp.isPresent(), &quot;Object should be retrievable after late blob arrival&quot;);
+        assertTrue(resp.get() instanceof StorageNodeV2.FileObject);
+    }
+
+    @Test
+    public void testRetrieveReturnEmptyForMissingBlobWithoutEnqueueingRepair() throws Exception {
+        WriteTracker tracker = new WriteTracker();
+        RocksDbStorageStrategy strategy = new RocksDbStorageStrategy(
+                tempDir.resolve(&quot;repair-db&quot;).toAbsolutePath().toString());
+        RocksDbRepairQueue repairQueue = new RocksDbRepairQueue(strategy);
+        RepairWorkerPool repairPool = new RepairWorkerPool(repairQueue, tracker, op -&gt; {});
+        repairPool.start();
+        storageNode = new StorageNodeV2(db, tempDir, tracker);
+
+        storageNode.commit(1, &quot;bucket/ghost&quot;, &quot;req-ghost&quot;, 99L, 1024L);
+
+        var result = storageNode.retrieve(&quot;bucket/ghost&quot;);
+        assertTrue(result.isEmpty(),
+                &quot;Missing blob should return empty&quot;);
+        assertEquals(0, repairPool.pendingCount(),
+                &quot;retrieve() should not enqueue repair — only the commit path triggers repair&quot;);
+
+        repairPool.shutdown();
+        strategy.close();
+    }
+
+    @Test
+    public void testRetrieveReturnsEmptyWhenPoolIsNull() throws Exception {
+        storageNode.commit(1, &quot;bucket/no-pool&quot;, &quot;req-no-pool&quot;, 5L, 1024L);
+        Optional&lt;StorageNodeV2.GetObjectResponse&gt; result = storageNode.retrieve(&quot;bucket/no-pool&quot;);
+        assertTrue(result.isEmpty(), &quot;Missing blob should return empty; no exception even with null repair queue&quot;);
+    }
+
+    @Test
+    public void testListItemsInBucket() throws Exception {
+        String prefix = &quot;test-bucket/&quot;;
+        storageNode.store(1,prefix+&quot;file1&quot;, &quot;req-1&quot;, Channels.newChannel(new ByteArrayInputStream(&quot;1&quot;.getBytes())));
+        storageNode.commit(1, prefix + &quot;file1&quot;, &quot;req-1&quot;, 100L, 1L);
+
+        storageNode.store(1, prefix+&quot;file2&quot;,&quot;req-2&quot;, Channels.newChannel(new ByteArrayInputStream(&quot;2&quot;.getBytes())));
+        storageNode.commit(1, prefix + &quot;file2&quot;, &quot;req-2&quot;, 101L, 1L);
+
+        storageNode.store(1,&quot;other-bucket/file3&quot;, &quot;req-3&quot;, Channels.newChannel(new ByteArrayInputStream(&quot;3&quot;.getBytes())));
+        storageNode.commit(1, &quot;other-bucket/file3&quot;, &quot;req-3&quot;, 102L, 1L);
+
+        List&lt;Metadata&gt; items = storageNode.listItemsInBucket(prefix).toList();
+
+        assertEquals(2, items.size());
+        assertTrue(items.stream().anyMatch(m -&gt; m.key().equals(prefix + &quot;file1&quot;)));
+        assertTrue(items.stream().anyMatch(m -&gt; m.key().equals(prefix + &quot;file2&quot;)));
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

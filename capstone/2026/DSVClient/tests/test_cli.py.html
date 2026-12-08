@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DSVClient · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DSVClient from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DSVClient · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DSVClient from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">DSVClient</a> / <a href="index.html">tests</a> / <span>test_cli.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DSVClient" target="_blank" rel="noopener">S26-Distributed-Capstone/DSVClient</a>, commit <code>e68f9189914a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">436 lines · 16.3 KB · <a href="test_cli.py">View raw file</a></p>
+            <pre class="code-view"><code>import os
+import json
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+
+class MockDsvHandler(BaseHTTPRequestHandler):
+    flaky_counter = 0
+    counter_lock = threading.Lock()
+    last_env_body = &quot;&quot;
+    last_env_content_type = &quot;&quot;
+    last_env_user = &quot;&quot;
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query_params = parse_qs(parsed.query)
+
+        if path == &quot;/actuator/health&quot;:
+            self._respond(200, &quot;OK&quot;)
+            return
+
+        if path == &quot;/api/v1/secrets/my-secret&quot;:
+            # Check if version parameter is present
+            if &quot;version&quot; in query_params:
+                version = query_params[&quot;version&quot;][0]
+                self._respond(200, f&quot;version-{version}&quot;)
+                return
+            self._respond(200, &quot;retrieved&quot;)
+            return
+
+        # Handle get all versions: /api/v1/secrets/my-secret/all
+        if path == &quot;/api/v1/secrets/my-secret/all&quot;:
+            self._respond(200, &#x27;[&quot;version1&quot;, &quot;version2&quot;, &quot;version3&quot;]&#x27;)
+            return
+
+        if path == &quot;/api/v1/secrets/missing&quot;:
+            self._respond(404, &quot;Secret not found&quot;)
+            return
+
+        if path == &quot;/api/v1/secrets/flaky&quot;:
+            with MockDsvHandler.counter_lock:
+                MockDsvHandler.flaky_counter += 1
+                attempt = MockDsvHandler.flaky_counter
+            if attempt &lt; 3:
+                self._respond(503, &quot;retry&quot;)
+                return
+            self._respond(200, &quot;stable&quot;)
+            return
+
+        self._respond(405, &quot;method not allowed&quot;)
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query_params = parse_qs(parsed.query)
+
+        if path == &quot;/api/v1/secrets&quot;:
+            self._consume_request_body()
+            self._respond(201, &quot;created&quot;)
+            return
+
+        if path == &quot;/api/v1/secrets/env&quot;:
+            body = self._consume_request_body()
+            MockDsvHandler.last_env_body = body
+            MockDsvHandler.last_env_content_type = self.headers.get(&quot;Content-Type&quot;, &quot;&quot;)
+            MockDsvHandler.last_env_user = query_params.get(&quot;user&quot;, [&quot;&quot;])[0]
+            if &quot;duplicate&quot; in body:
+                self._respond(400, &#x27;{&quot;message&quot;:&quot;Duplicate key in .env file: Key1&quot;}&#x27;)
+                return
+            self._respond(200, &quot;Processed .env file: 1 created, 1 updated, 1 deleted&quot;)
+            return
+
+        self._respond(405, &quot;method not allowed&quot;)
+
+    def do_PUT(self):
+        if self.path == &quot;/api/v1/secrets&quot;:
+            self._consume_request_body()
+            self._respond(200, &quot;updated&quot;)
+            return
+        self._respond(405, &quot;method not allowed&quot;)
+
+    def do_DELETE(self):
+        if self.path == &quot;/api/v1/secrets&quot;:
+            body = self._consume_request_body()
+            try:
+                payload = json.loads(body) if body else {}
+            except json.JSONDecodeError:
+                payload = {}
+            if payload.get(&quot;deleteName&quot;) == &quot;missing-delete&quot;:
+                self._respond(404, &quot;Secret not found&quot;)
+                return
+            self.send_response(204)
+            self.end_headers()
+            return
+        self._respond(405, &quot;method not allowed&quot;)
+
+    def _consume_request_body(self) -&gt; str:
+        content_length = int(self.headers.get(&quot;Content-Length&quot;, 0))
+        if content_length &gt; 0:
+            return self.rfile.read(content_length).decode(&quot;utf-8&quot;)
+        return &quot;&quot;
+
+    def _respond(self, status_code: int, body: str):
+        payload = body.encode(&quot;utf-8&quot;)
+        self.send_response(status_code)
+        self.send_header(&quot;Content-Type&quot;, &quot;application/json&quot; if body.startswith(&quot;{&quot;) else &quot;text/plain&quot;)
+        self.send_header(&quot;Content-Length&quot;, str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+
+class CliTest(unittest.TestCase):
+    total_tests = 0
+    passed_tests = 0
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repo_root = Path(__file__).resolve().parents[1]
+        MockDsvHandler.flaky_counter = 0
+        MockDsvHandler.last_env_body = &quot;&quot;
+        MockDsvHandler.last_env_content_type = &quot;&quot;
+        MockDsvHandler.last_env_user = &quot;&quot;
+        cls.server = ThreadingHTTPServer((&quot;127.0.0.1&quot;, 0), MockDsvHandler)
+        cls.server_thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.server_thread.start()
+        cls.base_url = f&quot;http://127.0.0.1:{cls.server.server_port}&quot;
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.server_thread.join(timeout=2)
+        print(f&quot;Passed {cls.passed_tests}/{cls.total_tests} tests.&quot;)
+
+    def setUp(self):
+        type(self).total_tests += 1
+
+    def tearDown(self):
+        outcome = getattr(self, &quot;_outcome&quot;, None)
+        if outcome is not None and getattr(outcome, &quot;success&quot;, False):
+            type(self).passed_tests += 1
+
+    def _run_cli_script(self, commands: list[str]) -&gt; subprocess.CompletedProcess[str]:
+        return self._run_cli(
+            [&quot;--script&quot;, self._build_script(commands)],
+            cleanup_script=True,
+        )
+
+    def _build_script(self, commands: list[str]) -&gt; str:
+        with tempfile.NamedTemporaryFile(&quot;w&quot;, suffix=&quot;.txt&quot;, delete=False, encoding=&quot;utf-8&quot;) as tmp:
+            tmp.write(&quot;\n&quot;.join(commands) + &quot;\n&quot;)
+            return tmp.name
+
+    def _build_env_file(self, content: str) -&gt; str:
+        with tempfile.NamedTemporaryFile(&quot;w&quot;, suffix=&quot;.env&quot;, delete=False, encoding=&quot;utf-8&quot;) as tmp:
+            tmp.write(content)
+            return tmp.name
+
+    def _run_cli(
+        self,
+        args: list[str],
+        input_text: str = &quot;&quot;,
+        cleanup_script: bool = False,
+        config_data: dict | None = None,
+    ) -&gt; subprocess.CompletedProcess[str]:
+        with tempfile.TemporaryDirectory() as temp_home:
+            home_dir = Path(temp_home)
+            self._write_config(
+                home_dir,
+                config_data
+                or {
+                    &quot;base_url&quot;: self.base_url,
+                    &quot;username&quot;: &quot;test-user&quot;,
+                },
+            )
+            try:
+                return self._run_cli_in_home(home_dir, args, input_text=input_text)
+            finally:
+                if cleanup_script and args and args[0] == &quot;--script&quot;:
+                    os.unlink(args[1])
+
+    def _write_config(self, home_dir: Path, config_data: dict) -&gt; None:
+        config_dir = home_dir / &quot;.dsv_client&quot;
+        config_dir.mkdir(parents=True, exist_ok=True)
+        with open(config_dir / &quot;config.json&quot;, &quot;w&quot;, encoding=&quot;utf-8&quot;) as fh:
+            json.dump(config_data, fh)
+
+    def _run_cli_in_home(
+        self,
+        home_dir: Path,
+        args: list[str],
+        input_text: str = &quot;&quot;,
+    ) -&gt; subprocess.CompletedProcess[str]:
+        env = os.environ.copy()
+        env[&quot;HOME&quot;] = str(home_dir)
+        env[&quot;USERPROFILE&quot;] = str(home_dir)
+        return subprocess.run(
+            [sys.executable, &quot;cli.py&quot;, *args],
+            cwd=self.repo_root,
+            env=env,
+            text=True,
+            input=input_text,
+            capture_output=True,
+            check=False,
+        )
+
+    def test_supports_crud_requests(self):
+        result = self._run_cli_script(
+            [
+                &quot;create db-password hunter2&quot;,
+                &quot;get my-secret&quot;,
+                &quot;update name new&quot;,
+                &quot;delete name&quot;,
+            ]
+        )
+
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;created&quot;, result.stdout)
+        self.assertIn(&quot;retrieved&quot;, result.stdout)
+        self.assertIn(&quot;updated&quot;, result.stdout)
+        self.assertIn(&quot;Delete succeeded (HTTP 204 No Content).&quot;, result.stdout)
+
+    def test_env_file_command_posts_plain_text_file(self):
+        env_content = &quot;Key1=new:val\nKey2=update:next\nKey3=delete\n&quot;
+        env_file = self._build_env_file(env_content)
+        try:
+            result = self._run_cli([&quot;env&quot;, env_file])
+        finally:
+            os.unlink(env_file)
+
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;Processed .env file: 1 created, 1 updated, 1 deleted&quot;, result.stdout)
+        self.assertEqual(env_content, MockDsvHandler.last_env_body)
+        self.assertEqual(&quot;test-user&quot;, MockDsvHandler.last_env_user)
+        self.assertTrue(MockDsvHandler.last_env_content_type.startswith(&quot;text/plain&quot;))
+
+    def test_env_file_command_prints_server_errors(self):
+        env_file = self._build_env_file(&quot;Key1=new:duplicate\n&quot;)
+        try:
+            result = self._run_cli([&quot;env&quot;, env_file])
+        finally:
+            os.unlink(env_file)
+
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;Duplicate key in .env file: Key1&quot;, result.stdout)
+
+    def test_env_file_command_reports_missing_file(self):
+        result = self._run_cli([&quot;env&quot;, &quot;/missing/secrets.env&quot;])
+
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;Error reading .env file:&quot;, result.stderr)
+
+    def test_delete_reports_error_status(self):
+        result = self._run_cli_script([&quot;delete missing-delete&quot;])
+
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;Delete failed (HTTP 404 Not Found).&quot;, result.stdout)
+        self.assertIn(&quot;Secret not found&quot;, result.stdout)
+
+    def test_retries_on_503_until_success(self):
+        result = self._run_cli_script([&quot;get flaky&quot;])
+
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;stable&quot;, result.stdout)
+
+    def test_includes_server_message_body_in_errors(self):
+        result = self._run_cli_script([&quot;get missing&quot;])
+
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;Secret not found&quot;, result.stdout)
+        self.assertNotIn(&#x27;&quot;message&quot;:&quot;Secret not found&quot;&#x27;, result.stdout)
+        self.assertNotIn(&quot;Unexpected response status&quot;, result.stdout)
+        self.assertNotIn(&quot;HTTP 404&quot;, result.stdout)
+
+    def test_ping_returns_health_status(self):
+        result = self._run_cli([&quot;ping&quot;])
+
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;OK&quot;, result.stdout)
+
+    def test_no_args_prints_help_and_exits(self):
+        result = self._run_cli([])
+
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;DSV Client usage&quot;, result.stdout)
+        self.assertIn(&quot;dsvc --script &lt;file&gt;&quot;, result.stdout)
+
+    def test_repl_command_is_rejected(self):
+        result = self._run_cli([&quot;repl&quot;])
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;Unknown command: repl&quot;, result.stdout)
+
+    def test_requires_login_for_secret_commands(self):
+        result = self._run_cli(
+            [&quot;get&quot;, &quot;my-secret&quot;],
+            config_data={&quot;base_url&quot;: self.base_url, &quot;username&quot;: &quot;&quot;},
+        )
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;Please log in first: dsvc login &lt;username&gt;&quot;, result.stdout)
+
+    def test_login_logout_and_relogin_flow(self):
+        with tempfile.TemporaryDirectory() as temp_home:
+            home_dir = Path(temp_home)
+            self._write_config(home_dir, {&quot;base_url&quot;: self.base_url, &quot;username&quot;: &quot;&quot;})
+
+            login = self._run_cli_in_home(home_dir, [&quot;login&quot;, &quot;alice&quot;])
+            self.assertIn(&quot;Logged in as &#x27;alice&#x27;.&quot;, login.stdout)
+
+            relogin = self._run_cli_in_home(home_dir, [&quot;login&quot;, &quot;bob&quot;])
+            self.assertIn(&quot;Already logged in as &#x27;alice&#x27;.&quot;, relogin.stdout)
+            self.assertIn(&quot;Please run &#x27;dsvc logout&#x27; before logging in again.&quot;, relogin.stdout)
+
+            logout = self._run_cli_in_home(home_dir, [&quot;logout&quot;])
+            self.assertIn(&quot;Logged out.&quot;, logout.stdout)
+
+            login_again = self._run_cli_in_home(home_dir, [&quot;login&quot;, &quot;bob&quot;])
+            self.assertIn(&quot;Logged in as &#x27;bob&#x27;.&quot;, login_again.stdout)
+
+    def test_logout_when_already_logged_out(self):
+        result = self._run_cli(
+            [&quot;logout&quot;],
+            config_data={&quot;base_url&quot;: self.base_url, &quot;username&quot;: &quot;&quot;},
+        )
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;You are already logged out.&quot;, result.stdout)
+
+    def test_missing_server_configuration_is_reported(self):
+        result = self._run_cli(
+            [&quot;ping&quot;],
+            config_data={&quot;base_url&quot;: &quot;&quot;, &quot;username&quot;: &quot;test-user&quot;},
+        )
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;Server URL is not configured.&quot;, result.stdout)
+
+    def test_invalid_parameter_messages(self):
+        login_result = self._run_cli([&quot;login&quot;])
+        self.assertIn(&quot;Invalid parameters for &#x27;login&#x27;.&quot;, login_result.stdout)
+        self.assertIn(&quot;Expected: login &lt;username&gt;&quot;, login_result.stdout)
+
+        create_result = self._run_cli([&quot;create&quot;, &quot;name&quot;])
+        self.assertIn(&quot;Invalid parameters for &#x27;create&#x27;.&quot;, create_result.stdout)
+        self.assertIn(&quot;Expected: create &lt;secretName&gt; &lt;secretValue&gt;&quot;, create_result.stdout)
+
+        env_result = self._run_cli([&quot;env&quot;])
+        self.assertIn(&quot;Invalid parameters for &#x27;env&#x27;.&quot;, env_result.stdout)
+        self.assertIn(&quot;Expected: env &lt;envFile&gt;&quot;, env_result.stdout)
+
+    def test_login_rejects_blank_username(self):
+        with tempfile.TemporaryDirectory() as temp_home:
+            home_dir = Path(temp_home)
+            self._write_config(home_dir, {&quot;base_url&quot;: self.base_url, &quot;username&quot;: &quot;&quot;})
+
+            result = self._run_cli_in_home(home_dir, [&quot;login&quot;, &quot;   &quot;])
+            self.assertEqual(0, result.returncode)
+            self.assertIn(&quot;Username cannot be empty.&quot;, result.stdout)
+
+            with open(home_dir / &quot;.dsv_client&quot; / &quot;config.json&quot;, &quot;r&quot;, encoding=&quot;utf-8&quot;) as fh:
+                config = json.load(fh)
+            self.assertEqual(&quot;&quot;, config.get(&quot;username&quot;))
+
+    def test_script_mode_can_login_then_run_commands(self):
+        result = self._run_cli(
+            [&quot;--script&quot;, self._build_script([&quot;login alice&quot;, &quot;get my-secret&quot;])],
+            cleanup_script=True,
+            config_data={&quot;base_url&quot;: self.base_url, &quot;username&quot;: &quot;&quot;},
+        )
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;Logged in as &#x27;alice&#x27;.&quot;, result.stdout)
+        self.assertIn(&quot;retrieved&quot;, result.stdout)
+
+    def test_script_mode_rejects_command_without_login(self):
+        result = self._run_cli(
+            [&quot;--script&quot;, self._build_script([&quot;get my-secret&quot;])],
+            cleanup_script=True,
+            config_data={&quot;base_url&quot;: self.base_url, &quot;username&quot;: &quot;&quot;},
+        )
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;Please log in first: dsvc login &lt;username&gt;&quot;, result.stdout)
+
+    def test_get_current_version_still_works(self):
+        result = self._run_cli([&quot;get&quot;, &quot;my-secret&quot;])
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;retrieved&quot;, result.stdout)
+
+    def test_get_all_versions(self):
+        result = self._run_cli([&quot;get&quot;, &quot;my-secret&quot;, &quot;--all&quot;])
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;version1&quot;, result.stdout)
+        self.assertIn(&quot;version2&quot;, result.stdout)
+        self.assertIn(&quot;version3&quot;, result.stdout)
+
+    def test_get_specific_version(self):
+        result = self._run_cli([&quot;get&quot;, &quot;my-secret&quot;, &quot;--version&quot;, &quot;2&quot;])
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;version-2&quot;, result.stdout)
+
+    def test_get_with_invalid_version_option_syntax(self):
+        result = self._run_cli([&quot;get&quot;, &quot;my-secret&quot;, &quot;--version&quot;])
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;Invalid parameters for &#x27;get&#x27;.&quot;, result.stdout)
+        self.assertIn(&quot;Expected:&quot;, result.stdout)
+
+    def test_get_with_unknown_option(self):
+        result = self._run_cli([&quot;get&quot;, &quot;my-secret&quot;, &quot;--unknown&quot;])
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;Invalid parameters for &#x27;get&#x27;.&quot;, result.stdout)
+
+    def test_get_all_versions_in_script_mode(self):
+        result = self._run_cli(
+            [&quot;--script&quot;, self._build_script([&quot;login alice&quot;, &quot;get my-secret --all&quot;])],
+            cleanup_script=True,
+            config_data={&quot;base_url&quot;: self.base_url, &quot;username&quot;: &quot;&quot;},
+        )
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;version1&quot;, result.stdout)
+        self.assertIn(&quot;version2&quot;, result.stdout)
+
+    def test_get_specific_version_in_script_mode(self):
+        result = self._run_cli(
+            [&quot;--script&quot;, self._build_script([&quot;login alice&quot;, &quot;get my-secret --version 3&quot;])],
+            cleanup_script=True,
+            config_data={&quot;base_url&quot;: self.base_url, &quot;username&quot;: &quot;&quot;},
+        )
+        self.assertEqual(0, result.returncode)
+        self.assertIn(&quot;version-3&quot;, result.stdout)
+
+
+if __name__ == &quot;__main__&quot;:
+    unittest.main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

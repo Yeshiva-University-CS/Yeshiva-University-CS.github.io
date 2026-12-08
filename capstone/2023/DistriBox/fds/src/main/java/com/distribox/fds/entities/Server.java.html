@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistriBox · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistriBox · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../index.html">DistriBox</a> / <a href="../../../../../../../index.html">fds</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">distribox</a> / <a href="../index.html">fds</a> / <a href="index.html">entities</a> / <span>Server.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/yolshin/DistriBox" target="_blank" rel="noopener">yolshin/DistriBox</a>, commit <code>45ca88343c25</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">116 lines · 2.2 KB · <a href="Server.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distribox.fds.entities;
+
+import com.fasterxml.jackson.annotation.*;
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
+
+import java.util.*;
+
+//&quot;busy&quot;&quot; if more than 10 seconds since thing
+//can represnt with query - if lower than
+
+
+@Getter
+@Setter
+@Entity
+@Table(name = &quot;servers&quot;)
+//Prevents recursive reference with file
+@JsonIgnoreProperties(value = {&quot;files&quot;},allowGetters = true)
+public class Server {
+
+	public Server() {
+		this.id = UUID.randomUUID().toString();
+	}
+	public Server(String id) {
+		this.id = id;
+	}
+
+	public enum State {
+		OPEN, BUSY, OFFLINE
+	}
+
+	@Id
+	@SequenceGenerator(
+			name = &quot;server_sequence&quot;,
+			sequenceName = &quot;server_sequence&quot;,
+			allocationSize = 1
+	)
+	private String id;
+
+	public void setId(String id) {
+		this.id = id;
+	}
+
+	public String getId() {
+		return id;
+	}
+
+	public State state = State.OPEN;
+
+	@ManyToMany(fetch = FetchType.EAGER)
+	@JoinTable(name=&quot;s_f&quot;,
+			joinColumns = {@JoinColumn(name=&quot;id&quot;, referencedColumnName = &quot;id&quot;)},
+			inverseJoinColumns = {@JoinColumn(name=&quot;filepath&quot;, referencedColumnName = &quot;filepath&quot;)})
+	private Set&lt;File&gt; files = new HashSet&lt;&gt;();
+
+	@JsonIdentityInfo(
+			generator = ObjectIdGenerators.PropertyGenerator.class,
+			property = &quot;filepath&quot;)
+	@JsonIdentityReference(alwaysAsId=true)
+	@JsonProperty(&quot;filepaths&quot;)
+	public Set&lt;File&gt; getFiles() {
+		return files;
+	}
+
+	private Long lastSeen = System.currentTimeMillis();
+
+	/**
+	 * Update the server&#x27;s last seen property to the current time
+	 * @return The new &quot;last seen&quot; value
+	 */
+	Long updateLastSeen() {
+		lastSeen = System.currentTimeMillis();
+		return lastSeen;
+	}
+
+
+
+	public void addFile(File file) {
+		if (!files.contains(file)) {
+			files.add(file);
+			file.addServer(this);
+		}
+	}
+
+	public void removeFile(File file) {
+		if (files.contains(file)) {
+			files.remove(file);
+			file.removeServer(this);
+		}
+	}
+
+	@Override
+	public String toString() {
+		return &quot;Server{&quot; +
+				&quot;id=&quot; + id +
+				&quot;, state=&quot; + state +
+				&quot;, lastSeen=&quot; + lastSeen +
+				&#x27;}&#x27;;
+	}
+
+	@Override
+	public boolean equals(Object o) {
+		if (this == o) return true;
+		if (o == null || getClass() != o.getClass()) return false;
+
+		Server server = (Server) o;
+
+		return id.equals(server.id);
+	}
+
+	@Override
+	public int hashCode() {
+		return id.hashCode();
+	}
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

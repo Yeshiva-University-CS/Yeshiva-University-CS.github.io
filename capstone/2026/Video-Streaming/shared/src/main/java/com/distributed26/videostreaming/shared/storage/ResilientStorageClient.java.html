@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">shared</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">shared</a> / <a href="index.html">storage</a> / <span>ResilientStorageClient.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">227 lines · 9.2 KB · <a href="ResilientStorageClient.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.shared.storage;
+
+import java.io.InputStream;
+import java.util.List;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+
+/**
+ * Decorator around {@link ObjectStorageClient} that adds retry with exponential
+ * backoff to write/list/admin operations. This makes the processing pipeline
+ * resilient to transient MinIO / S3 outages — callers block (with bounded
+ * back-off sleeps) instead of failing immediately.
+ *
+ * &lt;p&gt;&lt;strong&gt;Pass-through (no retry):&lt;/strong&gt; {@code fileExists},
+ * {@code downloadFile}, and {@code uploadFile} are delegated directly.
+ * {@code fileExists} is always an optimistic pre-check handled by
+ * {@code safeFileExists}. {@code downloadFile} is called by
+ * {@code TranscodingTask.downloadChunkWithRetry()}, which already has its own
+ * bounded retry with exponential backoff. {@code uploadFile} cannot be safely
+ * retried at this layer because the {@code InputStream} argument is consumed on
+ * the first attempt — if that attempt partially reads the stream before failing,
+ * subsequent retries would upload corrupt/truncated data. Every caller already
+ * has its own retry mechanism that reopens the stream:
+ * &lt;ul&gt;
+ *   &lt;li&gt;{@code LocalSpoolUploadWorkerPool} — catches failure, resets task to
+ *       PENDING, next poll cycle opens a fresh {@code FileInputStream}&lt;/li&gt;
+ *   &lt;li&gt;{@code TranscodingTask} — failure re-queues the task via RabbitMQ&lt;/li&gt;
+ *   &lt;li&gt;{@code AbrManifestService} — failure propagates, manifest is regenerated&lt;/li&gt;
+ * &lt;/ul&gt;
+ *
+ * &lt;p&gt;&lt;strong&gt;Non-transient errors are never retried.&lt;/strong&gt; If the cause
+ * chain contains an {@code S3Exception} with a 4xx status code (other than
+ * 408 Request Timeout or 429 Too Many Requests), the error is thrown
+ * immediately — retrying will not fix a missing key, missing bucket, or
+ * access-denied error.
+ *
+ * &lt;p&gt;Back-off parameters are configurable via {@code .env} / environment variables
+ * (resolved by the caller and passed to the constructor):
+ * &lt;ul&gt;
+ *   &lt;li&gt;{@code STORAGE_RETRY_INITIAL_DELAY_MS} — first delay (default 500 ms)&lt;/li&gt;
+ *   &lt;li&gt;{@code STORAGE_RETRY_MAX_DELAY_MS} — ceiling delay (default 30 000 ms)&lt;/li&gt;
+ *   &lt;li&gt;{@code STORAGE_RETRY_MAX_ATTEMPTS} — max attempts, 0 = unlimited (default 0)&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+public class ResilientStorageClient implements ObjectStorageClient {
+    private static final Logger LOGGER = LogManager.getLogger(ResilientStorageClient.class);
+
+    private final ObjectStorageClient delegate;
+    private final long initialDelayMs;
+    private final long maxDelayMs;
+    private final int maxAttempts; // 0 = unlimited
+
+    /** Default retry parameters — caller should use the 4-arg constructor for custom config. */
+    public static final long DEFAULT_INITIAL_DELAY_MS = 500L;
+    public static final long DEFAULT_MAX_DELAY_MS = 30_000L;
+    public static final int DEFAULT_MAX_ATTEMPTS = 0;
+
+    public ResilientStorageClient(ObjectStorageClient delegate) {
+        this(delegate, DEFAULT_INITIAL_DELAY_MS, DEFAULT_MAX_DELAY_MS, DEFAULT_MAX_ATTEMPTS);
+    }
+
+    public ResilientStorageClient(ObjectStorageClient delegate, long initialDelayMs, long maxDelayMs, int maxAttempts) {
+        this.delegate = delegate;
+        this.initialDelayMs = Math.max(1L, initialDelayMs);
+        this.maxDelayMs = Math.max(this.initialDelayMs, maxDelayMs);
+        this.maxAttempts = Math.max(0, maxAttempts);
+    }
+
+    // --- Delegated operations with retry ---
+
+    /**
+     * No retry — the {@code InputStream} is consumed on the first attempt. If
+     * that attempt partially reads the stream before failing, subsequent retries
+     * would upload corrupt or truncated data (most InputStreams are not
+     * rewindable). Every caller already handles failure with its own mechanism
+     * that recreates the stream from its source (file on disk, byte array, etc.).
+     */
+    @Override
+    public void uploadFile(String key, InputStream data, long size) {
+        delegate.uploadFile(key, data, size);
+    }
+
+    /**
+     * No retry — {@code downloadFile} is called by
+     * {@code TranscodingTask.downloadChunkWithRetry()}, which already has its
+     * own bounded retry with exponential backoff and descriptive error messages.
+     * Wrapping it in another (potentially unlimited) retry loop would make that
+     * bounded logic dead code and could tie up worker threads indefinitely on
+     * missing keys or prolonged outages.
+     */
+    @Override
+    public InputStream downloadFile(String key) {
+        return delegate.downloadFile(key);
+    }
+
+    @Override
+    public void deleteFile(String key) {
+        retryVoid(&quot;deleteFile(&quot; + key + &quot;)&quot;, () -&gt; delegate.deleteFile(key));
+    }
+
+    /**
+     * No retry — {@code fileExists} is only ever used as an optimistic
+     * idempotency check (&quot;does the output already exist?&quot;). Every caller
+     * already handles failure gracefully via {@code safeFileExists} (returns
+     * {@code false} on error so transcoding proceeds). Retrying here would
+     * just block the worker thread for no reason when MinIO is down.
+     */
+    @Override
+    public boolean fileExists(String key) {
+        return delegate.fileExists(key);
+    }
+
+    @Override
+    public List&lt;String&gt; listFiles(String prefix) {
+        return retry(&quot;listFiles(&quot; + prefix + &quot;)&quot;, () -&gt; delegate.listFiles(prefix));
+    }
+
+    @Override
+    public void ensureBucketExists() {
+        retryVoid(&quot;ensureBucketExists&quot;, delegate::ensureBucketExists);
+    }
+
+    @Override
+    public String generatePresignedUrl(String key, long durationSeconds) {
+        return retry(&quot;generatePresignedUrl(&quot; + key + &quot;)&quot;,
+                () -&gt; delegate.generatePresignedUrl(key, durationSeconds));
+    }
+
+    @Override
+    public void close() {
+        delegate.close();
+    }
+
+    // --- Retry engine ---
+
+    @FunctionalInterface
+    private interface SupplierWithException&lt;T&gt; {
+        T get() throws Exception;
+    }
+
+    @FunctionalInterface
+    private interface RunnableWithException {
+        void run() throws Exception;
+    }
+
+    private &lt;T&gt; T retry(String operationName, SupplierWithException&lt;T&gt; operation) {
+        long delay = initialDelayMs;
+        int attempt = 0;
+        while (true) {
+            if (Thread.currentThread().isInterrupted()) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(&quot;Interrupted before &quot; + operationName + &quot; attempt &quot; + (attempt + 1));
+            }
+            attempt++;
+            try {
+                return operation.get();
+            } catch (Exception e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    Thread.currentThread().interrupt();
+                    throw toRuntime(&quot;Interrupted during &quot; + operationName, e);
+                }
+                if (isNonTransient(e)) {
+                    throw toRuntime(operationName + &quot; failed with non-transient error&quot;, e);
+                }
+                if (maxAttempts &gt; 0 &amp;&amp; attempt &gt;= maxAttempts) {
+                    throw toRuntime(operationName + &quot; failed after &quot; + attempt + &quot; attempt(s)&quot;, e);
+                }
+                LOGGER.warn(&quot;Storage operation {} failed (attempt {}{}) — retrying in {} ms: {}&quot;,
+                        operationName,
+                        attempt,
+                        maxAttempts &gt; 0 ? &quot;/&quot; + maxAttempts : &quot;&quot;,
+                        delay,
+                        e.toString());
+                sleep(delay);
+                if (Thread.currentThread().isInterrupted()) {
+                    Thread.currentThread().interrupt();
+                    throw new RuntimeException(&quot;Interrupted after sleep during &quot; + operationName + &quot; (attempt &quot; + attempt + &quot;)&quot;);
+                }
+                delay = Math.min(maxDelayMs, delay * 2);
+            }
+        }
+    }
+
+    private void retryVoid(String operationName, RunnableWithException operation) {
+        retry(operationName, () -&gt; { operation.run(); return null; });
+    }
+
+    /**
+     * Walks the exception cause chain looking for an {@link S3Exception} with a
+     * 4xx status code. Client errors (missing key, missing bucket, access
+     * denied, invalid request) will never succeed on retry — retrying wastes
+     * worker time and hides the real error.
+     *
+     * &lt;p&gt;408 (Request Timeout) and 429 (Too Many Requests) are excluded because
+     * they are transient and &lt;em&gt;should&lt;/em&gt; be retried.
+     */
+    static boolean isNonTransient(Exception e) {
+        Throwable current = e;
+        while (current != null) {
+            if (current instanceof S3Exception s3ex) {
+                int status = s3ex.statusCode();
+                if (status &gt;= 400 &amp;&amp; status &lt; 500 &amp;&amp; status != 408 &amp;&amp; status != 429) {
+                    return true;
+                }
+            }
+            if (current.getCause() == current) break;
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private static void sleep(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static RuntimeException toRuntime(String message, Exception cause) {
+        if (cause instanceof RuntimeException re) {
+            return new RuntimeException(message, re);
+        }
+        return new RuntimeException(message, cause);
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

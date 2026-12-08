@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../index.html">processing-service</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">distributed26</a> / <a href="../index.html">videostreaming</a> / <a href="index.html">processing</a> / <span>TranscodingTask.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">460 lines · 20.1 KB · <a href="TranscodingTask.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.processing;
+
+import com.distributed26.videostreaming.shared.jobs.Task;
+import com.distributed26.videostreaming.shared.jobs.TaskType;
+import com.distributed26.videostreaming.shared.storage.ObjectStorageClient;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicLong;
+import net.bramp.ffmpeg.builder.FFmpegBuilder;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+/**
+ * Transcodes one source chunk to a single {@link TranscodingProfile} using FFmpeg.
+ *
+ * Source: {@code {videoId}/chunks/{fileName}}
+ * Output: {@code {videoId}/processed/{profile}/{fileName}}
+ */
+public class TranscodingTask extends Task {
+    private static final Logger LOGGER = LogManager.getLogger(TranscodingTask.class);
+    private static final int DOWNLOAD_MAX_ATTEMPTS;
+    private static final long DOWNLOAD_RETRY_INITIAL_DELAY_MILLIS;
+    private static final long DOWNLOAD_RETRY_MAX_DELAY_MILLIS;
+
+    /** Rate-limiting state for the safeFileExists WARN log. */
+    private static final long FILE_EXISTS_WARN_INTERVAL_MS = parseLongEnv(&quot;FILE_EXISTS_WARN_INTERVAL_MS&quot;, 30_000L);
+    private static final AtomicLong lastFileExistsWarnNanos = new AtomicLong(0L);
+    private static final AtomicLong fileExistsSuppressedCount = new AtomicLong(0L);
+
+    /**
+     * Number of threads each FFmpeg process may use.
+     * Defaults to 2 so that multiple concurrent workers don&#x27;t fight over all CPU cores.
+     * Override with the THREADS_PER_WORKER env var.
+     * The default worker pool size is 3/4 of available CPUs (see ProcessingServiceApplication).
+     */
+    static final int FFMPEG_THREADS;
+    static final String FFMPEG_PRESET;
+    static final int CHUNK_DURATION_SECONDS;
+    static {
+        String val = System.getenv(&quot;THREADS_PER_WORKER&quot;);
+        int parsed = 2;
+        if (val != null &amp;&amp; !val.isBlank()) {
+            try { parsed = Integer.parseInt(val.trim()); } catch (NumberFormatException ignored) {}
+        }
+        FFMPEG_THREADS = parsed;
+
+        String preset = System.getenv(&quot;FFMPEG_PRESET&quot;);
+        if (preset == null || preset.isBlank()) {
+            FFMPEG_PRESET = &quot;veryfast&quot;;
+        } else {
+            FFMPEG_PRESET = preset.trim();
+        }
+
+        CHUNK_DURATION_SECONDS = parseIntEnv(&quot;CHUNK_DURATION_SECONDS&quot;, 10);
+    }
+
+    static {
+        DOWNLOAD_MAX_ATTEMPTS = parseIntEnv(&quot;DOWNLOAD_MAX_ATTEMPTS&quot;, 5);
+        DOWNLOAD_RETRY_INITIAL_DELAY_MILLIS = parseLongEnv(&quot;DOWNLOAD_RETRY_INITIAL_DELAY_MILLIS&quot;, 250L);
+        DOWNLOAD_RETRY_MAX_DELAY_MILLIS = parseLongEnv(&quot;DOWNLOAD_RETRY_MAX_DELAY_MILLIS&quot;, 4000L);
+    }
+
+    private final TranscodingProfile profile;
+    private final String chunkKey;
+    private final String outputKey;
+    private final double outputTsOffsetSeconds;
+
+    public TranscodingTask(String id, String jobId, String chunkKey, TranscodingProfile profile) {
+        this(id, jobId, chunkKey, profile, -1d);
+    }
+
+    public TranscodingTask(String id, String jobId, String chunkKey, TranscodingProfile profile, double outputTsOffsetSeconds) {
+        super(id, jobId, TaskType.TRANSCODE, chunkKey, 0, 3);
+        this.chunkKey = chunkKey;
+        this.profile = profile;
+        this.outputKey = deriveOutputKey(chunkKey, profile);
+        this.outputTsOffsetSeconds = outputTsOffsetSeconds;
+    }
+
+    public TranscodingProfile getProfile() { return profile; }
+    public String getChunkKey() { return chunkKey; }
+    public String getOutputKey() { return outputKey; }
+
+    /**
+     * Download source, transcode, upload result. Idempotent — skips if outputKey already exists.
+     */
+    public void execute(ObjectStorageClient storageClient) throws IOException {
+        execute(storageClient, null);
+    }
+
+    /**
+     * Download source, transcode, and upload output. Optional callback runs
+     * after transcoding completes and right before upload begins.
+     */
+    public void execute(ObjectStorageClient storageClient, Runnable beforeUpload) throws IOException {
+        if (safeFileExists(storageClient, outputKey)) {
+            LOGGER.info(&quot;Output already exists, skipping: {}&quot;, outputKey);
+            return;
+        }
+
+        Path inputTemp = Files.createTempFile(&quot;transcode-in-&quot;, &quot;.ts&quot;);
+        Path outputTemp = Files.createTempFile(&quot;transcode-out-&quot;, &quot;.ts&quot;);
+
+        try {
+            CompletedTranscode completed = transcodeInternal(storageClient, inputTemp, outputTemp);
+            long size = completed.sizeBytes();
+            if (beforeUpload != null) {
+                beforeUpload.run();
+            }
+            LOGGER.info(&quot;Uploading transcoded output: {} ({} bytes)&quot;, outputKey, size);
+            try (InputStream is = new FileInputStream(outputTemp.toFile())) {
+                storageClient.uploadFile(outputKey, is, size);
+            }
+
+            LOGGER.info(&quot;Done: chunk={} profile={} output={}&quot;, chunkKey, profile.getName(), outputKey);
+        } finally {
+            Files.deleteIfExists(inputTemp);
+            Files.deleteIfExists(outputTemp);
+        }
+    }
+
+    public CompletedTranscode transcodeToSpool(ObjectStorageClient storageClient, Path spoolRoot) throws IOException {
+        if (safeFileExists(storageClient, outputKey)) {
+            LOGGER.info(&quot;Output already exists in object storage, skipping local spool: {}&quot;, outputKey);
+            return null;
+        }
+
+        Path inputTemp = Files.createTempFile(&quot;transcode-in-&quot;, &quot;.ts&quot;);
+        Path outputTemp = Files.createTempFile(&quot;transcode-out-&quot;, &quot;.ts&quot;);
+
+        try {
+            CompletedTranscode completed = transcodeInternal(storageClient, inputTemp, outputTemp);
+            Path finalPath = spoolPath(spoolRoot);
+            Files.createDirectories(finalPath.getParent());
+            Path partialPath = finalPath.resolveSibling(finalPath.getFileName() + &quot;.part&quot;);
+            Files.copy(outputTemp, partialPath, StandardCopyOption.REPLACE_EXISTING);
+            Files.move(partialPath, finalPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            long size = Files.size(finalPath);
+            return new CompletedTranscode(finalPath, outputKey, size, completed.outputTsOffsetSeconds());
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Path finalPath = spoolPath(spoolRoot);
+            Files.createDirectories(finalPath.getParent());
+            Files.copy(outputTemp, finalPath, StandardCopyOption.REPLACE_EXISTING);
+            long size = Files.size(finalPath);
+            return new CompletedTranscode(finalPath, outputKey, size, extractEffectiveOffsetSeconds());
+        } finally {
+            Files.deleteIfExists(inputTemp);
+            Files.deleteIfExists(outputTemp);
+        }
+    }
+
+    public Path spoolPath(Path spoolRoot) {
+        String fileName = outputKey.substring(outputKey.lastIndexOf(&#x27;/&#x27;) + 1);
+        return spoolRoot
+                .resolve(getJobId())
+                .resolve(profile.getName())
+                .resolve(fileName);
+    }
+
+    private CompletedTranscode transcodeInternal(
+            ObjectStorageClient storageClient,
+            Path inputTemp,
+            Path outputTemp
+    ) throws IOException {
+        LOGGER.info(&quot;Downloading source chunk: {}&quot;, chunkKey);
+        downloadChunkWithRetry(storageClient, inputTemp);
+
+        LOGGER.info(&quot;Transcoding chunk={} profile={}&quot;, chunkKey, profile.getName());
+        String maxrate = profile.getBitrate() + &quot;&quot;;
+        String bufsize = (profile.getBitrate() * 2) + &quot;&quot;;
+        double effectiveOutputTsOffsetSeconds = extractEffectiveOffsetSeconds();
+        FFmpegBuilder builder = new FFmpegBuilder()
+                .setInput(inputTemp.toString())
+                .addOutput(outputTemp.toString())
+                .setFormat(&quot;mpegts&quot;)
+                    .addExtraArgs(&quot;-output_ts_offset&quot;, String.format(java.util.Locale.US, &quot;%.3f&quot;, effectiveOutputTsOffsetSeconds))
+                    .addExtraArgs(&quot;-vf&quot;, &quot;scale=-2:&quot; + profile.getVerticalResolution())
+                    .addExtraArgs(&quot;-c:v&quot;, &quot;libx264&quot;)
+                    .addExtraArgs(&quot;-preset&quot;, FFMPEG_PRESET)
+                    .addExtraArgs(&quot;-crf&quot;, &quot;23&quot;)
+                    .addExtraArgs(&quot;-pix_fmt&quot;, &quot;yuv420p&quot;)
+                    .addExtraArgs(&quot;-maxrate&quot;, maxrate)
+                    .addExtraArgs(&quot;-bufsize&quot;, bufsize)
+                    .addExtraArgs(&quot;-x264-params&quot;, &quot;scenecut=0:open_gop=0&quot;)
+                    .addExtraArgs(&quot;-threads&quot;, String.valueOf(FFMPEG_THREADS))
+                    .addExtraArgs(&quot;-c:a&quot;, &quot;aac&quot;)
+                    .addExtraArgs(&quot;-b:a&quot;, &quot;128k&quot;)
+                    .addExtraArgs(&quot;-ac&quot;, &quot;2&quot;)
+                    .addExtraArgs(&quot;-ar&quot;, &quot;48000&quot;)
+                    .addExtraArgs(&quot;-af&quot;, &quot;aresample=async=1:first_pts=0&quot;)
+                    .addExtraArgs(&quot;-muxpreload&quot;, &quot;0&quot;)
+                    .addExtraArgs(&quot;-muxdelay&quot;, &quot;0&quot;)
+                    .done();
+
+        runFfmpegWithDiagnostics(builder);
+        return new CompletedTranscode(outputTemp, outputKey, Files.size(outputTemp), effectiveOutputTsOffsetSeconds);
+    }
+
+    private double extractEffectiveOffsetSeconds() {
+        int segmentNumber = extractSegmentNumber(chunkKey);
+        return outputTsOffsetSeconds &gt;= 0d
+                ? outputTsOffsetSeconds
+                : segmentNumber &gt;= 0
+                ? (double) segmentNumber * Math.max(1, CHUNK_DURATION_SECONDS)
+                : 0d;
+    }
+
+    /**
+     * Runs the FFmpeg command built by the given {@link FFmpegBuilder} using a
+     * {@link ProcessBuilder} so that both stdout and stderr are fully captured.
+     * On a non-zero exit code the captured output is logged at ERROR level before
+     * throwing an {@link IOException} — this replaces the opaque
+     * &quot;Check stdout&quot; message from the bramp FFmpegExecutor.
+     */
+    private void runFfmpegWithDiagnostics(FFmpegBuilder builder) throws IOException {
+        List&lt;String&gt; command = new ArrayList&lt;&gt;();
+        command.add(&quot;ffmpeg&quot;);
+        command.addAll(builder.build());
+
+        LOGGER.debug(&quot;FFmpeg command: {}&quot;, () -&gt; String.join(&quot; &quot;, command));
+
+        ProcessBuilder pb = new ProcessBuilder(command);
+        pb.redirectErrorStream(false);
+        Process process;
+        try {
+            process = pb.start();
+        } catch (IOException e) {
+            throw new IOException(&quot;Failed to start FFmpeg process for chunk=&quot; + chunkKey
+                    + &quot; profile=&quot; + profile.getName() + &quot;: &quot; + e.getMessage(), e);
+        }
+
+        // Read stdout and stderr in parallel to prevent pipe buffer deadlocks
+        CompletableFuture&lt;String&gt; stdoutFuture = CompletableFuture.supplyAsync(() -&gt; {
+            try { return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8); }
+            catch (IOException e) { return &quot;[failed to read stdout: &quot; + e.getMessage() + &quot;]&quot;; }
+        });
+        CompletableFuture&lt;String&gt; stderrFuture = CompletableFuture.supplyAsync(() -&gt; {
+            try { return new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8); }
+            catch (IOException e) { return &quot;[failed to read stderr: &quot; + e.getMessage() + &quot;]&quot;; }
+        });
+
+        int exitCode;
+        try {
+            exitCode = process.waitFor();
+        } catch (InterruptedException e) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw new IOException(&quot;FFmpeg process interrupted for chunk=&quot; + chunkKey
+                    + &quot; profile=&quot; + profile.getName(), e);
+        }
+
+        String stdout = stdoutFuture.join();
+        String stderr = stderrFuture.join();
+
+        if (exitCode != 0) {
+            // Truncate very long output to keep logs manageable
+            String stderrTrunc = stderr.length() &gt; 4000
+                    ? &quot;…(truncated)…\n&quot; + stderr.substring(stderr.length() - 4000)
+                    : stderr;
+            String stdoutTrunc = stdout.length() &gt; 2000
+                    ? &quot;…(truncated)…\n&quot; + stdout.substring(stdout.length() - 2000)
+                    : stdout;
+
+            LOGGER.error(&quot;FFmpeg exited with code {} for chunk={} profile={}.\n--- stderr ---\n{}\n--- stdout ---\n{}&quot;,
+                    exitCode, chunkKey, profile.getName(), stderrTrunc, stdoutTrunc);
+
+            // Build a concise exception message with the last 500 chars of stderr
+            String detail = stderr.length() &gt; 500
+                    ? stderr.substring(stderr.length() - 500)
+                    : stderr;
+            throw new IOException(&quot;FFmpeg returned exit code &quot; + exitCode
+                    + &quot; for chunk=&quot; + chunkKey + &quot; profile=&quot; + profile.getName()
+                    + &quot;. stderr: &quot; + detail.strip());
+        }
+
+        if (!stderr.isBlank()) {
+            LOGGER.debug(&quot;FFmpeg stderr (exit 0) for chunk={} profile={}:\n{}&quot;,
+                    chunkKey, profile.getName(),
+                    stderr.length() &gt; 2000 ? stderr.substring(stderr.length() - 2000) : stderr);
+        }
+    }
+
+    public record CompletedTranscode(Path localPath, String outputKey, long sizeBytes, double outputTsOffsetSeconds) {
+    }
+
+    public static int chunkDurationSeconds() {
+        return CHUNK_DURATION_SECONDS;
+    }
+
+    /**
+     * Checks whether a file exists in object storage, returning {@code false}
+     * (rather than crashing) when MinIO is unreachable. Because all MinIO writes
+     * are idempotent, the safe default is to proceed with transcoding when the
+     * existence check cannot be completed.
+     *
+     * &lt;p&gt;To avoid flooding logs during a sustained MinIO outage (many concurrent
+     * segments all failing the pre-check), the WARN log is rate-limited to at
+     * most once every {@code FILE_EXISTS_WARN_INTERVAL_MS} (default 30 s, env
+     * override). Every individual failure is still recorded at DEBUG level so
+     * the detail is available when needed.&lt;/p&gt;
+     */
+    private static boolean safeFileExists(ObjectStorageClient storageClient, String key) {
+        try {
+            return storageClient.fileExists(key);
+        } catch (Exception e) {
+            LOGGER.debug(&quot;Unable to check if output already exists in object storage (key={}). &quot; +
+                    &quot;Proceeding with transcoding since writes are idempotent: {}&quot;, key, e.toString());
+
+            fileExistsSuppressedCount.incrementAndGet();
+            long nowNanos = System.nanoTime();
+            long lastNanos = lastFileExistsWarnNanos.get();
+            long intervalNanos = FILE_EXISTS_WARN_INTERVAL_MS * 1_000_000L;
+
+            if (nowNanos - lastNanos &gt;= intervalNanos
+                    &amp;&amp; lastFileExistsWarnNanos.compareAndSet(lastNanos, nowNanos)) {
+                long count = fileExistsSuppressedCount.getAndSet(0L);
+                LOGGER.warn(&quot;MinIO unreachable for output-exists pre-check — {} occurrence(s) since last warning. &quot; +
+                        &quot;Latest key={}. Proceeding with transcoding since writes are idempotent: {}&quot;,
+                        count, key, e.toString());
+            }
+            return false;
+        }
+    }
+
+    private void downloadChunkWithRetry(ObjectStorageClient storageClient, Path inputTemp) throws IOException {
+        IOException lastIo = null;
+        RuntimeException lastRuntime = null;
+        long delayMillis = Math.max(1L, DOWNLOAD_RETRY_INITIAL_DELAY_MILLIS);
+        int attempts = Math.max(1, DOWNLOAD_MAX_ATTEMPTS);
+
+        for (int attempt = 1; attempt &lt;= attempts; attempt++) {
+            try (InputStream is = storageClient.downloadFile(chunkKey)) {
+                Files.copy(is, inputTemp, StandardCopyOption.REPLACE_EXISTING);
+                if (attempt &gt; 1) {
+                    LOGGER.info(&quot;Download recovered for chunk={} on attempt {}/{}&quot;, chunkKey, attempt, attempts);
+                }
+                return;
+            } catch (IOException e) {
+                lastIo = e;
+                if (attempt == attempts) {
+                    break;
+                }
+                LOGGER.warn(&quot;Source chunk download failed (attempt {}/{}) chunk={}: {}&quot;,
+                        attempt, attempts, chunkKey, describeDownloadError(e));
+                sleepBeforeRetry(delayMillis);
+                delayMillis = Math.min(Math.max(1L, DOWNLOAD_RETRY_MAX_DELAY_MILLIS), delayMillis * 2);
+            } catch (RuntimeException e) {
+                lastRuntime = e;
+                if (attempt == attempts) {
+                    break;
+                }
+                LOGGER.warn(&quot;Source chunk download failed (attempt {}/{}) chunk={}: {}&quot;,
+                        attempt, attempts, chunkKey, describeDownloadError(e));
+                sleepBeforeRetry(delayMillis);
+                delayMillis = Math.min(Math.max(1L, DOWNLOAD_RETRY_MAX_DELAY_MILLIS), delayMillis * 2);
+            }
+        }
+
+        String detail = lastIo != null ? describeDownloadError(lastIo)
+                : lastRuntime != null ? describeDownloadError(lastRuntime)
+                : &quot;unknown error&quot;;
+        throw new IOException(
+                &quot;Failed to download source chunk from MinIO after &quot; + attempts + &quot; attempt(s): chunk=&quot; + chunkKey
+                        + &quot; — &quot; + detail,
+                lastIo != null ? lastIo : lastRuntime);
+    }
+
+    /**
+     * Produces a concise, human-readable description of a download failure cause.
+     * Unwraps common wrapper exceptions so the log message shows the root issue
+     * (e.g. &quot;Connection refused&quot; rather than a stack of IllegalStateExceptions).
+     */
+    private static String describeDownloadError(Exception e) {
+        Throwable root = e;
+        while (root.getCause() != null &amp;&amp; root.getCause() != root) {
+            root = root.getCause();
+        }
+        String rootMsg = root.getMessage();
+        if (rootMsg == null || rootMsg.isBlank()) {
+            rootMsg = root.getClass().getSimpleName();
+        }
+        // If the root is different from the original, include both for context
+        if (root != e) {
+            return e.getClass().getSimpleName() + &quot;: &quot; + rootMsg
+                    + &quot; (caused by &quot; + root.getClass().getSimpleName() + &quot;)&quot;;
+        }
+        return e.getClass().getSimpleName() + &quot;: &quot; + rootMsg;
+    }
+
+    private static void sleepBeforeRetry(long delayMillis) throws IOException {
+        try {
+            Thread.sleep(Math.max(1L, delayMillis));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException(&quot;Interrupted while waiting to retry download&quot;, e);
+        }
+    }
+
+    private static int parseIntEnv(String key, int defaultValue) {
+        String raw = System.getenv(key);
+        if (raw == null || raw.isBlank()) {
+            return defaultValue;
+        }
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (NumberFormatException ignored) {
+            return defaultValue;
+        }
+    }
+
+    private static long parseLongEnv(String key, long defaultValue) {
+        String raw = System.getenv(key);
+        if (raw == null || raw.isBlank()) {
+            return defaultValue;
+        }
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException ignored) {
+            return defaultValue;
+        }
+    }
+
+    /** e.g. &quot;{videoId}/chunks/output0.ts&quot; + &quot;low&quot;  →  &quot;{videoId}/processed/low/output0.ts&quot; */
+    private static String deriveOutputKey(String chunkKey, TranscodingProfile profile) {
+        String[] parts = chunkKey.split(&quot;/&quot;);
+        String videoId = parts[0];
+        String fileName = parts[parts.length - 1];
+        return videoId + &quot;/processed/&quot; + profile.getName() + &quot;/&quot; + fileName;
+    }
+
+    private static int extractSegmentNumber(String chunkKey) {
+        if (chunkKey == null) {
+            return -1;
+        }
+        int slash = chunkKey.lastIndexOf(&#x27;/&#x27;);
+        String fileName = slash &gt;= 0 ? chunkKey.substring(slash + 1) : chunkKey;
+        int dot = fileName.lastIndexOf(&#x27;.&#x27;);
+        String base = dot &gt; 0 ? fileName.substring(0, dot) : fileName;
+        int end = base.length();
+        while (end &gt; 0 &amp;&amp; Character.isDigit(base.charAt(end - 1))) {
+            end -= 1;
+        }
+        if (end == base.length()) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(base.substring(end));
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

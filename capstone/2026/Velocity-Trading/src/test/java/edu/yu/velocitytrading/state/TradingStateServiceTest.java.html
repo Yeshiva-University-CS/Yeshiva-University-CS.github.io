@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">state</a> / <span>TradingStateServiceTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">302 lines · 11.3 KB · <a href="TradingStateServiceTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.state;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.yu.velocitytrading.memory.Repository;
+import edu.yu.velocitytrading.model.*;
+import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.*;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/**
+ * Tests for TradingStateService
+ *
+ * From requirements.md:
+ *   - Each symbol has a single net position
+ *   - Positions are updated sequentially by applying recorded fills
+ *   - Positive = long, negative = short
+ *   - Position versions are monotonic per symbol
+ *   - Fills are recorded durably before any quote replacement occurs
+ *   - A fill is immutable once created
+ *
+ * From components.md:
+ *   - Records fills durably and applies them exactly once
+ *   - A fill is not considered reflected until durably recorded
+ */
+@WebMvcTest(TradingStateService.class)
+@ActiveProfiles(&quot;trading-state&quot;)
+class TradingStateServiceTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @MockitoBean
+    private Repository&lt;String, Position&gt; positionRepository;
+
+    @MockitoBean
+    private Repository&lt;UUID, Fill&gt; fillRepository;
+
+    @MockitoBean
+private edu.yu.velocitytrading.ha.LeaderElectionService leaderElection;
+
+@org.junit.jupiter.api.BeforeEach
+void assumeLeader() {
+    org.mockito.Mockito.when(leaderElection.isLeader()).thenReturn(true);
+}
+
+    @Test
+    void healthEndpointReturnsOk() throws Exception {
+        mockMvc.perform(get(&quot;/health&quot;))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.name&quot;).value(&quot;Trading State Service&quot;));
+    }
+
+    // Position creation, Initial position: 0
+
+    @Test
+    void buyFillCreatesPositionFromZero() throws Exception {
+        when(positionRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.empty());
+
+        Fill fill = makeFill(&quot;AAPL&quot;, Side.BUY, 10);
+
+        mockMvc.perform(post(&quot;/state/fills&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fill)))
+                .andExpect(status().isOk());
+
+        verify(positionRepository).put(argThat(pos -&gt;
+                pos.symbol().equals(&quot;AAPL&quot;) &amp;&amp; pos.netQuantity() == 10 &amp;&amp; pos.version() == 0
+        ));
+    }
+
+    @Test
+    void sellFillCreatesShortPositionFromZero() throws Exception {
+        // &quot;A negative position represents a short position.
+        when(positionRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.empty());
+
+        Fill fill = makeFill(&quot;AAPL&quot;, Side.SELL, 10);
+
+        mockMvc.perform(post(&quot;/state/fills&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fill)))
+                .andExpect(status().isOk());
+
+        verify(positionRepository).put(argThat(pos -&gt;
+                pos.symbol().equals(&quot;AAPL&quot;) &amp;&amp; pos.netQuantity() == -10 &amp;&amp; pos.version() == 0
+        ));
+    }
+
+    // Position arithmetic, Buy fill of 3 -&gt; position = +3, Sell fill of 5 -&gt; position = -2
+
+    @Test
+    void buyFillIncreasesPosition() throws Exception {
+        Position existing = new Position(&quot;AAPL&quot;, 20, 3, UUID.randomUUID());
+        when(positionRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(existing));
+
+        Fill fill = makeFill(&quot;AAPL&quot;, Side.BUY, 5);
+
+        mockMvc.perform(post(&quot;/state/fills&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fill)))
+                .andExpect(status().isOk());
+
+        verify(positionRepository).put(argThat(pos -&gt; pos.netQuantity() == 25));
+    }
+
+    @Test
+    void sellFillDecreasesPosition() throws Exception {
+        Position existing = new Position(&quot;AAPL&quot;, 20, 3, UUID.randomUUID());
+        when(positionRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(existing));
+
+        Fill fill = makeFill(&quot;AAPL&quot;, Side.SELL, 8);
+
+        mockMvc.perform(post(&quot;/state/fills&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fill)))
+                .andExpect(status().isOk());
+
+        verify(positionRepository).put(argThat(pos -&gt; pos.netQuantity() == 12));
+    }
+
+    @Test
+    void positionGoesNegativeOnLargeSell() throws Exception {
+        // +5 then sell 15 → -10
+        Position existing = new Position(&quot;AAPL&quot;, 5, 1, UUID.randomUUID());
+        when(positionRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(existing));
+
+        Fill fill = makeFill(&quot;AAPL&quot;, Side.SELL, 15);
+
+        mockMvc.perform(post(&quot;/state/fills&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fill)))
+                .andExpect(status().isOk());
+
+        verify(positionRepository).put(argThat(pos -&gt; pos.netQuantity() == -10));
+    }
+
+    @Test
+    void buyFillReducesShortPosition() throws Exception {
+        // Short -30, buy 10 → -20
+        Position existing = new Position(&quot;AAPL&quot;, -30, 5, UUID.randomUUID());
+        when(positionRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(existing));
+
+        Fill fill = makeFill(&quot;AAPL&quot;, Side.BUY, 10);
+
+        mockMvc.perform(post(&quot;/state/fills&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fill)))
+                .andExpect(status().isOk());
+
+        verify(positionRepository).put(argThat(pos -&gt; pos.netQuantity() == -20));
+    }
+
+    @Test
+    void buyFillFlipsShortToLong() throws Exception {
+        // Short -5, buy 20 → +15
+        Position existing = new Position(&quot;AAPL&quot;, -5, 2, UUID.randomUUID());
+        when(positionRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(existing));
+
+        Fill fill = makeFill(&quot;AAPL&quot;, Side.BUY, 20);
+
+        mockMvc.perform(post(&quot;/state/fills&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fill)))
+                .andExpect(status().isOk());
+
+        verify(positionRepository).put(argThat(pos -&gt; pos.netQuantity() == 15));
+    }
+
+    // Version monotonicity, position versions are monotonic per symbol
+
+    @Test
+    void newPositionStartsAtVersionZero() throws Exception {
+        when(positionRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.empty());
+
+        mockMvc.perform(post(&quot;/state/fills&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(makeFill(&quot;AAPL&quot;, Side.BUY, 5))))
+                .andExpect(status().isOk());
+
+        verify(positionRepository).put(argThat(pos -&gt; pos.version() == 0));
+    }
+
+    @Test
+    void versionIncrementsOnEachFill() throws Exception {
+        Position existing = new Position(&quot;AAPL&quot;, 10, 7, UUID.randomUUID());
+        when(positionRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(existing));
+
+        mockMvc.perform(post(&quot;/state/fills&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(makeFill(&quot;AAPL&quot;, Side.BUY, 1))))
+                .andExpect(status().isOk());
+
+        verify(positionRepository).put(argThat(pos -&gt; pos.version() == 8));
+    }
+
+    // Fill linkage, last_fill_id (or equivalent linkage)
+
+    @Test
+    void positionReferencesLastFillId() throws Exception {
+        Position existing = new Position(&quot;AAPL&quot;, 10, 0, UUID.randomUUID());
+        when(positionRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(existing));
+
+        UUID fillId = UUID.randomUUID();
+        Fill fill = new Fill(fillId, &quot;AAPL&quot;, Side.BUY, 5, 150.0, UUID.randomUUID(), System.currentTimeMillis());
+
+        mockMvc.perform(post(&quot;/state/fills&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fill)))
+                .andExpect(status().isOk());
+
+        verify(positionRepository).put(argThat(pos -&gt; pos.lastFillId().equals(fillId)));
+    }
+
+    // Durability, Records fills durably and applies them exactly once
+    @Test
+    void fillIsPersistedBeforePositionUpdate() throws Exception {
+        when(positionRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.empty());
+
+        Fill fill = makeFill(&quot;AAPL&quot;, Side.BUY, 5);
+
+        mockMvc.perform(post(&quot;/state/fills&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fill)))
+                .andExpect(status().isOk());
+
+        InOrder inOrder = inOrder(fillRepository, positionRepository);
+        inOrder.verify(fillRepository).put(any(Fill.class));
+        inOrder.verify(positionRepository).put(any(Position.class));
+    }
+
+    // Independent symbols, positions are per symbol
+
+    @Test
+    void fillOnlyAffectsItsOwnSymbol() throws Exception {
+        when(positionRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.empty());
+
+        Fill fill = makeFill(&quot;AAPL&quot;, Side.BUY, 10);
+
+        mockMvc.perform(post(&quot;/state/fills&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fill)))
+                .andExpect(status().isOk());
+
+        verify(positionRepository).put(argThat(pos -&gt; pos.symbol().equals(&quot;AAPL&quot;)));
+        verify(positionRepository, never()).put(argThat(pos -&gt; !pos.symbol().equals(&quot;AAPL&quot;)));
+    }
+
+    // GET /positions, read positions
+
+    @Test
+    void getPositionsReturnsAll() throws Exception {
+        List&lt;Position&gt; positions = List.of(
+                new Position(&quot;AAPL&quot;, 10, 1, UUID.randomUUID()),
+                new Position(&quot;GOOG&quot;, -5, 2, UUID.randomUUID())
+        );
+        when(positionRepository.getAll()).thenReturn(positions);
+
+        mockMvc.perform(get(&quot;/positions&quot;))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.length()&quot;).value(2));
+    }
+
+    @Test
+    void getPositionsReturnsEmptyWhenNone() throws Exception {
+        when(positionRepository.getAll()).thenReturn(Collections.emptyList());
+
+        mockMvc.perform(get(&quot;/positions&quot;))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.length()&quot;).value(0));
+    }
+
+    @Test
+    void getPositionBySymbolShowsCorrectData() throws Exception {
+        Position position = new Position(&quot;AAPL&quot;, -25, 5, UUID.randomUUID());
+        when(positionRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(position));
+
+        mockMvc.perform(get(&quot;/positions/AAPL&quot;))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.symbol&quot;).value(&quot;AAPL&quot;))
+                .andExpect(jsonPath(&quot;$.netQuantity&quot;).value(-25))
+                .andExpect(jsonPath(&quot;$.version&quot;).value(5));
+    }
+
+    private Fill makeFill(String symbol, Side side, int quantity) {
+        return new Fill(UUID.randomUUID(), symbol, side, quantity, 150.0,
+                UUID.randomUUID(), System.currentTimeMillis());
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

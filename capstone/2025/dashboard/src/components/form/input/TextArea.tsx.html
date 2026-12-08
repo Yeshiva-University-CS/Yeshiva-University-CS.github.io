@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>dashboard · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="dashboard · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../index.html">
+                    <img src="../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../index.html">2025 archive</a> / <a href="../../../../repo-files.html">dashboard</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">components</a> / <a href="../index.html">form</a> / <a href="index.html">input</a> / <span>TextArea.tsx</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/dashboard</code>, commit <code>5cc9b9ade3e8</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">63 lines · 2.1 KB · <a href="TextArea.tsx">View raw file</a></p>
+            <pre class="code-view"><code>import React from &quot;react&quot;;
+
+interface TextareaProps {
+  placeholder?: string; // Placeholder text
+  rows?: number; // Number of rows
+  value?: string; // Current value
+  onChange?: (value: string) =&gt; void; // Change handler
+  className?: string; // Additional CSS classes
+  disabled?: boolean; // Disabled state
+  error?: boolean; // Error state
+  hint?: string; // Hint text to display
+}
+
+const TextArea: React.FC&lt;TextareaProps&gt; = ({
+  placeholder = &quot;Enter your message&quot;, // Default placeholder
+  rows = 3, // Default number of rows
+  value = &quot;&quot;, // Default value
+  onChange, // Callback for changes
+  className = &quot;&quot;, // Additional custom styles
+  disabled = false, // Disabled state
+  error = false, // Error state
+  hint = &quot;&quot;, // Default hint text
+}) =&gt; {
+  const handleChange = (e: React.ChangeEvent&lt;HTMLTextAreaElement&gt;) =&gt; {
+    if (onChange) {
+      onChange(e.target.value);
+    }
+  };
+
+  let textareaClasses = `w-full rounded-lg border px-4 py-2.5 text-sm shadow-theme-xs focus:outline-hidden ${className} `;
+
+  if (disabled) {
+    textareaClasses += ` bg-gray-100 opacity-50 text-gray-500 border-gray-300 cursor-not-allowed opacity40 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700`;
+  } else if (error) {
+    textareaClasses += ` bg-transparent  border-gray-300 focus:border-error-300 focus:ring-3 focus:ring-error-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-error-800`;
+  } else {
+    textareaClasses += ` bg-transparent text-gray-900 dark:text-gray-300 text-gray-900 border-gray-300 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-800`;
+  }
+
+  return (
+    &lt;div className=&quot;relative&quot;&gt;
+      &lt;textarea
+        placeholder={placeholder}
+        rows={rows}
+        value={value}
+        onChange={handleChange}
+        disabled={disabled}
+        className={textareaClasses}
+      /&gt;
+      {hint &amp;&amp; (
+        &lt;p
+          className={`mt-2 text-sm ${
+            error ? &quot;text-error-500&quot; : &quot;text-gray-500 dark:text-gray-400&quot;
+          }`}
+        &gt;
+          {hint}
+        &lt;/p&gt;
+      )}
+    &lt;/div&gt;
+  );
+};
+
+export default TextArea;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../main.js"></script>
+</body>
+
+</html>

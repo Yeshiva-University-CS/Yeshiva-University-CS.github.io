@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2026 archive</a> / <a href="../../../index.html">Koop</a> / <a href="../../index.html">docs</a> / <a href="../index.html">diagrams</a> / <a href="index.html">docs</a> / <span>06-technologies.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="06-technologies.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="technologies-dependencies">Technologies &amp; Dependencies</h1>
+<p>KoopDB leverages a modern Java stack focused on high-performance concurrency and distributed systems primitives.</p>
+<h2 id="core-language">Core Language</h2>
+<ul>
+<li><strong>Java 21 (LTS):</strong> Utilizing the latest language features, particularly <strong>Virtual Threads (Project Loom)</strong> for handling massive concurrency in the Query Processors and Storage Nodes without reactive complexity.</li>
+</ul>
+<h2 id="key-libraries">Key Libraries</h2>
+<h3 id="web-framework">Web Framework</h3>
+<ul>
+<li><strong>Javalin (7.0.1):</strong> A lightweight, unopinionated web framework for Java/Kotlin.</li>
+<li>Used for the REST API (S3 routes) on Query Processors.</li>
+<li>Used for internal node-to-node communication APIs on Storage Nodes.</li>
+<li>Configured to use Virtual Threads for optimal throughput.</li>
+</ul>
+<h3 id="storage-engine">Storage Engine</h3>
+<ul>
+<li><strong>RocksDB (8.10.0):</strong> An embeddable persistent key-value store, used by Storage Nodes for <strong>metadata only</strong>. Column families: <code>op_log</code>, <code>metadata</code>, <code>buckets</code>, <code>uncommitted_writes</code>, <code>repair_queue</code>, <code>pending_deletes</code>, <code>gc_cursors</code> (see <a href="../../../storage-node/src/main/java/com/github/koop/storagenode/db/RocksDbStorageStrategy.java.html"><code>RocksDbStorageStrategy</code></a>). The RocksDB instance lives under <code>${STORAGE_DIR}/rocksdb</code>.</li>
+<li><strong>Filesystem (FileChannel):</strong> The actual shard bytes are written as plain files on disk via <code>java.nio.channels.FileChannel</code>, under directories sibling to the RocksDB instance inside <code>${STORAGE_DIR}</code>.</li>
+</ul>
+<h3 id="erasure-coding">Erasure Coding</h3>
+<ul>
+<li><strong>Backblaze JavaReedSolomon:</strong> Reed-Solomon encoder/decoder used by <a href="../../../common-lib/src/main/java/com/github/koop/common/erasure/ErasureCoder.java.html"><code>ErasureCoder</code></a> on both the encode (PUT) and decode (GET) paths. Dependency <code>com.github.Backblaze:JavaReedSolomon</code> in <a href="../../../common-lib/pom.xml.html"><code>common-lib/pom.xml</code></a>.</li>
+</ul>
+<h3 id="serialization-logging">Serialization &amp; Logging</h3>
+<ul>
+<li><strong>Jackson (2.17.0):</strong> JSON serialization/deserialization for API responses and internal messages.</li>
+<li><strong>Log4j 2 (2.23.1):</strong> Asynchronous logging framework.</li>
+</ul>
+<h3 id="distributed-coordination">Distributed Coordination</h3>
+<ul>
+<li><strong>Etcd (via Jetcd 0.8.6):</strong> Distributed key-value store holding cluster topology, erasure-set configuration, and partition→erasure-set mapping. Run as a 3-node quorum. The QP and Storage Nodes register Etcd watches so config changes propagate without a restart.</li>
+<li><strong>Redis (via Jedis 5.1.0):</strong> In-memory store used by Query Processors to track multipart upload session state (active sessions, uploaded part numbers, cached part sizes). Not used for ordering.</li>
+<li><strong>Kafka (kafka-clients 3.7.0):</strong> Per-partition sequencer and pub/sub bus for ordered commit messages (<code>FileCommitMessage</code>, <code>MultipartCommitMessage</code>, <code>DeleteMessage</code>, <code>CreateBucketMessage</code>, <code>DeleteBucketMessage</code>). Provides total ordering of mutations within a partition; "last write" is then determined by the sequence numbers persisted in each storage node's RocksDB metadata table. Reads pick the max version reported across storage nodes and reconstruct from ≥ <code>m</code> shards (falling back to an older version if not enough shards are present).</li>
+</ul>
+<h3 id="testing-verification">Testing &amp; Verification</h3>
+<ul>
+<li><strong>JUnit 5 (5.10.2):</strong> Unit and integration testing.</li>
+<li><strong>AWS SDK for Java v2 (<code>software.amazon.awssdk:s3</code>):</strong> Used in system tests to drive the cluster through a real S3 client and verify S3-compatible behavior. The async client (<code>S3AsyncClient</code>) plus <a href="../../../system-tests/pom.xml.html"><code>s3-transfer-manager 2.41.34</code></a> exercise the high-level <code>uploadFile</code> / <code>downloadFile</code> flows, which internally chunk large objects into multipart uploads.</li>
+<li><strong>Testcontainers:</strong> Used by <a href="../../../system-tests/src/test/java/koop/DockerComposeS3E2EIT.java.html"><code>DockerComposeS3E2EIT</code></a> (via <code>ComposeContainer</code>) to bring up the actual <code>docker-compose.yml</code> stack for true end-to-end tests.</li>
+<li><strong>In-process integration cluster:</strong> Suites like <a href="../../../system-tests/src/test/java/koop/RealStorageNodesIT.java.html"><code>RealStorageNodesIT</code></a> spin up 9 <code>StorageNodeServerV2</code> instances inside a single JVM and substitute the external dependencies with in-memory fakes — <code>MemoryFetcher</code> for Etcd and <code>MemoryPubSub</code> for Kafka — so quorum, version, and repair logic can be exercised without Docker.</li>
+</ul>
+<h2 id="infrastructure">Infrastructure</h2>
+<ul>
+<li><strong>Docker &amp; Docker Compose:</strong> Containerization of all components for consistent development and deployment environments.</li>
+<li><strong>Maven:</strong> Build automation and dependency management.</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

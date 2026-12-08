@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistriBox · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistriBox · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../index.html">DistriBox</a> / <a href="../../../../../../../index.html">aps</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">distribox</a> / <a href="../index.html">aps</a> / <a href="index.html">services</a> / <span>FSService.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/yolshin/DistriBox" target="_blank" rel="noopener">yolshin/DistriBox</a>, commit <code>45ca88343c25</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">314 lines · 8.7 KB · <a href="FSService.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distribox.aps.services;
+
+import java.util.*;
+import java.util.stream.Collectors;
+
+import com.distribox.aps.dto.FileDataDto;
+import com.distribox.aps.dto.FileDto;
+import com.distribox.aps.dto.RequestDto;
+import com.distribox.aps.dto.ResponseDto;
+import com.distribox.aps.zookeeper.LeaderObserver;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+
+/**
+ * 
+ * Service for File System Service
+ * @author @yoberner
+ *
+ */
+
+@Service
+@Slf4j
+public class FSService {
+
+	// TODO add error and success codes
+	// TODO add delete method
+
+	@Autowired
+	private FDService fdService;
+
+	@Autowired
+	private LeaderObserver leaderObserver;
+
+
+
+	/**
+	 * 
+	 * @param servers
+	 * @param request
+	 * @return success message
+	 */
+	public String saveFile(List&lt;ResponseDto&gt; servers, RequestDto request) {
+		// send file to server
+		// return success message
+		int counter = 0;
+		String returnAcks = &quot;&quot;;
+		for (ResponseDto server : servers) {
+			ObjectMapper objectMapper = new ObjectMapper();
+			String requestBodyJson = null;
+			try {
+				requestBodyJson = objectMapper.writeValueAsString(request);
+			} catch (JsonProcessingException e) {
+				throw new RuntimeException(e);
+			}
+			// send file to server
+			WebClient webClient = WebClient.create();
+			String ack = &quot;&quot;;
+			// Handle the response body
+
+			try {
+				ack = webClient
+					.post()
+					.uri(server.getId() + &quot;/save&quot;)
+					.contentType(MediaType.APPLICATION_JSON)
+					.body(BodyInserters.fromValue(requestBodyJson))
+					.retrieve()
+					.bodyToMono(String.class)
+					.block();
+				// Connection succeeded
+			} catch (WebClientRequestException e) {
+				// Check for connection refused exception
+//				if (e.getCause() instanceof java.net.ConnectException) {
+					// Connection refused
+					log.info(&quot;Server &quot; + server + &quot; is down!&quot;);
+					Set&lt;Object&gt; files = serverDown(server.getId());
+					for (Object file1 : files){
+						Map&lt;String,Object&gt; file2 = (Map&lt;String,Object&gt;) file1;
+						String filepath = (String) file2.get(&quot;filepath&quot;);
+						List&lt;Map&lt;String,Object&gt;&gt; servers1 = (List&lt;Map&lt;String,Object&gt;&gt;) file2.get(&quot;servers&quot;);
+						List&lt;String&gt; servers2 = servers1
+								.stream()
+								.map(s -&gt; (String) s.get(&quot;id&quot;))
+								.filter(Objects::nonNull)
+								.collect(Collectors.toList());
+						log.info(&quot;Reputting file &quot; + filepath + &quot; to servers &quot; + servers2);
+						reputFile(filepath, servers2);
+					}
+//				} else {
+//					// Handle other exceptions
+//					System.out.println(&quot;Other exception occurred: &quot; + Arrays.toString(e.getStackTrace()));
+//				}
+			}
+
+			returnAcks += ack + &quot;, &quot;;
+			if (ack != null) { //? Does this work?
+				counter++;
+			}
+			if (counter == 3) {
+				return &quot;File sent! To &quot; + counter + &quot; servers: Acks:    &quot; + returnAcks;
+			}
+		}
+		if (counter &lt; 3) {
+			return &quot;File not saved! Only saved on &quot; + counter + &quot; servers! Try again!&quot;;
+		}
+		return &quot;File sent! To &quot; + counter + &quot; servers: Acks:    &quot; + returnAcks;
+	}
+
+	public Set&lt;Object&gt; serverDown(String server) {
+
+		Map&lt;String,String&gt; body = new HashMap&lt;String,String&gt;();
+
+		body.put(&quot;server&quot;, server);
+
+		WebClient webClient = WebClient.create();
+
+		Set&lt;Object&gt; files = webClient.post()
+			.uri(leaderObserver.getLeaderId() + &quot;/serverDown&quot;)
+			.contentType(MediaType.APPLICATION_JSON)
+			.body(BodyInserters.fromValue(body))
+			.retrieve()
+			.bodyToMono(new ParameterizedTypeReference&lt;Set&lt;Object&gt;&gt;(){})
+			.block();
+		return files;
+	}
+
+	public String saveOneFile(List&lt;String&gt; servers, String file) {
+
+		RequestDto request = new RequestDto();
+		request.setUserId(file.substring(0,file.indexOf(&quot;/&quot;)));
+		request.setFilePath(file.substring(file.indexOf(&quot;/&quot;)+1,file.lastIndexOf(&quot;/&quot;)));
+		request.setFileName(file.substring(file.lastIndexOf(&quot;/&quot;)+1));
+
+		List&lt;String&gt; list = fdService.getServerList(request);
+
+		String contents = this.getFile(list, request);
+		request.setFileContents(contents);
+
+
+		// send file to server
+		// return success message
+		for (String server : servers) {
+			ObjectMapper objectMapper = new ObjectMapper();
+			String requestBodyJson = null;
+			try {
+				requestBodyJson = objectMapper.writeValueAsString(request);
+			} catch (JsonProcessingException e) {
+				throw new RuntimeException(e);
+			}
+			// send file to server
+			WebClient webClient = WebClient.create();
+			// Handle the response body
+			String ack = webClient
+					.post()
+					.uri(server + &quot;/save&quot;)
+					.contentType(MediaType.APPLICATION_JSON)
+					.body(BodyInserters.fromValue(requestBodyJson))
+					.retrieve()
+					.bodyToMono(String.class)
+					.subscribe()
+					.toString();
+
+		}
+		return &quot;One file saved&quot;;
+	}
+
+	public ArrayList&lt;String&gt; reputFile(String filepath, List&lt;String&gt; servers) {
+
+		ArrayList&lt;ResponseDto&gt; serverList = fdService.getNewServerList(new RequestDto());
+		ArrayList&lt;String&gt; filteredServers = new ArrayList&lt;&gt;();
+
+		for (String server: servers) {
+
+			filteredServers = serverList
+					.stream()
+					.map(ResponseDto::getId)
+					.filter(id -&gt; !servers.contains(id))
+					.collect(Collectors.toCollection(ArrayList::new));
+
+			this.saveOneFile(filteredServers, filepath);
+
+		}
+		return filteredServers;
+	}
+
+
+	/**
+	 * 
+	 * @param servers
+	 * @param request
+	 * @return File
+	 */
+	public String getFile(List&lt;String&gt; servers, RequestDto request) {
+		// get file from server
+		// return file
+		String file = null;
+
+		for (String server : servers) {
+			ObjectMapper objectMapper = new ObjectMapper();
+			String requestBodyJson = null;
+			try {
+				requestBodyJson = objectMapper.writeValueAsString(request);
+			} catch (JsonProcessingException e) {
+				throw new RuntimeException(e);
+			}
+			// send file to server
+			WebClient webClient = WebClient.create();
+			try {
+			// Handle the response body
+				file = webClient
+						.post()
+						.uri(server + &quot;/get&quot;)
+						.contentType(MediaType.APPLICATION_JSON)
+						.body(BodyInserters.fromValue(requestBodyJson))
+						.retrieve()
+						.bodyToMono(String.class)
+						.block();
+			} catch (WebClientRequestException e) {
+				// Check for connection refused exception
+//				if (e.getCause() instanceof java.net.ConnectException) {
+					// Connection refused
+					log.info(&quot;Server &quot; + server + &quot; is down!&quot;);
+					Set&lt;Object&gt; files = serverDown(server);
+					for (Object file1 : files){
+						Map&lt;String,Object&gt; file2 = (Map&lt;String,Object&gt;) file1;
+						String filepath = (String) file2.get(&quot;filepath&quot;);
+						List&lt;Map&lt;String,Object&gt;&gt; servers1 = (List&lt;Map&lt;String,Object&gt;&gt;) file2.get(&quot;servers&quot;);
+						List&lt;String&gt; servers2 = (List&lt;String&gt;) servers1
+								.stream()
+								.map(s -&gt; (String) s.get(&quot;id&quot;))
+								.filter(Objects::nonNull)
+								.collect(Collectors.toList());
+						log.info(&quot;Reputting file &quot; + filepath + &quot; to servers &quot; + servers2);
+						reputFile(filepath, servers2);
+					}
+//				} else {
+//					// Handle other exceptions
+//					System.out.println(&quot;Other exception occurred: &quot; + Arrays.toString(e.getStackTrace()));
+//				}
+			}
+
+
+
+		}
+		if (file != null) { //? Does this work?
+			return file;
+		}
+		return &quot;File Not Found!&quot;;
+	}
+
+	/**
+	 * 
+	 * @param servers
+	 * @param request
+	 * @return success message
+	 */
+	public String deleteFile(List&lt;String&gt; servers, RequestDto request) {
+		// delete file from servers
+		// return success message
+		for (String server : servers) {
+
+			ObjectMapper objectMapper = new ObjectMapper();
+			String requestBodyJson = null;
+			try {
+				requestBodyJson = objectMapper.writeValueAsString(request);
+			} catch (JsonProcessingException e) {
+				throw new RuntimeException(e);
+			}
+
+			// delete file from server
+			WebClient webClient = WebClient.create();
+			String ack = webClient
+					.post()
+					.uri(server + &quot;/delete&quot;)
+					.contentType(MediaType.APPLICATION_JSON)
+					.body(BodyInserters.fromValue(requestBodyJson))
+					.retrieve()
+					.bodyToMono(String.class)
+					.block();
+
+			if (ack == null) { //? Does this work?
+				return &quot;File not deleted from all servers! Try again!&quot;;
+			}
+		}
+		return &quot;File deleted!&quot;;
+	}
+
+	/**
+	 * 
+	 */
+	// public String renameFile(List&lt;String&gt; servers, String fileName) {
+	// 	// rename file on servers
+	// 	// rename by delete and create?
+	// 	// return success message
+	// 	for (String server : servers) {
+	// 		// rename file on server
+	// 		WebClient webClient = WebClient.create();
+	// 		String ack = webClient
+	// 				.put()
+	// 				.uri(server + &quot;/renameFile&quot;)
+	// 				.retrieve().bodyToMono(String.class).block();
+
+	// 	}
+	// 	return &quot;File renamed!&quot;;
+	// }
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

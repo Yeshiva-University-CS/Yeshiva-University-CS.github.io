@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Quorum · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/Quorum from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="Quorum · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/Quorum from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">Quorum</a> / <span>scope.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S25-Captone-Distributed/Quorum" target="_blank" rel="noopener">S25-Captone-Distributed/Quorum</a>, commit <code>e0280db63964</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="scope.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="container-management-system">Container Management System</h1>
+<p><strong>Project</strong>: Container Management System</p>
+<hr>
+<h2 id="1-overview">1. Overview</h2>
+<p>We are building a <strong>container management system</strong>—also referred to as the <strong>Cluster Manager</strong>—that handles the execution, runtime, and lifecycle of distributed services across multiple worker nodes. Users interact via:</p>
+<ul>
+<li>A <strong>Web UI</strong> dashboard to deploy, start, stop, and monitor services  </li>
+<li>A <strong>Web API</strong>/CLI for command‑line control</li>
+</ul>
+<p>Key responsibilities include:</p>
+<ul>
+<li><strong>Cluster State &amp; Scheduling</strong>: Maintaining cluster-wide state, scheduling services onto nodes, ensuring resource availability.  </li>
+<li><strong>Execution &amp; Runtime</strong>: Managing the end‑to‑end lifecycle of Pods and containers: deploy, start, stop, health‑check, log, and route runtime requests.  </li>
+<li><strong>High Availability &amp; Fault Tolerance</strong>: Distributing control‑plane components, tracking node heartbeats, and automatic failover.</li>
+</ul>
+<hr>
+<h2 id="2-architecture-components">2. Architecture &amp; Components</h2>
+<h3 id="21-component-diagram">2.1 Component Diagram</h3>
+<p>We employ a Flowchart and a C4 “Execution System” diagram to illustrate how:</p>
+<ol>
+<li><strong>Cluster (Node) Manager</strong> – Receives user requests, tracks worker heartbeats, schedules jobs, and maintains cluster state.  </li>
+<li><strong>Pod Manager</strong> – Lives on each node; pulls images, creates/manages Pods, orchestrates container lifecycle.  </li>
+<li><strong>Pods/Containers</strong> – Each Pod may host one or more containers running the actual service.  </li>
+<li><strong>Communication &amp; Queue</strong> – ZeroMQ for inter‑manager messaging; TCP for Pod ↔ Pod‑Manager heartbeats and runtime traffic.  </li>
+<li><strong>Persistence Layer</strong> – Central database (e.g., SQLite or etcd + Redis) to store cluster state, job assignments, logs, and heartbeats.  </li>
+<li><strong>UI / Frontend</strong> – Web dashboard showing cluster and service status.  </li>
+<li><strong>Networking / Infrastructure</strong> – Ensures reliable ZeroMQ and TCP channels across nodes.</li>
+</ol>
+<hr>
+<h2 id="3-project-objectives">3. Project Objectives</h2>
+<ul>
+<li><strong>Maintain Cluster State</strong>  </li>
+<li><strong>Track Worker Nodes</strong> via periodic heartbeats  </li>
+<li><strong>Service Lifecycle Management</strong>: Deploy, start, stop services on worker nodes  </li>
+<li><strong>Scheduling</strong>: Allocate services to nodes based on CPU/RAM availability  </li>
+<li><strong>User Interfaces</strong>:  </li>
+<li>Web UI for monitoring and control  </li>
+<li>Web API/CLI for automation  </li>
+<li><strong>High Availability</strong>: Multiple control‑plane instances with leader election  </li>
+</ul>
+<hr>
+<h2 id="4-scope">4. Scope</h2>
+<h3 id="41-deployment-execution">4.1 Deployment &amp; Execution</h3>
+<ul>
+<li><strong>Deploy</strong>: Pull container images, create Pods, start containers  </li>
+<li><strong>Start/Stop</strong>: Graceful and forced container lifecycle actions  </li>
+<li><strong>Runtime Requests</strong>: Submit jobs or service calls, dynamically route to the right Pod  </li>
+</ul>
+<h3 id="42-interservice-communication">4.2 Inter‑Service Communication</h3>
+<ul>
+<li><strong>ZeroMQ</strong>: Queue‑based messaging between Cluster Manager and Pod Managers  </li>
+<li><strong>TCP</strong>: Direct Pod ↔ Pod Manager communication for heartbeats and request routing  </li>
+</ul>
+<h3 id="43-logging-monitoring">4.3 Logging &amp; Monitoring</h3>
+<ul>
+<li>Capture stdout/stderr logs for auditing and debugging  </li>
+<li>Monitor service health via heartbeat signals  </li>
+</ul>
+<h3 id="44-scheduling-load-balancing">4.4 Scheduling &amp; Load Balancing</h3>
+<ul>
+<li>Resource‑aware scheduling algorithms  </li>
+<li>Even distribution of workloads  </li>
+<li>Dynamic auto‑scaling support (Phase 2)</li>
+</ul>
+<h3 id="45-error-handling">4.5 Error Handling</h3>
+<ul>
+<li>Timeouts, pull failures, connection drops  </li>
+<li>Node and control‑plane failover  </li>
+<li>Retry and escalation mechanisms  </li>
+</ul>
+<hr>
+<h2 id="5-features">5. Features</h2>
+<ol>
+<li><strong>Cluster State Dashboard</strong> (Web UI &amp; API)  </li>
+<li><strong>Heartbeats</strong>: Worker nodes send periodic pings to indicate aliveness  </li>
+<li><strong>Service Scheduler</strong>: Allocates, rebalances, and reschedules services  </li>
+<li><strong>Pod Lifecycle Management</strong>:<br>
+   - Pull images<br>
+   - Create/start/stop containers  </li>
+<li><strong>Runtime Request Routing</strong>:<br>
+   - Assign job IDs<br>
+   - Evaluate load &amp; capacity<br>
+   - Forward to correct Pod via TCP/ZeroMQ  </li>
+<li><strong>Logging &amp; Audit</strong>: Persist container logs and status events  </li>
+<li><strong>High Availability</strong>: Leader election among control‑plane nodes  </li>
+</ol>
+<hr>
+<h2 id="6-use-cases">6. Use Cases</h2>
+<h3 id="61-deploy-service">6.1 Deploy Service</h3>
+<ol>
+<li><strong>User → Cluster Manager</strong>: “Deploy” command with image &amp; resource specs  </li>
+<li><strong>Queueing</strong>: Cluster Manager enqueues via ZeroMQ  </li>
+<li><strong>Pod Manager</strong>: Pulls image (Docker), creates Pod  </li>
+<li><strong>Heartbeat</strong>: Pod reports status back  </li>
+<li><strong>Error Handling</strong>: Pull failures, heartbeat timeouts, retries  </li>
+<li><strong>State Update</strong>: Persist success/failure to database and UI  </li>
+</ol>
+<h3 id="62-start-service">6.2 Start Service</h3>
+<ol>
+<li><strong>User → Cluster Manager</strong>: “Start” command for deployed service  </li>
+<li><strong>Cluster Manager → Pod Manager</strong>: Instruct to start container  </li>
+<li><strong>Container</strong>: Executes <code>docker start</code>, confirms status  </li>
+<li><strong>Error Handling</strong>: Retry on no response or connection failure  </li>
+</ol>
+<h3 id="63-stop-service">6.3 Stop Service</h3>
+<ol>
+<li><strong>User → Cluster Manager</strong>: “Stop” command  </li>
+<li><strong>Pod Manager</strong>: Attempts graceful shutdown, or force‑kills  </li>
+<li><strong>Status Update</strong>: Reports back; logs incidents if forced  </li>
+</ol>
+<h3 id="64-submit-route-runtime-request">6.4 Submit &amp; Route Runtime Request</h3>
+<ol>
+<li><strong>User → Cluster Manager</strong>: Job submission → assign job ID  </li>
+<li><strong>Routing Decision</strong>: Evaluate load, available ports, Pod health  </li>
+<li><strong>Forward</strong>: Pod Manager delivers request to selected Pod  </li>
+<li><strong>Process &amp; Respond</strong>: Pod executes, returns result to user  </li>
+<li><strong>Retries/Escalation</strong>: On processing failures or timeouts  </li>
+</ol>
+<h3 id="65-display-cluster-state">6.5 Display Cluster State</h3>
+<ul>
+<li>Worker nodes report CPU/RAM usage to Cluster Manager  </li>
+<li>Dashboard reflects real‑time resource utilization and service statuses  </li>
+</ul>
+<hr>
+<h2 id="7-communication-routing-principles">7. Communication &amp; Routing Principles</h2>
+<ul>
+<li><strong>Job Tracking</strong>: In‑memory job registry with unique IDs, backed by persistent DB  </li>
+<li><strong>Reliable Messaging</strong>: ZeroMQ for reliable queueing; TCP for low‑latency heartbeats  </li>
+<li><strong>Health‑Aware Routing</strong>: Reroute away from nodes that miss heartbeats  </li>
+<li><strong>Service Discovery</strong>: Real‑time detection of new Pods for routing updates  </li>
+<li><strong>Fault Tolerance</strong>: Health checks, retry logic, and load balancing  </li>
+</ul>
+<hr>
+<h2 id="8-error-cases-handling">8. Error Cases &amp; Handling</h2>
+<ul>
+<li><strong>Container Pull Failure</strong> → Report &amp; retry with backoff  </li>
+<li><strong>Heartbeat Timeout</strong> → Grace period + retry mechanism  </li>
+<li><strong>Node Failure</strong> → Mark node as dead, suspend its services, reschedule jobs  </li>
+<li><strong>Control‑Plane Failure</strong> → Leader election, failover to standby controllers  </li>
+<li><strong>Connection Drops</strong> → Automatic reconnect attempts, escalate if persistent  </li>
+<li><strong>Graceful Shutdown Failure</strong> → Force‑kill and log incident  </li>
+</ul>
+<hr>
+<h2 id="9-future-enhancements-phase-two">9. Future Enhancements (Phase Two)</h2>
+<ol>
+<li><strong>Dynamic Auto‑Scaling</strong>: Auto‑register new nodes via etcd watchers and rebalance workloads  </li>
+<li><strong>Checkpointing &amp; Job Resumption</strong>: Resume long‑running jobs from last checkpoint  </li>
+<li><strong>Message Queue Layer</strong>: Kafka/RabbitMQ for buffering during network partitions  </li>
+<li><strong>Advanced Security</strong>: API keys for nodes, mandatory TLS, stricter JWT policies  </li>
+<li><strong>Optimized etcd Scaling</strong>: Batch writes, Redis caching, and stale‑entry cleanup  </li>
+</ol>
+<hr>
+<h2 id="10-interactions-with-external-components">10. Interactions with External Components</h2>
+<ul>
+<li><strong>UI / Frontend</strong>: Web dashboard &amp; CLI for user commands and status visualization  </li>
+<li><strong>Database / Persistence</strong>: Central store for logs, heartbeats, state, and metrics  </li>
+<li><strong>Networking / Infrastructure</strong>: Underlying support for ZeroMQ/TCP channels, TLS encryption  </li>
+<li><strong>Monitoring &amp; Alerting</strong>: Integration with external systems (e.g., Prometheus, Grafana) for alerts and dashboards  </li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

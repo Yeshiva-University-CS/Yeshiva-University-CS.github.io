@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">Video-Streaming</a> / <a href="../index.html">k8s</a> / <a href="index.html">templates</a> / <span>pgbouncer.yaml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">113 lines · 4.3 KB · <a href="pgbouncer.yaml">View raw file</a></p>
+            <pre class="code-view"><code>{{- if .Values.pgbouncer.enabled }}
+# ── PgBouncer — connection pooler between app pods and Postgres ──────────────
+#
+# Why this exists:
+#   With autoscaling, total DB connections = pods × pool_size_per_pod.
+#   At full scale (e.g. 12 nodes × 6 replicas × pool_size=10 = 720 connections)
+#   this easily exceeds Postgres&#x27;s max_connections.
+#
+#   PgBouncer runs in TRANSACTION mode between apps and Postgres:
+#     - App pods connect to PgBouncer (cheap — just a socket)
+#     - PgBouncer maintains pgbouncer.serverPoolSize real Postgres connections
+#     - So Postgres only sees pgbouncer.serverPoolSize connections, regardless of pod count
+#
+# Connection flow:
+#   processing-service (HikariCP pool) → pgbouncer-service:5432 → postgres:5432
+#
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-pgbouncer
+  labels:
+    app: {{ .Release.Name }}-pgbouncer
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ .Release.Name }}-pgbouncer
+  ports:
+    - name: pgbouncer
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-pgbouncer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-pgbouncer
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-pgbouncer
+    spec:
+      {{- include &quot;video-streaming.pod-scheduling&quot; .Values.scheduling.infra | nindent 6 }}
+      initContainers:
+        {{- include &quot;video-streaming.wait-for&quot; (dict &quot;name&quot; &quot;postgres&quot; &quot;host&quot; (printf &quot;%s-postgres&quot; .Release.Name) &quot;port&quot; &quot;5432&quot;) | nindent 8 }}
+      containers:
+        - name: pgbouncer
+          image: &quot;{{ .Values.pgbouncer.image.repository }}:{{ .Values.pgbouncer.image.tag }}&quot;
+          imagePullPolicy: {{ .Values.pgbouncer.image.pullPolicy | default &quot;IfNotPresent&quot; }}
+          ports:
+            - containerPort: 5432
+              name: pgbouncer
+          env:
+            # ── Upstream Postgres ──────────────────────────────────────────────
+            - name: DB_HOST
+              value: {{ printf &quot;%s-postgres&quot; .Release.Name | quote }}
+            - name: DB_PORT
+              value: &quot;5432&quot;
+            - name: DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-config
+                  key: PG_DB
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  REDACTED {{ .Release.Name }}-secrets
+                  key: POSTGRES_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  REDACTED {{ .Release.Name }}-secrets
+                  key: POSTGRES_PASSWORD
+            # ── PgBouncer tuning ───────────────────────────────────────────────
+            # TRANSACTION mode: connection is released back to the pool after each
+            # transaction — ideal for short-lived queries with no session state.
+            - name: POOL_MODE
+              value: &quot;transaction&quot;
+            # Real Postgres connections kept open by PgBouncer.
+            - name: DEFAULT_POOL_SIZE
+              value: {{ .Values.pgbouncer.serverPoolSize | quote }}
+            - name: MIN_POOL_SIZE
+              value: {{ .Values.pgbouncer.minPoolSize | quote }}
+            # Max inbound connections from all app pods combined.
+            - name: MAX_CLIENT_CONN
+              value: {{ .Values.pgbouncer.maxClientConn | quote }}
+            - name: SERVER_IDLE_TIMEOUT
+              value: &quot;300&quot;
+            - name: AUTH_TYPE
+              value: &quot;scram-sha-256&quot;
+          livenessProbe:
+            tcpSocket:
+              port: 5432
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: 5432
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: {{ .Values.pgbouncer.resources.requests.cpu | quote }}
+              memory: {{ .Values.pgbouncer.resources.requests.memory | quote }}
+            limits:
+              cpu: {{ .Values.pgbouncer.resources.limits.cpu | quote }}
+              memory: {{ .Values.pgbouncer.resources.limits.memory | quote }}
+{{- end }}
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

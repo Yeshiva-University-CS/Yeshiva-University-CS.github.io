@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">General-4020</a> / <a href="../index.html">Distributed Trade Service</a> / <a href="index.html">group-t1</a> / <span>scope.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="scope.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="project-description">Project Description</h1>
+<p>The ClientBlotterService is built to provide clients with a realtime view of their current holdings, including shares, share prices, and market values. The system is distributed, fault tolerant, and resilient, enabling constant, reliable access, even in case of failure. The system is also simple and easy to use</p>
+<h1 id="project-objectives">Project Objectives</h1>
+<ul>
+<li>Provide a constantly updating view of a client's holdings<ul>
+<li>200ms latency<ul>
+<li>(Phase 2) 50ms latency</li>
+</ul>
+</li>
+</ul>
+</li>
+<li>Provide a distributed system that continues to function in case of failure</li>
+<li>Filter and route Kafka messages based on client ID</li>
+<li>Provide a simple, intuitive UI and UX</li>
+</ul>
+<h1 id="features">Features</h1>
+<ul>
+<li><strong>Realtime</strong>: Updates are streamed to clients in real time</li>
+<li><strong>Distributed</strong>: Each service is made up of multiple identical machines, allowing for availability, scalability, fault tolerance, and reliability</li>
+<li><strong>Market Value</strong>: Clients receive their current market share for each of their holdings</li>
+<li><strong>Automatic Reconnect</strong>: In case the client is disconnected, automatic reconnect/reroute will be attempted automatically</li>
+<li><strong>Minimal Client Involvement</strong>: Client input should be minimally necessary</li>
+<li><strong>Multi-User, Single Account</strong>: Multiple users can access the same account and all will receive the same realtime view of the data</li>
+</ul>
+<h2 id="use-cases">Use Cases</h2>
+<ul>
+<li><strong>Live View</strong>:<ul>
+<li>The client simply supplies their clientId and updates will be shown in realtime, including new trades and price changes<ul>
+<li>The client begins by navigating to the URL of the HaProxy instance. They will then be routed to an API Gateway instance, which will return a login page</li>
+<li>The client will supply their clientId, which will be returned to the gateway</li>
+<li>The gateway will use the supplied clientId to determine which BlotterService machine to route the client to.<ul>
+<li>If another user is accessing the same account on another BlotterService machine, the new user will be serviced by the same  machine.</li>
+<li>Otherwise, the user will be routed to a random BlotterService node</li>
+</ul>
+</li>
+<li>The webpage returned to the client will initiate a connection to the supplied BlotterService node, opening a channel for realtime updates.<ul>
+<li>This connection will remain open until the client closes the window or the BlotterService node fails (see below)</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+<li></li>
+</ul>
+<h2 id="failure-scenarios">Failure Scenarios</h2>
+<ul>
+<li><strong>Gateway Failure</strong>
+    If an API Gateway instance fails, HaProxy will simply route new clients to other API Gateway instances</li>
+<li><strong>BlotterService Failure</strong>
+    In case of a BlotterService instance failure, all clients will be disconnected from the machine servicing them and an automatic reconnect will be attempted. The API Gateway will ensure that no clients are routed to the disabled machine(s)</li>
+<li><strong>ClientDataRoutingService Failure</strong>
+    The Kafka topic the ClientDataRoutingService consumes from is partitioned, to enable division of the topic between machines. Accordingly, a ClientDataRoutingService instance is always kept ready in a "cold" state, in case of failure. In such a case, the "cold" machine will take over the partition of the ClientDataRoutingService node that went down, ensuring the continued, uninterrupted functioning of the system.</li>
+<li><strong>Client Disconnect</strong>
+    If the client is disconnected from the BlotterService node servicing it, reconnection will be attempted from the client and server side automatically</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

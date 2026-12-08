@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../index.html">processing-service</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">distributed26</a> / <a href="../index.html">videostreaming</a> / <a href="index.html">processing</a> / <span>ProcessingServiceApplication.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">673 lines · 30.2 KB · <a href="ProcessingServiceApplication.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.processing;
+
+import com.distributed26.videostreaming.processing.db.ProcessingDataSource;
+import com.distributed26.videostreaming.processing.db.ProcessingUploadTaskRepository;
+import com.distributed26.videostreaming.processing.db.ProcessingTaskClaimRepository;
+import com.distributed26.videostreaming.processing.db.TranscodedSegmentStatusRepository;
+import com.distributed26.videostreaming.processing.db.VideoProcessingRepository;
+import com.zaxxer.hikari.HikariDataSource;
+import com.distributed26.videostreaming.processing.runtime.LocalSpoolUploadWorkerPool;
+import com.distributed26.videostreaming.processing.runtime.ProcessingRuntime;
+import com.distributed26.videostreaming.processing.runtime.StartupRecoveryService;
+import com.distributed26.videostreaming.shared.config.StorageConfig;
+import com.distributed26.videostreaming.shared.jobs.Worker;
+import com.distributed26.videostreaming.shared.jobs.WorkerStatus;
+import com.distributed26.videostreaming.shared.upload.RabbitMQDevLogPublisher;
+import com.distributed26.videostreaming.shared.upload.RabbitMQStatusEventBus;
+import com.distributed26.videostreaming.shared.upload.RabbitMQTranscodeTaskBus;
+import com.distributed26.videostreaming.shared.storage.ObjectStorageClient;
+import com.distributed26.videostreaming.shared.storage.S3StorageClient;
+import com.distributed26.videostreaming.shared.upload.StatusEventBus;
+import com.distributed26.videostreaming.shared.upload.TranscodeTaskBus;
+import com.distributed26.videostreaming.shared.upload.events.JobEvent;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeProgressEvent;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeSegmentState;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeTaskEvent;
+import com.distributed26.videostreaming.shared.upload.events.UploadFailedEvent;
+import com.distributed26.videostreaming.shared.upload.events.UploadMetaEvent;
+import io.github.cdimascio.dotenv.Dotenv;
+import io.javalin.Javalin;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+/**
+ * Entry point for the processing service.
+ *
+ * &lt;p&gt;Consumes one transcode task per RabbitMQ message and executes that work on
+ * a local worker pool. Each task represents one ({@code chunk × profile})
+ * combination, so different profiles for the same source chunk may run on
+ * different containers. {@link UploadMetaEvent}s still arrive on the status
+ * stream and are used only for manifest readiness checks.
+ */
+public class ProcessingServiceApplication {
+    private static final Logger LOGGER = LogManager.getLogger(ProcessingServiceApplication.class);
+    private static final String DEV_LOG_SERVICE = &quot;Processing-service&quot;;
+    private static final String MANIFEST_PROCESSOR_EXECUTOR_NAME = &quot;AbrManifestGenerator&quot;;
+    private static final long DEFAULT_CLAIM_STALE_MILLIS = 10_000L;
+    private static final long DEFAULT_RECOVERY_RECONCILIATION_MILLIS = 15_000L;
+    private static final long DEFAULT_RECOVERY_QUEUED_STALE_MILLIS = 45_000L;
+    private static final int RECOVERY_LOCK_KEY_1 = 267026;
+    private static final int RECOVERY_LOCK_KEY_2 = 1;
+    private static volatile ExecutorService uploadExecutorRef;
+    private static volatile ProcessingRuntime runtimeRef;
+    private static volatile Thread bucketEnsureThread;
+
+    static final TranscodingProfile[] PROFILES = {
+        TranscodingProfile.LOW,
+        TranscodingProfile.MEDIUM,
+        TranscodingProfile.HIGH
+    };
+
+    public static void main(String[] args) throws Exception {
+        Dotenv dotenv = Dotenv.configure().directory(&quot;./&quot;).ignoreIfMissing().load();
+        RabbitMQDevLogPublisher devLogPublisher = createDevLogPublisher();
+        boolean devLogPublisherOwnedByShutdownHook = false;
+        try {
+            // Storage
+            StorageConfig storageConfig = new StorageConfig(
+                    getEnvOrDotenv(dotenv, &quot;MINIO_ENDPOINT&quot;,    &quot;http://localhost:9000&quot;),
+                    getEnvOrDotenv(dotenv, &quot;MINIO_ACCESS_KEY&quot;,  &quot;REDACTED&quot;),
+                    getEnvOrDotenv(dotenv, &quot;MINIO_SECRET_KEY&quot;,  &quot;REDACTED&quot;),
+                    getEnvOrDotenv(dotenv, &quot;MINIO_BUCKET_NAME&quot;, &quot;uploads&quot;),
+                    getEnvOrDotenv(dotenv, &quot;MINIO_REGION&quot;,      &quot;us-east-1&quot;)
+            );
+            ObjectStorageClient storageClient = new S3StorageClient(storageConfig);
+
+            StatusEventBus statusEventBus = RabbitMQStatusEventBus.fromEnv();
+            TranscodeTaskBus transcodeTaskBus = RabbitMQTranscodeTaskBus.fromEnv();
+            AbrManifestService manifestService = new AbrManifestService(
+                    storageClient,
+                    Integer.parseInt(getEnvOrDotenv(dotenv, &quot;ABR_MANIFEST_WAIT_SECONDS&quot;, &quot;120&quot;))
+            );
+            ExecutorService manifestExecutor = Executors.newSingleThreadExecutor(
+                    r -&gt; new Thread(r, MANIFEST_PROCESSOR_EXECUTOR_NAME)
+            );
+            LOGGER.info(&quot;RabbitMQ status/task buses connected&quot;);
+            publishDevLogInfo(devLogPublisher, &quot;Processing service connected to RabbitMQ&quot;);
+
+            // Executor threads run one transcode task at a time. The executor&#x27;s internal queue
+            // is now the local buffer between RabbitMQ intake and FFmpeg execution.
+            // Default: 3/4 of available processors (leaves headroom for uploaders, GC, OS).
+            int availableCpus = Runtime.getRuntime().availableProcessors();
+            int dynamicDefault = Math.max(1, (availableCpus * 3) / 4);
+            int poolSize = Integer.parseInt(getEnvOrDotenv(dotenv, &quot;WORKER_POOL_SIZE&quot;, String.valueOf(dynamicDefault)));
+            LOGGER.info(&quot;Detected {} available CPU(s); transcoding worker pool size = {} (default would be {})&quot;,
+                    availableCpus, poolSize, dynamicDefault);
+            TranscodedSegmentStatusRepository transcodeStatusRepository;
+            VideoProcessingRepository videoProcessingRepository;
+            ProcessingUploadTaskRepository processingUploadTaskRepository;
+            ProcessingTaskClaimRepository processingTaskClaimRepository;
+            HikariDataSource sharedDataSource;
+            try {
+                sharedDataSource = ProcessingDataSource.create();
+                LOGGER.info(&quot;Postgres connection pool created (maxPoolSize={})&quot;,
+                        sharedDataSource.getMaximumPoolSize());
+            } catch (IllegalStateException e) {
+                LOGGER.warn(&quot;Postgres not configured — all DB-backed features disabled: {}&quot;, e.getMessage());
+                sharedDataSource = null;
+            }
+            transcodeStatusRepository        = sharedDataSource != null ? createTranscodeStatusRepository(sharedDataSource)        : null;
+            videoProcessingRepository        = sharedDataSource != null ? createVideoProcessingRepository(sharedDataSource)        : null;
+            processingUploadTaskRepository   = sharedDataSource != null ? createProcessingUploadTaskRepository(sharedDataSource)   : null;
+            processingTaskClaimRepository    = sharedDataSource != null ? createProcessingTaskClaimRepository(sharedDataSource)    : null;
+            final HikariDataSource dataSourceToClose = sharedDataSource;
+            Path localUploadSpoolRoot = initializeSpoolRoot(getEnvOrDotenv(dotenv, &quot;PROCESSING_SPOOL_ROOT&quot;, &quot;processing-spool&quot;));
+            String processorInstanceId = getEnvOrDotenv(dotenv, &quot;HOSTNAME&quot;, &quot;processing-service&quot;);
+            long claimStaleMillis = Long.parseLong(getEnvOrDotenv(
+                    dotenv,
+                    &quot;PROCESSING_TASK_CLAIM_STALE_MILLIS&quot;,
+                    String.valueOf(DEFAULT_CLAIM_STALE_MILLIS)
+            ));
+            long recoveryReconciliationMillis = Long.parseLong(getEnvOrDotenv(
+                    dotenv,
+                    &quot;PROCESSING_RECOVERY_RECONCILIATION_MILLIS&quot;,
+                    String.valueOf(DEFAULT_RECOVERY_RECONCILIATION_MILLIS)
+            ));
+            long recoveryQueuedStaleMillis = Long.parseLong(getEnvOrDotenv(
+                    dotenv,
+                    &quot;PROCESSING_RECOVERY_QUEUED_STALE_MILLIS&quot;,
+                    String.valueOf(DEFAULT_RECOVERY_QUEUED_STALE_MILLIS)
+            ));
+            boolean reconcileCompletedVideos = Boolean.parseBoolean(getEnvOrDotenv(
+                    dotenv,
+                    &quot;PROCESSING_RECOVER_COMPLETED_VIDEOS&quot;,
+                    &quot;false&quot;
+            ));
+            ProcessingRuntime runtime = new ProcessingRuntime(
+                    transcodeStatusRepository,
+                    videoProcessingRepository,
+                    processingUploadTaskRepository,
+                    processingTaskClaimRepository,
+                    statusEventBus,
+                    transcodeTaskBus,
+                    manifestService,
+                    manifestExecutor,
+                    localUploadSpoolRoot,
+                    processorInstanceId,
+                    claimStaleMillis
+            );
+            runtimeRef = runtime;
+            if (videoProcessingRepository != null) {
+                try {
+                    videoProcessingRepository.findVideoIdsByStatus(&quot;FAILED&quot;).forEach(runtime::markVideoFailed);
+                } catch (Exception e) {
+                    LOGGER.warn(&quot;Failed to preload failed videos into processing runtime&quot;, e);
+                }
+            }
+            List&lt;Worker&gt; workers = createWorkers(poolSize);
+            Map&lt;Thread, Worker&gt; workersByThread = new ConcurrentHashMap&lt;&gt;();
+            ThreadPoolExecutor taskExecutor = createTaskExecutor(poolSize, workers, workersByThread);
+            taskExecutor.prestartAllCoreThreads();
+            LOGGER.info(&quot;Started {} transcoding worker(s)&quot;, poolSize);
+
+            if (processingUploadTaskRepository == null) {
+                throw new IllegalStateException(&quot;Processing upload queue requires Postgres configuration&quot;);
+            }
+            if (localUploadSpoolRoot == null) {
+                throw new IllegalStateException(&quot;Processing upload spool could not be initialized&quot;);
+            }
+            int resetUploads = processingUploadTaskRepository.resetUploadingTasks();
+            if (resetUploads &gt; 0) {
+                LOGGER.info(&quot;Reset {} local upload task(s) from UPLOADING to PENDING during startup&quot;, resetUploads);
+            }
+
+            // Register listeners BEFORE recovery so that any tasks published to RabbitMQ
+            // (by recovery or already sitting in the queue) are consumed by the listener
+            // instead of being ack&#x27;d into the void by the empty-listener fast path.
+            transcodeTaskBus.subscribe(ev -&gt; runtime.submitTranscodeTask(ev, taskExecutor, storageClient, workersByThread, PROFILES));
+            statusEventBus.subscribeAll(runtime::onStatusEvent);
+
+            StartupRecoveryService startupRecovery = new StartupRecoveryService(
+                    PROFILES,
+                    runtime,
+                    reconcileCompletedVideos,
+                    recoveryQueuedStaleMillis
+            );
+            startBucketEnsureThread(
+                    storageClient,
+                    startupRecovery,
+                    localUploadSpoolRoot,
+                    dataSourceToClose,
+                    devLogPublisher,
+                    recoveryReconciliationMillis
+            );
+
+            int pendingUploads = processingUploadTaskRepository.countByState(&quot;PENDING&quot;);
+            if (pendingUploads &gt; 0) {
+                LOGGER.info(&quot;Upload queue has {} PENDING task(s) ready for upload workers&quot;, pendingUploads);
+            }
+
+            int uploadWorkerCount = Integer.parseInt(getEnvOrDotenv(dotenv, &quot;LOCAL_UPLOAD_WORKER_COUNT&quot;, &quot;2&quot;));
+            long uploadPollMillis = Long.parseLong(getEnvOrDotenv(dotenv, &quot;LOCAL_UPLOAD_POLL_MILLIS&quot;, &quot;500&quot;));
+            long uploadClaimTimeoutMillis = Long.parseLong(getEnvOrDotenv(dotenv, &quot;LOCAL_UPLOAD_CLAIM_TIMEOUT_MILLIS&quot;, &quot;60000&quot;));
+            ExecutorService uploadExecutor = new LocalSpoolUploadWorkerPool(PROFILES, runtime, devLogPublisher).startUploadWorkers(
+                    uploadWorkerCount,
+                    uploadPollMillis,
+                    uploadClaimTimeoutMillis,
+                    storageClient
+            );
+            uploadExecutorRef = uploadExecutor;
+
+
+            LOGGER.info(&quot;Processing service ready — waiting for transcode tasks...&quot;);
+            publishDevLogInfo(devLogPublisher, &quot;Processing service ready for transcode tasks&quot;);
+
+            int port = Integer.parseInt(getEnvOrDotenv(dotenv, &quot;PROCESSING_PORT&quot;, &quot;8082&quot;));
+            startApp(port, workers, taskExecutor);
+
+            Runtime.getRuntime().addShutdownHook(new Thread(() -&gt; {
+                LOGGER.info(&quot;Shutdown: stopping workers...&quot;);
+                taskExecutor.shutdownNow();
+                workers.forEach(worker -&gt; worker.setStatus(WorkerStatus.OFFLINE));
+                manifestExecutor.shutdownNow();
+                if (uploadExecutorRef != null) {
+                    uploadExecutorRef.shutdownNow();
+                    uploadExecutorRef = null;
+                }
+                if (bucketEnsureThread != null) {
+                    bucketEnsureThread.interrupt();
+                    bucketEnsureThread = null;
+                }
+                resetState();
+                try { transcodeTaskBus.close(); } catch (Exception e) { LOGGER.warn(&quot;Error closing transcode task bus&quot;, e); }
+                try { statusEventBus.close(); } catch (Exception e) { LOGGER.warn(&quot;Error closing status event bus&quot;, e); }
+                try { storageClient.close(); } catch (Exception e) { LOGGER.warn(&quot;Error closing storage client&quot;, e); }
+                if (dataSourceToClose != null) {
+                    try { dataSourceToClose.close(); } catch (Exception e) { LOGGER.warn(&quot;Error closing DB connection pool&quot;, e); }
+                }
+                closeDevLogPublisher(devLogPublisher);
+            }));
+            devLogPublisherOwnedByShutdownHook = true;
+
+            Thread.currentThread().join();
+        } finally {
+            if (!devLogPublisherOwnedByShutdownHook) {
+                closeDevLogPublisher(devLogPublisher);
+            }
+        }
+    }
+
+    /**
+     * Creates the Javalin app with health and worker-status endpoints.
+     * Mirrors the {@code createUploadApp} / {@code createStatusApp} factory pattern
+     * in the upload service.
+     */
+    static Javalin createApp(List&lt;Worker&gt; workers, ThreadPoolExecutor taskExecutor) {
+        ensureLogsDirectory();
+        Javalin app = Javalin.create();
+
+        app.before(ctx -&gt; {
+            ctx.header(&quot;Access-Control-Allow-Origin&quot;, &quot;*&quot;);
+            ctx.header(&quot;Access-Control-Allow-Methods&quot;, &quot;GET, OPTIONS&quot;);
+            ctx.header(&quot;Access-Control-Allow-Headers&quot;, &quot;Content-Type&quot;);
+        });
+        app.options(&quot;/*&quot;, ctx -&gt; ctx.status(204));
+
+        // GET /health — liveness probe used by Docker and load balancers
+        app.get(&quot;/health&quot;, ctx -&gt; ctx.json(java.util.Map.of(&quot;status&quot;, &quot;ok&quot;)));
+
+        // GET /workers — worker pool snapshot for operational visibility
+        app.get(&quot;/workers&quot;, ctx -&gt; {
+            var snapshot = workers.stream().map(w -&gt; java.util.Map.of(
+                    &quot;id&quot;,     w.getId(),
+                    &quot;status&quot;, w.getStatus().name()
+            )).toList();
+            ctx.json(java.util.Map.of(
+                    &quot;workers&quot;,   snapshot,
+                    &quot;queued&quot;,    taskExecutor.getQueue().size()
+            ));
+        });
+
+        return app;
+    }
+
+    static void startApp(int port, List&lt;Worker&gt; workers, ThreadPoolExecutor taskExecutor) {
+        Javalin app = createApp(workers, taskExecutor);
+        LOGGER.info(&quot;Starting processing HTTP server on port {}&quot;, port);
+        app.start(port);
+    }
+
+    private static void ensureLogsDirectory() {
+        try {
+            java.nio.file.Files.createDirectories(java.nio.file.Path.of(&quot;logs&quot;));
+        } catch (java.io.IOException e) {
+            LOGGER.warn(&quot;Failed to create logs directory&quot;, e);
+        }
+    }
+
+    private static void startBucketEnsureThread(
+            ObjectStorageClient storageClient,
+            StartupRecoveryService startupRecovery,
+            Path localUploadSpoolRoot,
+            RabbitMQDevLogPublisher devLogPublisher,
+            long recoveryReconciliationMillis
+    ) {
+        startBucketEnsureThread(
+                storageClient,
+                startupRecovery,
+                localUploadSpoolRoot,
+                null,
+                devLogPublisher,
+                recoveryReconciliationMillis
+        );
+    }
+
+    private static void startBucketEnsureThread(
+            ObjectStorageClient storageClient,
+            StartupRecoveryService startupRecovery,
+            Path localUploadSpoolRoot,
+            HikariDataSource recoveryLockDataSource,
+            RabbitMQDevLogPublisher devLogPublisher,
+            long recoveryReconciliationMillis
+    ) {
+        Thread priorThread = bucketEnsureThread;
+        if (priorThread != null &amp;&amp; priorThread.isAlive()) {
+            priorThread.interrupt();
+        }
+
+        Thread thread = new Thread(() -&gt; runBucketEnsureLoop(
+                storageClient,
+                startupRecovery,
+                localUploadSpoolRoot,
+                recoveryLockDataSource,
+                devLogPublisher,
+                recoveryReconciliationMillis
+        ), &quot;processing-bucket-ensure&quot;);
+        thread.setDaemon(true);
+        bucketEnsureThread = thread;
+        thread.start();
+    }
+
+    private static void runBucketEnsureLoop(
+            ObjectStorageClient storageClient,
+            StartupRecoveryService startupRecovery,
+            Path localUploadSpoolRoot,
+            HikariDataSource recoveryLockDataSource,
+            RabbitMQDevLogPublisher devLogPublisher,
+            long recoveryReconciliationMillis
+    ) {
+        long delayMillis = 500L;
+        long normalizedRecoveryReconciliationMillis = Math.max(1_000L, recoveryReconciliationMillis);
+        boolean waitingForStorage = false;
+        boolean storageReady = false;
+        while (!Thread.currentThread().isInterrupted()) {
+            try {
+                storageClient.ensureBucketExists();
+                if (!storageReady) {
+                    LOGGER.info(&quot;Storage ready — bucket ensure completed&quot;);
+                }
+                if (waitingForStorage) {
+                    publishDevLogInfo(devLogPublisher, &quot;MinIO recovered; processing service resumed startup recovery&quot;);
+                } else if (!storageReady) {
+                    publishDevLogInfo(devLogPublisher, &quot;Processing service storage ready&quot;);
+                }
+                waitingForStorage = false;
+                storageReady = true;
+                delayMillis = 500L;
+
+                startupRecovery.recoverOrphanedSpoolFiles(storageClient, localUploadSpoolRoot);
+                runIncompleteVideoRecoveryIfLockAcquired(recoveryLockDataSource, startupRecovery, storageClient);
+                Thread.sleep(normalizedRecoveryReconciliationMillis);
+            } catch (RuntimeException e) {
+                storageReady = false;
+                if (!waitingForStorage) {
+                    waitingForStorage = true;
+                    LOGGER.warn(&quot;MinIO unavailable during processing startup; continuing and retrying bucket ensure&quot;, e);
+                    publishDevLogWarn(devLogPublisher, &quot;MinIO is down, continuing to process and polling for restart&quot;);
+                } else {
+                    LOGGER.warn(&quot;Retrying processing startup bucket ensure in {} ms&quot;, delayMillis, e);
+                }
+                try {
+                    Thread.sleep(delayMillis);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    bucketEnsureThread = null;
+                    return;
+                }
+                delayMillis = Math.min(30_000L, delayMillis * 2);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                bucketEnsureThread = null;
+                return;
+            } catch (Exception e) {
+                LOGGER.warn(&quot;Unexpected failure in processing startup recovery/reconciliation loop&quot;, e);
+                try {
+                    Thread.sleep(normalizedRecoveryReconciliationMillis);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    bucketEnsureThread = null;
+                    return;
+                }
+            }
+        }
+        bucketEnsureThread = null;
+    }
+
+    private static void runIncompleteVideoRecoveryIfLockAcquired(
+            HikariDataSource recoveryLockDataSource,
+            StartupRecoveryService startupRecovery,
+            ObjectStorageClient storageClient
+    ) {
+        if (recoveryLockDataSource == null) {
+            startupRecovery.recoverIncompleteVideos(storageClient);
+            return;
+        }
+
+        try (Connection conn = recoveryLockDataSource.getConnection()) {
+            conn.setAutoCommit(false);
+            if (!tryRecoveryLock(conn)) {
+                conn.rollback();
+                LOGGER.debug(&quot;Skipping incomplete video recovery because another processing pod holds the recovery lock&quot;);
+                return;
+            }
+            try {
+                startupRecovery.recoverIncompleteVideos(storageClient);
+                conn.commit();
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Failed to run locked incomplete video recovery&quot;, e);
+        }
+    }
+
+    private static boolean tryRecoveryLock(Connection conn) throws java.sql.SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(&quot;SELECT pg_try_advisory_xact_lock(?, ?)&quot;)) {
+            ps.setInt(1, RECOVERY_LOCK_KEY_1);
+            ps.setInt(2, RECOVERY_LOCK_KEY_2);
+            try (var rs = ps.executeQuery()) {
+                return rs.next() &amp;&amp; rs.getBoolean(1);
+            }
+        }
+    }
+
+    private static RabbitMQDevLogPublisher createDevLogPublisher() {
+        try {
+            return RabbitMQDevLogPublisher.fromEnv();
+        } catch (RuntimeException e) {
+            LOGGER.warn(&quot;Failed to initialize dev log publisher&quot;, e);
+            return null;
+        }
+    }
+
+    private static void publishDevLogInfo(RabbitMQDevLogPublisher publisher, String message) {
+        if (publisher == null) {
+            return;
+        }
+        try {
+            publisher.publishInfo(DEV_LOG_SERVICE, message);
+        } catch (RuntimeException e) {
+            LOGGER.warn(&quot;Failed to publish processing dev log info message={}&quot;, message, e);
+        }
+    }
+
+    private static void publishDevLogError(RabbitMQDevLogPublisher publisher, String message) {
+        if (publisher == null) {
+            return;
+        }
+        try {
+            publisher.publishError(DEV_LOG_SERVICE, message);
+        } catch (RuntimeException e) {
+            LOGGER.warn(&quot;Failed to publish processing dev log error message={}&quot;, message, e);
+        }
+    }
+
+    private static void publishDevLogWarn(RabbitMQDevLogPublisher publisher, String message) {
+        if (publisher == null) {
+            return;
+        }
+        try {
+            publisher.publishWarn(DEV_LOG_SERVICE, message);
+        } catch (RuntimeException e) {
+            LOGGER.warn(&quot;Failed to publish processing dev log warning message={}&quot;, message, e);
+        }
+    }
+
+    private static void closeDevLogPublisher(RabbitMQDevLogPublisher publisher) {
+        if (publisher == null) {
+            return;
+        }
+        try {
+            publisher.close();
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Error closing dev log publisher&quot;, e);
+        }
+    }
+
+    private static String getEnvOrDotenv(Dotenv dotenv, String key, String defaultValue) {
+        String envVal = System.getenv(key);
+        if (envVal != null &amp;&amp; !envVal.isBlank()) { return envVal; }
+        String dotenvVal = dotenv.get(key);
+        return (dotenvVal == null || dotenvVal.isBlank()) ? defaultValue : dotenvVal;
+    }
+
+    /** Clears accumulated per-video state. Package-private for use in tests only. */
+    static void resetState() {
+        ProcessingRuntime runtime = runtimeRef;
+        runtimeRef = null;
+        if (runtime != null) {
+            runtime.resetForTests();
+        }
+    }
+
+    private static List&lt;Worker&gt; createWorkers(int poolSize) {
+        List&lt;Worker&gt; workers = new ArrayList&lt;&gt;(poolSize);
+        java.time.Instant now = java.time.Instant.now();
+        for (int i = 0; i &lt; poolSize; i++) {
+            workers.add(new Worker(&quot;worker-&quot; + i, now));
+        }
+        return Collections.unmodifiableList(workers);
+    }
+
+    private static ThreadPoolExecutor createTaskExecutor(int poolSize, List&lt;Worker&gt; workers, Map&lt;Thread, Worker&gt; workersByThread) {
+        ThreadFactory factory = new ThreadFactory() {
+            private int index = 0;
+
+            @Override
+            public synchronized Thread newThread(Runnable runnable) {
+                Worker worker = workers.get(index);
+                Thread thread = new Thread(runnable, &quot;processing-worker-&quot; + index);
+                workersByThread.put(thread, worker);
+                index++;
+                return thread;
+            }
+        };
+        return new ThreadPoolExecutor(
+                poolSize,
+                poolSize,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue&lt;&gt;(),
+                factory
+        );
+    }
+
+
+    private static TranscodedSegmentStatusRepository createTranscodeStatusRepository(HikariDataSource ds) {
+        try {
+            return new TranscodedSegmentStatusRepository(ds);
+        } catch (RuntimeException e) {
+            LOGGER.warn(&quot;Postgres not configured; transcoding progress disabled: {}&quot;, e.getMessage());
+            return null;
+        }
+    }
+
+    private static VideoProcessingRepository createVideoProcessingRepository(HikariDataSource ds) {
+        try {
+            return new VideoProcessingRepository(ds);
+        } catch (IllegalStateException e) {
+            LOGGER.warn(&quot;Postgres not configured; video metadata lookups disabled: {}&quot;, e.getMessage());
+            return null;
+        }
+    }
+
+    private static ProcessingUploadTaskRepository createProcessingUploadTaskRepository(HikariDataSource ds) {
+        try {
+            return new ProcessingUploadTaskRepository(ds);
+        } catch (IllegalStateException e) {
+            LOGGER.warn(&quot;Postgres not configured; cannot start local upload queue: {}&quot;, e.getMessage());
+            return null;
+        }
+    }
+
+    private static ProcessingTaskClaimRepository createProcessingTaskClaimRepository(HikariDataSource ds) {
+        try {
+            return new ProcessingTaskClaimRepository(ds);
+        } catch (IllegalStateException e) {
+            LOGGER.warn(&quot;Postgres not configured; cannot track processing task claims: {}&quot;, e.getMessage());
+            return null;
+        }
+    }
+
+    private static Path initializeSpoolRoot(String rawPath) {
+        try {
+            Path path = Path.of(rawPath).toAbsolutePath().normalize();
+            Files.createDirectories(path);
+            LOGGER.info(&quot;Local processing upload spool ready: {}&quot;, path);
+            return path;
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Failed to initialize local processing upload spool &#x27;{}&#x27;&quot;,
+                    rawPath, e);
+            return null;
+        }
+    }
+
+    /**
+     * Spawns a daemon thread that retries {@code ensureBucketExists()} with
+     * exponential backoff until it succeeds. Called only when the synchronous
+     * startup check fails (MinIO unreachable). Without this, a truly missing
+     * bucket (fresh deployment) would cause every subsequent S3 operation to hit
+     * {@code NoSuchBucketException} (404) — which {@code ResilientStorageClient}
+     * treats as non-transient and fails immediately.
+     *
+     * @return the background thread, so the shutdown hook can interrupt it
+     */
+    private static Thread startBucketEnsureBackground(S3StorageClient rawClient, String bucketName,
+                                                      long initialDelayMs, long maxDelayMs) {
+        Thread t = new Thread(() -&gt; {
+            long delay = initialDelayMs;
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    LOGGER.info(&quot;Background bucket-ensure thread interrupted — shutting down&quot;);
+                    return;
+                }
+                try {
+                    rawClient.ensureBucketExists();
+                    LOGGER.info(&quot;Background bucket check succeeded — bucket &#x27;{}&#x27; is ready&quot;, bucketName);
+                    bucketEnsureThread = null;
+                    return;
+                } catch (Exception e) {
+                    LOGGER.warn(&quot;Background bucket check for &#x27;{}&#x27; still failing — next retry in {} ms: {}&quot;,
+                            bucketName, Math.min(maxDelayMs, delay * 2), e.toString());
+                    delay = Math.min(maxDelayMs, delay * 2);
+                }
+            }
+        }, &quot;bucket-ensure-bg&quot;);
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+
+    static void onStatusEvent(JobEvent event, AbrManifestService manifestService, ExecutorService manifestExecutor) {
+        ProcessingRuntime runtime = runtime();
+        if (manifestService != null) {
+            runtime.setManifestServiceRef(manifestService);
+        }
+        if (manifestExecutor != null) {
+            runtime.setManifestExecutorRef(manifestExecutor);
+        }
+        runtime.onStatusEvent(event);
+    }
+
+    static TranscodingTask onTranscodeTaskEvent(TranscodeTaskEvent taskEvent) {
+        if (runtimeRef == null) {
+            runtimeRef = new ProcessingRuntime(null, null, null, null, null, null, null, null, null, null);
+        }
+        return runtimeRef.onTranscodeTaskEvent(taskEvent, PROFILES);
+    }
+
+    static ProcessingRuntime runtime() {
+        if (runtimeRef == null) {
+            runtimeRef = new ProcessingRuntime(null, null, null, null, null, null, null, null, null, null);
+        }
+        return runtimeRef;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

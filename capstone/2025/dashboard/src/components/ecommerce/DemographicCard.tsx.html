@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>dashboard · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="dashboard · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2025 archive</a> / <a href="../../../repo-files.html">dashboard</a> / <a href="../../index.html">src</a> / <a href="../index.html">components</a> / <a href="index.html">ecommerce</a> / <span>DemographicCard.tsx</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/dashboard</code>, commit <code>5cc9b9ade3e8</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">114 lines · 4.6 KB · <a href="DemographicCard.tsx">View raw file</a></p>
+            <pre class="code-view"><code>import { useState } from &quot;react&quot;;
+import { Dropdown } from &quot;../ui/dropdown/Dropdown&quot;;
+import { DropdownItem } from &quot;../ui/dropdown/DropdownItem&quot;;
+import { MoreDotIcon } from &quot;../../icons&quot;;
+import CountryMap from &quot;./CountryMap&quot;;
+
+export default function DemographicCard() {
+  const [isOpen, setIsOpen] = useState(false);
+
+  function toggleDropdown() {
+    setIsOpen(!isOpen);
+  }
+
+  function closeDropdown() {
+    setIsOpen(false);
+  }
+  return (
+    &lt;div className=&quot;rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03] sm:p-6&quot;&gt;
+      &lt;div className=&quot;flex justify-between&quot;&gt;
+        &lt;div&gt;
+          &lt;h3 className=&quot;text-lg font-semibold text-gray-800 dark:text-white/90&quot;&gt;
+            Customers Demographic
+          &lt;/h3&gt;
+          &lt;p className=&quot;mt-1 text-gray-500 text-theme-sm dark:text-gray-400&quot;&gt;
+            Number of customer based on country
+          &lt;/p&gt;
+        &lt;/div&gt;
+        &lt;div className=&quot;relative inline-block&quot;&gt;
+          &lt;button className=&quot;dropdown-toggle&quot; onClick={toggleDropdown}&gt;
+            &lt;MoreDotIcon className=&quot;text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 size-6&quot; /&gt;
+          &lt;/button&gt;
+          &lt;Dropdown
+            isOpen={isOpen}
+            onClose={closeDropdown}
+            className=&quot;w-40 p-2&quot;
+          &gt;
+            &lt;DropdownItem
+              onItemClick={closeDropdown}
+              className=&quot;flex w-full font-normal text-left text-gray-500 rounded-lg hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300&quot;
+            &gt;
+              View More
+            &lt;/DropdownItem&gt;
+            &lt;DropdownItem
+              onItemClick={closeDropdown}
+              className=&quot;flex w-full font-normal text-left text-gray-500 rounded-lg hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300&quot;
+            &gt;
+              Delete
+            &lt;/DropdownItem&gt;
+          &lt;/Dropdown&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div className=&quot;px-4 py-6 my-6 overflow-hidden border border-gary-200 rounded-2xl dark:border-gray-800 sm:px-6&quot;&gt;
+        &lt;div
+          id=&quot;mapOne&quot;
+          className=&quot;mapOne map-btn -mx-4 -my-6 h-[212px] w-[252px] 2xsm:w-[307px] xsm:w-[358px] sm:-mx-6 md:w-[668px] lg:w-[634px] xl:w-[393px] 2xl:w-[554px]&quot;
+        &gt;
+          &lt;CountryMap /&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+
+      &lt;div className=&quot;space-y-5&quot;&gt;
+        &lt;div className=&quot;flex items-center justify-between&quot;&gt;
+          &lt;div className=&quot;flex items-center gap-3&quot;&gt;
+            &lt;div className=&quot;items-center w-full rounded-full max-w-8&quot;&gt;
+              &lt;img src=&quot;./images/country/country-01.svg&quot; alt=&quot;usa&quot; /&gt;
+            &lt;/div&gt;
+            &lt;div&gt;
+              &lt;p className=&quot;font-semibold text-gray-800 text-theme-sm dark:text-white/90&quot;&gt;
+                USA
+              &lt;/p&gt;
+              &lt;span className=&quot;block text-gray-500 text-theme-xs dark:text-gray-400&quot;&gt;
+                2,379 Customers
+              &lt;/span&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+
+          &lt;div className=&quot;flex w-full max-w-[140px] items-center gap-3&quot;&gt;
+            &lt;div className=&quot;relative block h-2 w-full max-w-[100px] rounded-sm bg-gray-200 dark:bg-gray-800&quot;&gt;
+              &lt;div className=&quot;absolute left-0 top-0 flex h-full w-[79%] items-center justify-center rounded-sm bg-brand-500 text-xs font-medium text-white&quot;&gt;&lt;/div&gt;
+            &lt;/div&gt;
+            &lt;p className=&quot;font-medium text-gray-800 text-theme-sm dark:text-white/90&quot;&gt;
+              79%
+            &lt;/p&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+
+        &lt;div className=&quot;flex items-center justify-between&quot;&gt;
+          &lt;div className=&quot;flex items-center gap-3&quot;&gt;
+            &lt;div className=&quot;items-center w-full rounded-full max-w-8&quot;&gt;
+              &lt;img src=&quot;./images/country/country-02.svg&quot; alt=&quot;france&quot; /&gt;
+            &lt;/div&gt;
+            &lt;div&gt;
+              &lt;p className=&quot;font-semibold text-gray-800 text-theme-sm dark:text-white/90&quot;&gt;
+                France
+              &lt;/p&gt;
+              &lt;span className=&quot;block text-gray-500 text-theme-xs dark:text-gray-400&quot;&gt;
+                589 Customers
+              &lt;/span&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+
+          &lt;div className=&quot;flex w-full max-w-[140px] items-center gap-3&quot;&gt;
+            &lt;div className=&quot;relative block h-2 w-full max-w-[100px] rounded-sm bg-gray-200 dark:bg-gray-800&quot;&gt;
+              &lt;div className=&quot;absolute left-0 top-0 flex h-full w-[23%] items-center justify-center rounded-sm bg-brand-500 text-xs font-medium text-white&quot;&gt;&lt;/div&gt;
+            &lt;/div&gt;
+            &lt;p className=&quot;font-medium text-gray-800 text-theme-sm dark:text-white/90&quot;&gt;
+              23%
+            &lt;/p&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

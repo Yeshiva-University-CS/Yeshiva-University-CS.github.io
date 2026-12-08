@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Velocity-Trading</a> / <a href="index.html">k8s</a> / <span>market-maker.yaml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">211 lines · 6.4 KB · <a href="market-maker.yaml">View raw file</a></p>
+            <pre class="code-view"><code># Headless service: gives each MM pod stable DNS mm-N.mm-hs for Hazelcast and
+# leader-&gt;worker forward connections.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mm-hs
+  namespace: market-maker
+spec:
+  clusterIP: None
+  # Peers resolve mm-N.mm-hs for Hazelcast and leader-&gt;worker forward
+  # connections during bootstrap, before any pod is Ready. Without this,
+  # DNS would never publish and the cluster could never form.
+  publishNotReadyAddresses: true
+  selector:
+    app: mm
+  ports:
+    - { name: http,    port: 8080 }
+    - { name: forward, port: 7001 }
+    - { name: hz,      port: 5701 }
+---
+# Per-pod NodePort services so the integration test can address mm-0..mm-6
+# on stable host ports (mirrors the compose 8081..8087 mapping).
+apiVersion: v1
+kind: Service
+metadata:
+  name: mm-0-np
+  namespace: market-maker
+spec:
+  type: NodePort
+  selector:
+    statefulset.kubernetes.io/pod-name: mm-0
+  ports: [{ name: http, port: 8080, targetPort: 8080, nodePort: 30081 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mm-1-np
+  namespace: market-maker
+spec:
+  type: NodePort
+  selector:
+    statefulset.kubernetes.io/pod-name: mm-1
+  ports: [{ name: http, port: 8080, targetPort: 8080, nodePort: 30082 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mm-2-np
+  namespace: market-maker
+spec:
+  type: NodePort
+  selector:
+    statefulset.kubernetes.io/pod-name: mm-2
+  ports: [{ name: http, port: 8080, targetPort: 8080, nodePort: 30083 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mm-3-np
+  namespace: market-maker
+spec:
+  type: NodePort
+  selector:
+    statefulset.kubernetes.io/pod-name: mm-3
+  ports: [{ name: http, port: 8080, targetPort: 8080, nodePort: 30084 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mm-4-np
+  namespace: market-maker
+spec:
+  type: NodePort
+  selector:
+    statefulset.kubernetes.io/pod-name: mm-4
+  ports: [{ name: http, port: 8080, targetPort: 8080, nodePort: 30085 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mm-5-np
+  namespace: market-maker
+spec:
+  type: NodePort
+  selector:
+    statefulset.kubernetes.io/pod-name: mm-5
+  ports: [{ name: http, port: 8080, targetPort: 8080, nodePort: 30086 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mm-6-np
+  namespace: market-maker
+spec:
+  type: NodePort
+  selector:
+    statefulset.kubernetes.io/pod-name: mm-6
+  ports: [{ name: http, port: 8080, targetPort: 8080, nodePort: 30087 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mm
+  namespace: market-maker
+spec:
+  serviceName: mm-hs
+  replicas: 7
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: mm
+  template:
+    metadata:
+      labels:
+        app: mm
+    spec:
+      affinity:
+        # Spread MM pods across cluster nodes when possible (best-effort).
+        # Honors the symbol-sharding rule: each ticker on exactly one MM node.
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: mm
+                topologyKey: kubernetes.io/hostname
+      initContainers:
+        # Block startup until ZK quorum is reachable. Without this the mm app
+        # races zk-0/1/2 (both StatefulSets use podManagementPolicy: Parallel)
+        # and CrashLoops until kubelet backoff happens to land after election.
+        - name: wait-for-zk
+          image: rancher/mirrored-library-busybox:1.37.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              for host in zk-0.zk-hs zk-1.zk-hs zk-2.zk-hs; do
+                until [ &quot;$(echo ruok | nc -w 2 $host 2181 2&gt;/dev/null)&quot; = &quot;imok&quot; ]; do
+                  echo &quot;waiting for $host:2181&quot;
+                  sleep 2
+                done
+              done
+        # Block startup until postgres accepts TCP. JPA services fail-fast on
+        # first connect; without this they CrashLoop until the PVC binds and
+        # postgres becomes Ready.
+        - name: wait-for-postgres
+          image: rancher/mirrored-library-busybox:1.37.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z -w 2 postgres 5432; do
+                echo &quot;waiting for postgres:5432&quot;
+                sleep 2
+              done
+      containers:
+        - name: app
+          image: market-maker:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { containerPort: 8080 }
+            - { containerPort: 7001 }
+            - { containerPort: 5701 }
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: SPRING_PROFILES_ACTIVE
+              # fault-injection is a test-only profile. Including it here
+              # only registers FaultInjector + FaultInjectionController as
+              # beans; the hook stays disarmed (no-op) until the error-case
+              # 10 integration test explicitly POSTs to /test/fault-injection.
+              value: &quot;market-maker-node,production-quote-generator,fault-injection&quot;
+            - name: ZOOKEEPER_CONNECT
+              value: &quot;zk-0.zk-hs:2181,zk-1.zk-hs:2181,zk-2.zk-hs:2181&quot;
+            # Pod-stable DNS used by peers to open the leader-&gt;worker forward.
+            - name: CLUSTER_ADVERTISE_HOST
+              value: &quot;$(POD_NAME).mm-hs.market-maker.svc.cluster.local&quot;
+            # Stable cluster id keyed off the StatefulSet pod name. Survives
+            # ZK session loss because Curator&#x27;s PersistentNode recreates the
+            # member znode at the same path on reconnect.
+            - name: CLUSTER_NODE_ID
+              value: &quot;$(POD_NAME)&quot;
+            - name: HAZELCAST_MEMBERS
+              valueFrom:
+                configMapKeyRef:
+                  name: hazelcast-members
+                  key: members
+          volumeMounts:
+            - name: symbols
+              mountPath: /config
+              readOnly: true
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8080 }
+            initialDelaySeconds: 25
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8080 }
+            initialDelaySeconds: 90
+            periodSeconds: 10
+      volumes:
+        - name: symbols
+          configMap:
+            name: symbols
+            items:
+              - key: symbols.txt
+                path: symbols.txt</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

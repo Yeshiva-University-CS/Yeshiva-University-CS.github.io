@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">upload-service</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">upload</a> / <a href="index.html">upload</a> / <span>UploadServiceApplication.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">566 lines · 23.6 KB · <a href="UploadServiceApplication.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.upload.upload;
+
+import com.distributed26.videostreaming.shared.config.StorageConfig;
+import com.distributed26.videostreaming.shared.storage.ResilientStorageClient;
+import com.distributed26.videostreaming.shared.upload.FailedVideoRegistry;
+import com.distributed26.videostreaming.shared.upload.RabbitMQDevLogReader;
+import com.distributed26.videostreaming.shared.upload.RabbitMQDevLogPublisher;
+import com.distributed26.videostreaming.shared.upload.RabbitMQStatusEventBus;
+import com.distributed26.videostreaming.shared.upload.RabbitMQTranscodeTaskBus;
+import com.distributed26.videostreaming.shared.storage.ObjectStorageClient;
+import com.distributed26.videostreaming.shared.storage.S3StorageClient;
+import com.distributed26.videostreaming.shared.upload.StatusEventBus;
+import com.distributed26.videostreaming.shared.upload.TranscodeTaskBus;
+import com.distributed26.videostreaming.shared.upload.events.UploadFailedEvent;
+import com.distributed26.videostreaming.upload.processing.StorageRetryExecutor;
+import com.distributed26.videostreaming.upload.processing.StorageStateTracker;
+import com.distributed26.videostreaming.upload.processing.UploadProcessingConfig;
+import com.distributed26.videostreaming.upload.db.SegmentUploadRepository;
+import com.distributed26.videostreaming.upload.db.TranscodedSegmentStatusRepository;
+import com.distributed26.videostreaming.upload.db.VideoUploadRepository;
+import io.javalin.Javalin;
+import io.javalin.config.SizeUnit;
+import io.javalin.http.staticfiles.Location;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+public class UploadServiceApplication {
+
+	private static final int DEFAULT_UPLOAD_PORT = 8080;
+    private static final int DEFAULT_STATUS_PORT = 8081;
+    private static final String MODE_UPLOAD = &quot;upload&quot;;
+    private static final String MODE_STATUS = &quot;status&quot;;
+    private static final String DEV_LOG_UPLOAD_SERVICE = &quot;Upload-service&quot;;
+    private static final String DEV_LOG_STATUS_SERVICE = &quot;Status-service&quot;;
+    private static final String FRONTEND_DIRECTORY = &quot;frontend&quot;;
+    private static final String FRONTEND_INDEX_FILE = &quot;index.html&quot;;
+    private static final String DEV_LOGS_HTML_FILE = &quot;dev-logs.html&quot;;
+	private static final Logger logger = LogManager.getLogger(UploadServiceApplication.class);
+	public static void main(String[] args) {
+        String mode = System.getenv(&quot;SERVICE_MODE&quot;);
+        if (mode == null || mode.isBlank()) {
+            mode = MODE_UPLOAD;
+        }
+        if (MODE_STATUS.equalsIgnoreCase(mode)) {
+            startStatusApp(DEFAULT_STATUS_PORT);
+            return;
+        }
+        if (MODE_UPLOAD.equalsIgnoreCase(mode)) {
+            startUploadApp(DEFAULT_UPLOAD_PORT);
+            return;
+        }
+        throw new IllegalArgumentException(&quot;Unknown SERVICE_MODE: &quot; + mode);
+
+	}
+
+    static Javalin createUploadApp(StatusEventBus statusEventBus, TranscodeTaskBus transcodeTaskBus) {
+        ensureLogsDirectory();
+        StorageConfig storageConfig = loadStorageConfig();
+        ObjectStorageClient storageClient = new S3StorageClient(storageConfig);
+        UploadProcessingConfig processingConfig =
+                UploadProcessingConfig.fromDotenv(io.github.cdimascio.dotenv.Dotenv.configure().directory(&quot;./&quot;).ignoreIfMissing().load());
+
+        VideoUploadRepository videoUploadRepository = createVideoUploadRepository();
+        SegmentUploadRepository segmentUploadRepository = createSegmentUploadRepository();
+        String machineId = resolveMachineId();
+        String containerId = resolveContainerId();
+        FailedVideoRegistry failedVideoRegistry = new FailedVideoRegistry();
+        RabbitMQDevLogPublisher devLogPublisher = createDevLogPublisher();
+        StorageStateTracker storageStateTracker = new StorageStateTracker(videoUploadRepository, statusEventBus, devLogPublisher);
+        statusEventBus.subscribeAll(event -&gt; {
+            if (event instanceof UploadFailedEvent failed) {
+                failedVideoRegistry.markFailed(failed.getJobId());
+            }
+        });
+
+        UploadHandler uploadHandler = new UploadHandler(
+                storageClient,
+                statusEventBus,
+                transcodeTaskBus,
+                videoUploadRepository,
+                segmentUploadRepository,
+                machineId,
+                containerId,
+                failedVideoRegistry,
+                storageStateTracker,
+                processingConfig
+        );
+        TerminalFailureHandler terminalFailureHandler = new TerminalFailureHandler(
+                videoUploadRepository,
+                statusEventBus,
+                machineId,
+                containerId
+        );
+
+        StorageRetryExecutor startupRetryExecutor = new StorageRetryExecutor(
+                processingConfig.storageRetryInitialDelayMillis(),
+                processingConfig.storageRetryMaxDelayMillis()
+        );
+        ExecutorService storageStartupExecutor = Executors.newSingleThreadExecutor(r -&gt; {
+            Thread thread = new Thread(r, &quot;upload-storage-startup&quot;);
+            thread.setDaemon(true);
+            return thread;
+        });
+        storageStartupExecutor.submit(() -&gt; startupRetryExecutor.run(
+                &quot;ensure upload bucket exists&quot;,
+                new StorageRetryExecutor.RetryObserver() {
+                    private boolean waiting;
+
+                    @Override
+                    public void onRetrying(int attempt, RuntimeException failure, long nextDelayMillis) {
+                        if (!waiting) {
+                            waiting = true;
+                            storageStateTracker.beginStorageWait(null, failure.getMessage());
+                        }
+                    }
+
+                    @Override
+                    public void onSucceeded(int attempts) {
+                        if (waiting) {
+                            waiting = false;
+                            storageStateTracker.endStorageWait(null);
+                        }
+                    }
+
+                    @Override
+                    public void onCancelled(Exception failure) {
+                        if (waiting) {
+                            waiting = false;
+                            storageStateTracker.endStorageWait(null);
+                        }
+                    }
+                },
+                storageClient::ensureBucketExists
+        ));
+
+        Javalin app = Javalin.create(config -&gt; {
+            config.jetty.multipartConfig.maxFileSize(10, SizeUnit.GB);
+            config.staticFiles.add(staticFiles -&gt; {
+                staticFiles.hostedPath = &quot;/&quot;;
+                staticFiles.directory = FRONTEND_DIRECTORY;
+                staticFiles.location = Location.EXTERNAL;
+            });
+        });
+        String frontendIndex = loadFrontendIndex();
+
+        app.get(&quot;/health&quot;, ctx -&gt; ctx.json(java.util.Map.of(
+                &quot;status&quot;, &quot;ok&quot;,
+                &quot;storageReady&quot;, storageStateTracker.isServiceReady()
+        )));
+        app.get(&quot;/ready&quot;, ctx -&gt; {
+            if (!storageStateTracker.isServiceReady()) {
+                ctx.status(503).json(java.util.Map.of(&quot;status&quot;, &quot;waiting_for_storage&quot;, &quot;storageReady&quot;, false));
+                return;
+            }
+            ctx.json(java.util.Map.of(&quot;status&quot;, &quot;ready&quot;, &quot;storageReady&quot;, true));
+        });
+        registerFrontendRoutes(app, frontendIndex);
+        registerAutoscalerProxyRoutes(app);
+        registerStatusProxyRoutes(app);
+        app.post(&quot;/upload&quot;, uploadHandler::upload);
+        app.post(&quot;/upload/{videoId}/fail&quot;, terminalFailureHandler::markFailed);
+
+        app.events(event -&gt; event.serverStopped(() -&gt; {
+            try {
+                uploadHandler.close();
+            } catch (Exception e) {
+                logger.warn(&quot;Error closing upload handler on shutdown&quot;, e);
+            }
+            try {
+                storageClient.close();
+            } catch (Exception e) {
+                logger.warn(&quot;Error closing storage client on shutdown&quot;, e);
+            }
+            closeDevLogPublisher(devLogPublisher);
+            storageStartupExecutor.shutdownNow();
+        }));
+
+		return app;
+    }
+
+    static Javalin createStatusApp(StatusEventBus statusEventBus) {
+        ensureLogsDirectory();
+        ObjectStorageClient storageClient = new ResilientStorageClient(new S3StorageClient(loadStorageConfig()));
+        VideoUploadRepository videoUploadRepository = createVideoUploadRepository();
+        SegmentUploadRepository segmentUploadRepository = createSegmentUploadRepository();
+        TranscodedSegmentStatusRepository transcodedSegmentStatusRepository = createTranscodedSegmentStatusRepository();
+        TerminalFailureStorageCleanup terminalFailureStorageCleanup =
+                new TerminalFailureStorageCleanup(storageClient, videoUploadRepository);
+        statusEventBus.subscribeAll(terminalFailureStorageCleanup);
+        UploadStatusWebSocket uploadStatusWebSocket =
+            new UploadStatusWebSocket(statusEventBus, segmentUploadRepository, transcodedSegmentStatusRepository);
+        UploadInfoHandler uploadInfoHandler = new UploadInfoHandler(
+                videoUploadRepository,
+                segmentUploadRepository,
+                transcodedSegmentStatusRepository
+        );
+        RabbitMQDevLogReader devLogReader = createDevLogReader();
+        String devLogsHtml = loadDevLogsPage();
+
+        Javalin app = Javalin.create();
+        app.before(ctx -&gt; {
+            ctx.header(&quot;Access-Control-Allow-Origin&quot;, &quot;*&quot;);
+            ctx.header(&quot;Access-Control-Allow-Methods&quot;, &quot;GET,POST,OPTIONS&quot;);
+            ctx.header(&quot;Access-Control-Allow-Headers&quot;, &quot;Content-Type,Authorization&quot;);
+        });
+        app.options(&quot;/*&quot;, ctx -&gt; ctx.status(204));
+        app.get(&quot;/health&quot;, ctx -&gt; ctx.json(java.util.Map.of(&quot;status&quot;, &quot;ok&quot;)));
+        app.ws(&quot;/upload-status&quot;, uploadStatusWebSocket::configure);
+        app.get(&quot;/cluster-status&quot;, ctx -&gt; ctx.json(uploadStatusWebSocket.currentClusterSnapshot()));
+        app.get(&quot;/upload-info/{videoId}&quot;, uploadInfoHandler::getInfo);
+        app.get(&quot;/dev-logs&quot;, ctx -&gt; {
+            String format = ctx.queryParam(&quot;format&quot;);
+            boolean wantsJson = &quot;json&quot;.equalsIgnoreCase(format);
+
+            if (wantsJson) {
+                if (devLogReader == null) {
+                    ctx.status(503).json(java.util.Map.of(
+                            &quot;status&quot;, &quot;unavailable&quot;,
+                            &quot;message&quot;, &quot;Dev log reader is not configured&quot;
+                    ));
+                    return;
+                }
+                int limit = parseDevLogLimit(ctx.queryParam(&quot;limit&quot;));
+                java.util.List&lt;RabbitMQDevLogPublisher.DevLogMessage&gt; all = devLogReader.peekAll();
+                java.util.List&lt;RabbitMQDevLogPublisher.DevLogMessage&gt; tail = all.size() &gt; limit
+                        ? all.subList(all.size() - limit, all.size())
+                        : all;
+                ctx.json(java.util.Map.of(
+                        &quot;queue&quot;, devLogReader.queueName(),
+                        &quot;binding&quot;, devLogReader.bindingKey(),
+                        &quot;limit&quot;, limit,
+                        &quot;total&quot;, all.size(),
+                        &quot;logs&quot;, tail
+                ));
+                return;
+            }
+
+            if (devLogsHtml == null || devLogsHtml.isBlank()) {
+                ctx.status(500).result(&quot;Dev logs page unavailable&quot;);
+                return;
+            }
+            ctx.html(devLogsHtml);
+        });
+        app.events(event -&gt; event.serverStopped(() -&gt; {
+            try {
+                terminalFailureStorageCleanup.close();
+            } catch (Exception e) {
+                logger.warn(&quot;Error closing terminal failure storage cleanup&quot;, e);
+            }
+            try {
+                storageClient.close();
+            } catch (Exception e) {
+                logger.warn(&quot;Error closing status storage client&quot;, e);
+            }
+            try {
+                uploadStatusWebSocket.close();
+            } catch (Exception e) {
+                logger.warn(&quot;Error closing upload status websocket&quot;, e);
+            }
+            closeDevLogReader(devLogReader);
+        }));
+        return app;
+    }
+
+    private static StorageConfig loadStorageConfig() {
+        Properties props = new Properties();
+        try (InputStream input = UploadServiceApplication.class.getClassLoader().getResourceAsStream(&quot;application.properties&quot;)) {
+            if (input != null) {
+                props.load(input);
+            }
+        } catch (IOException e) {
+            logger.warn(&quot;Could not load application.properties, using defaults&quot;, e);
+        }
+
+        return new StorageConfig(
+            getEnvOrProp(&quot;MINIO_ENDPOINT&quot;, props, &quot;minio.endpoint&quot;, &quot;http://localhost:9000&quot;),
+            getEnvOrProp(&quot;MINIO_ACCESS_KEY&quot;, props, &quot;minio.access-key&quot;, &quot;REDACTED&quot;),
+            getEnvOrProp(&quot;MINIO_SECRET_KEY&quot;, props, &quot;minio.secret-key&quot;, &quot;REDACTED&quot;),
+            getEnvOrProp(&quot;MINIO_BUCKET_NAME&quot;, props, &quot;minio.bucket-name&quot;, &quot;uploads&quot;),
+            getEnvOrProp(&quot;MINIO_REGION&quot;, props, &quot;minio.region&quot;, &quot;us-east-1&quot;)
+        );
+    }
+
+    private static String getEnvOrProp(String envKey, Properties props, String propKey, String defaultValue) {
+        String envVal = System.getenv(envKey);
+        if (envVal != null &amp;&amp; !envVal.isEmpty()) {
+            return envVal;
+        }
+        return props.getProperty(propKey, defaultValue);
+    }
+
+    private static VideoUploadRepository createVideoUploadRepository() {
+        try {
+            return VideoUploadRepository.fromEnv();
+        } catch (IllegalStateException e) {
+            logger.warn(&quot;Postgres not configured; upload info disabled: {}&quot;, e.getMessage());
+            return null;
+        }
+    }
+
+    private static SegmentUploadRepository createSegmentUploadRepository() {
+        try {
+            return SegmentUploadRepository.fromEnv();
+        } catch (IllegalStateException e) {
+            logger.warn(&quot;Postgres not configured; segment uploads disabled: {}&quot;, e.getMessage());
+            return null;
+        }
+    }
+
+    private static TranscodedSegmentStatusRepository createTranscodedSegmentStatusRepository() {
+        try {
+            return TranscodedSegmentStatusRepository.fromEnv();
+        } catch (IllegalStateException e) {
+            logger.warn(&quot;Postgres not configured; transcoded segment status disabled: {}&quot;, e.getMessage());
+            return null;
+        }
+    }
+
+    private static void ensureLogsDirectory() {
+        try {
+            java.nio.file.Files.createDirectories(java.nio.file.Path.of(&quot;logs&quot;));
+        } catch (java.io.IOException e) {
+            logger.warn(&quot;Failed to create logs directory&quot;, e);
+        }
+    }
+
+    static void registerFrontendRoutes(Javalin app, String frontendIndex) {
+        app.get(&quot;/&quot;, ctx -&gt; {
+            if (frontendIndex == null || frontendIndex.isBlank()) {
+                ctx.status(500).result(&quot;Frontend shell unavailable&quot;);
+                return;
+            }
+            ctx.html(frontendIndex);
+        });
+        app.get(&quot;/processing/{videoId}&quot;, ctx -&gt; {
+            if (frontendIndex == null || frontendIndex.isBlank()) {
+                ctx.status(500).result(&quot;Frontend shell unavailable&quot;);
+                return;
+            }
+            ctx.html(frontendIndex);
+        });
+    }
+
+    static void registerAutoscalerProxyRoutes(Javalin app) {
+        HttpClient client = HttpClient.newBuilder()
+                .connectTimeout(java.time.Duration.ofSeconds(3))
+                .build();
+
+        app.get(&quot;/autoscaler/status&quot;, ctx -&gt; proxyAutoscalerRequest(ctx, client, &quot;GET&quot;, &quot;/status&quot;));
+        app.post(&quot;/autoscaler/resume&quot;, ctx -&gt; proxyAutoscalerRequest(ctx, client, &quot;POST&quot;, &quot;/resume&quot;));
+        app.post(&quot;/autoscaler/pause&quot;, ctx -&gt; proxyAutoscalerRequest(ctx, client, &quot;POST&quot;, &quot;/pause&quot;));
+    }
+
+    static void registerStatusProxyRoutes(Javalin app) {
+        HttpClient client = HttpClient.newBuilder()
+                .connectTimeout(java.time.Duration.ofSeconds(3))
+                .build();
+
+        app.get(&quot;/cluster-status&quot;, ctx -&gt; proxyStatusRequest(ctx, client, &quot;GET&quot;, &quot;/cluster-status&quot;));
+    }
+
+    private static void proxyAutoscalerRequest(io.javalin.http.Context ctx, HttpClient client, String method, String path) {
+        String baseUrl = resolveAutoscalerInternalUrl();
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
+                .timeout(java.time.Duration.ofSeconds(30));
+        if (&quot;POST&quot;.equals(method)) {
+            builder.POST(HttpRequest.BodyPublishers.noBody());
+        } else {
+            builder.GET();
+        }
+        try {
+            HttpResponse&lt;String&gt; response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+            ctx.status(response.statusCode())
+                    .contentType(response.headers().firstValue(&quot;content-type&quot;).orElse(&quot;application/json&quot;))
+                    .result(response.body());
+        } catch (Exception e) {
+            logger.warn(&quot;Autoscaler proxy failed method={} path={} baseUrl={}&quot;, method, path, baseUrl, e);
+            ctx.status(502).json(java.util.Map.of(
+                    &quot;error&quot;, &quot;autoscaler_unreachable&quot;,
+                    &quot;message&quot;, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()
+            ));
+        }
+    }
+
+    private static void proxyStatusRequest(io.javalin.http.Context ctx, HttpClient client, String method, String path) {
+        String baseUrl = resolveStatusInternalUrl();
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
+                .timeout(java.time.Duration.ofSeconds(5));
+        if (&quot;POST&quot;.equals(method)) {
+            builder.POST(HttpRequest.BodyPublishers.noBody());
+        } else {
+            builder.GET();
+        }
+        try {
+            HttpResponse&lt;String&gt; response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+            ctx.status(response.statusCode())
+                    .contentType(response.headers().firstValue(&quot;content-type&quot;).orElse(&quot;application/json&quot;))
+                    .result(response.body());
+        } catch (Exception e) {
+            logger.warn(&quot;Status proxy failed method={} path={} baseUrl={}&quot;, method, path, baseUrl, e);
+            ctx.status(502).json(java.util.Map.of(
+                    &quot;error&quot;, &quot;status_service_unreachable&quot;,
+                    &quot;message&quot;, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()
+            ));
+        }
+    }
+
+    private static String resolveAutoscalerInternalUrl() {
+        String configured = System.getenv(&quot;AUTOSCALER_INTERNAL_URL&quot;);
+        if (configured != null &amp;&amp; !configured.isBlank()) {
+            return configured.replaceAll(&quot;/+$&quot;, &quot;&quot;);
+        }
+        return &quot;http://&quot; + resolveReleaseName() + &quot;-autoscaler:8084&quot;;
+    }
+
+    private static String resolveStatusInternalUrl() {
+        String configured = System.getenv(&quot;STATUS_INTERNAL_URL&quot;);
+        if (configured != null &amp;&amp; !configured.isBlank()) {
+            return configured.replaceAll(&quot;/+$&quot;, &quot;&quot;);
+        }
+        return &quot;http://&quot; + resolveReleaseName() + &quot;-status:8081&quot;;
+    }
+
+    private static String resolveReleaseName() {
+        String releaseName = System.getenv(&quot;HELM_RELEASE_NAME&quot;);
+        if (releaseName == null || releaseName.isBlank()) {
+            releaseName = DOTENV.get(&quot;HELM_RELEASE_NAME&quot;);
+        }
+        if (releaseName == null || releaseName.isBlank()) {
+            releaseName = &quot;vs&quot;;
+        }
+        return releaseName;
+    }
+
+    static String loadFrontendIndex() {
+        try {
+            return Files.readString(Path.of(FRONTEND_DIRECTORY, FRONTEND_INDEX_FILE));
+        } catch (IOException e) {
+            logger.error(&quot;Failed to load frontend shell from {}/{}&quot;, FRONTEND_DIRECTORY, FRONTEND_INDEX_FILE, e);
+            return null;
+        }
+    }
+
+    static String loadDevLogsPage() {
+        try {
+            return Files.readString(Path.of(FRONTEND_DIRECTORY, DEV_LOGS_HTML_FILE));
+        } catch (IOException e) {
+            logger.error(&quot;Failed to load dev-logs page from {}/{}&quot;, FRONTEND_DIRECTORY, DEV_LOGS_HTML_FILE, e);
+            return null;
+        }
+    }
+
+    private static final io.github.cdimascio.dotenv.Dotenv DOTENV = io.github.cdimascio.dotenv.Dotenv.configure().directory(&quot;./&quot;).ignoreIfMissing().load();
+
+    private static String resolveMachineId() {
+        String machineId = DOTENV.get(&quot;MACHINE_ID&quot;);
+        if (machineId == null || machineId.isBlank()) {
+            machineId = System.getenv(&quot;MACHINE_ID&quot;);
+        }
+        if (machineId == null || machineId.isBlank()) {
+            return null;
+        }
+        return machineId;
+    }
+
+    private static String resolveContainerId() {
+        String containerId = DOTENV.get(&quot;CONTAINER_ID&quot;);
+        if (containerId != null &amp;&amp; !containerId.isBlank()) {
+            return containerId;
+        }
+        return DOTENV.get(&quot;HOSTNAME&quot;);
+    }
+
+	static void startUploadApp(int uploadPort) {
+        StatusEventBus statusEventBus = RabbitMQStatusEventBus.fromEnv();
+        TranscodeTaskBus transcodeTaskBus = RabbitMQTranscodeTaskBus.fromEnv();
+		Javalin uploadApp = createUploadApp(statusEventBus, transcodeTaskBus);
+        publishDevLogInfo(createDevLogPublisher(), DEV_LOG_UPLOAD_SERVICE, &quot;Upload service started&quot;);
+        logger.info(&quot;Starting upload app on port {}&quot;, uploadPort);
+		uploadApp.start(uploadPort);
+	}
+
+    static void startStatusApp(int statusPort) {
+        StatusEventBus statusEventBus = RabbitMQStatusEventBus.fromEnv();
+        Javalin statusApp = createStatusApp(statusEventBus);
+        publishDevLogInfo(createDevLogPublisher(), DEV_LOG_STATUS_SERVICE, &quot;Status service started&quot;);
+        logger.info(&quot;Starting status app on port {}&quot;, statusPort);
+        statusApp.start(statusPort);
+    }
+
+    private static RabbitMQDevLogPublisher createDevLogPublisher() {
+        try {
+            return RabbitMQDevLogPublisher.fromEnv();
+        } catch (RuntimeException e) {
+            logger.warn(&quot;Failed to initialize dev log publisher&quot;, e);
+            return null;
+        }
+    }
+
+    private static RabbitMQDevLogReader createDevLogReader() {
+        try {
+            return RabbitMQDevLogReader.fromEnv();
+        } catch (RuntimeException e) {
+            logger.warn(&quot;Failed to initialize dev log reader&quot;, e);
+            return null;
+        }
+    }
+
+    private static void publishDevLogInfo(RabbitMQDevLogPublisher publisher, String serviceName, String message) {
+        if (publisher == null) {
+            return;
+        }
+        try {
+            publisher.publishInfo(serviceName, message);
+        } catch (RuntimeException e) {
+            logger.warn(&quot;Failed to publish dev log info service={} message={}&quot;, serviceName, message, e);
+        } finally {
+            closeDevLogPublisher(publisher);
+        }
+    }
+
+    private static void closeDevLogPublisher(RabbitMQDevLogPublisher publisher) {
+        if (publisher == null) {
+            return;
+        }
+        try {
+            publisher.close();
+        } catch (Exception e) {
+            logger.warn(&quot;Error closing dev log publisher&quot;, e);
+        }
+    }
+
+    private static void closeDevLogReader(RabbitMQDevLogReader reader) {
+        if (reader == null) {
+            return;
+        }
+        try {
+            reader.close();
+        } catch (Exception e) {
+            logger.warn(&quot;Error closing dev log reader&quot;, e);
+        }
+    }
+
+    private static int parseDevLogLimit(String limitParam) {
+        if (limitParam == null || limitParam.isBlank()) {
+            return 20;
+        }
+        try {
+            return Math.max(1, Math.min(Integer.parseInt(limitParam.trim()), 1000));
+        } catch (NumberFormatException e) {
+            return 20;
+        }
+    }
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">ClusterCorePlayground</a> / <a href="index.html">models</a> / <span>service_instance.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">71 lines · 2.1 KB · <a href="service_instance.py">View raw file</a></p>
+            <pre class="code-view"><code>from enum import Enum
+from .service import Service
+
+class Status(str, Enum):
+    DEPLOY_REQUESTED = &#x27;deploy_requested&#x27;
+    DEPLOYED = &#x27;deployed&#x27;
+    DEPLOYMENT_FAILED = &#x27;deployment_failed&#x27;
+    START_REQUESTED = &#x27;start_requested&#x27;
+    STARTED = &#x27;started&#x27;
+    STOP_REQUESTED = &#x27;stop_requested&#x27;
+    STOPPED = &#x27;stopped&#x27;
+
+class ServiceInstance(Service):
+    unique_id: str
+    status: Status
+
+    # Getter for unique_id.
+    @property
+    def get_unique_id(self) -&gt; str:
+        return self.unique_id
+
+    # Getter for status.
+    @property
+    def get_status(self) -&gt; Status:
+        return self.status
+    
+    def get_service(self) -&gt; str:
+        return Service(
+            service_name=self.get_service_name,
+            image_url=self.get_image_url,
+            number_of_replicas=self.get_number_of_replicas,
+            requested_resources=self.get_requested_resources
+        )
+
+    # Method to convert the object into a JSON-ready dictionary.
+    def to_json_dict(self) -&gt; dict:
+        return self.model_dump()
+
+    # A class method that creates an instance from a dictionary.
+    @classmethod
+    def from_dict(cls, data: dict):
+        return cls.model_validate(data)
+
+# Example usage
+if __name__ == &#x27;__main__&#x27;:
+    sample_data = {
+        &quot;unique_id&quot;: &quot;website.com-node2-1&quot;,
+        &quot;status&quot;: &quot;started&quot;,
+        &quot;service_name&quot;: &quot;website.com&quot;,
+        &quot;image_url&quot;: &quot;//dkfkfngfngngfj&quot;,
+        &quot;number_of_replicas&quot;: 1,
+        &quot;requested_resources&quot;: {
+            &quot;cpu&quot;: 3,
+            &quot;ram&quot;: 10,
+            &quot;disk&quot;: 50
+        }
+    }
+
+    # Create an instance of ServiceInstance from a dictionary.
+    service = ServiceInstance.from_dict(sample_data)
+
+    # Access the fields using the getter properties.
+    print(&quot;Unique ID:&quot;, service.get_unique_id)
+    print(&quot;Status:&quot;, service.get_status)
+    print(&quot;Service Name:&quot;, service.get_service_name)
+    print(&quot;Image URL:&quot;, service.get_image_url)
+    print(&quot;Number of Replicas:&quot;, service.get_number_of_replicas)
+    print(&quot;Requested Resources:&quot;, service.get_requested_resources)
+
+    # Convert the instance back to a JSON dictionary.
+    print(&quot;JSON Dictionary:&quot;, service.to_json_dict())
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

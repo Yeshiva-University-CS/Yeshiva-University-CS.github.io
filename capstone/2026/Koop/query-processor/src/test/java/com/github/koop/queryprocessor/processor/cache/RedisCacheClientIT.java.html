@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../../index.html">query-processor</a> / <a href="../../../../../../../../index.html">src</a> / <a href="../../../../../../../index.html">test</a> / <a href="../../../../../../index.html">java</a> / <a href="../../../../../index.html">com</a> / <a href="../../../../index.html">github</a> / <a href="../../../index.html">koop</a> / <a href="../../index.html">queryprocessor</a> / <a href="../index.html">processor</a> / <a href="index.html">cache</a> / <span>RedisCacheClientIT.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">214 lines · 7.1 KB · <a href="RedisCacheClientIT.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.queryprocessor.processor.cache;
+
+import org.junit.jupiter.api.*;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+
+import java.time.Duration;
+import java.util.Set;
+
+import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Integration tests for {@link RedisCacheClient} using a Testcontainers-managed
+ * Redis instance. The container is shared across the class; each test cleans up
+ * its own keys in {@link #cleanUp()} so tests are independent.
+ *
+ * Run with:
+ *   mvn test -pl query-processor -Dtest=RedisCacheClientTest
+ */
+@Testcontainers
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class RedisCacheClientIT {
+
+    @Container
+    static final GenericContainer&lt;?&gt; redis = new GenericContainer&lt;&gt;(DockerImageName.parse(&quot;redis:7-alpine&quot;))
+            .withExposedPorts(6379);
+
+    private RedisCacheClient client;
+
+    @BeforeAll
+    void setUp() {
+        String url = &quot;redis://&quot; + redis.getHost() + &quot;:&quot; + redis.getMappedPort(6379);
+        client = new RedisCacheClient(url);
+    }
+
+    @AfterAll
+    void tearDown() {
+        client.close();
+    }
+
+    @BeforeEach
+    void cleanUp() {
+        client.delete(&quot;test:kv:key&quot;);
+        client.delete(&quot;test:kv:ttl&quot;);
+        client.delete(&quot;test:kv:ifpresent&quot;);
+        client.setDelete(&quot;test:set:basic&quot;);
+        client.setDelete(&quot;test:set:lifecycle&quot;);
+        client.setDelete(&quot;test:set:ifabsent&quot;);
+        client.setDelete(&quot;test:set:ifpresent&quot;);
+    }
+
+    // ─── Key-Value Tests ──────────────────────────────────────────────────────
+
+    @Test
+    void put_and_get_roundTrip() {
+        client.put(&quot;test:kv:key&quot;, &quot;hello&quot;);
+        assertEquals(&quot;hello&quot;, client.get(&quot;test:kv:key&quot;));
+    }
+
+    @Test
+    void get_returnsNull_whenKeyAbsent() {
+        assertNull(client.get(&quot;test:kv:key&quot;));
+    }
+
+    @Test
+    void delete_removesKey() {
+        client.put(&quot;test:kv:key&quot;, &quot;hello&quot;);
+        client.delete(&quot;test:kv:key&quot;);
+        assertNull(client.get(&quot;test:kv:key&quot;));
+    }
+
+    @Test
+    void exists_returnsTrue_whenKeyPresent() {
+        client.put(&quot;test:kv:key&quot;, &quot;hello&quot;);
+        assertTrue(client.exists(&quot;test:kv:key&quot;));
+    }
+
+    @Test
+    void exists_returnsFalse_whenKeyAbsent() {
+        assertFalse(client.exists(&quot;test:kv:key&quot;));
+    }
+
+    @Test
+    void putWithTTL_keyExpiresAfterTTL() {
+        client.putWithTTL(&quot;test:kv:ttl&quot;, &quot;expires&quot;, 1L);
+        assertEquals(&quot;expires&quot;, client.get(&quot;test:kv:ttl&quot;));
+        await()
+            .atMost(Duration.ofSeconds(3))
+            .pollInterval(Duration.ofMillis(100))
+            .until(() -&gt; client.get(&quot;test:kv:ttl&quot;) == null);
+    }
+
+    @Test
+    void putIfPresent_returnsFalse_whenKeyAbsent() {
+        assertFalse(client.putIfPresent(&quot;test:kv:ifpresent&quot;, &quot;new-value&quot;));
+        assertNull(client.get(&quot;test:kv:ifpresent&quot;));
+    }
+
+    @Test
+    void putIfPresent_returnsTrue_andUpdates_whenKeyPresent() {
+        client.put(&quot;test:kv:ifpresent&quot;, &quot;original&quot;);
+        assertTrue(client.putIfPresent(&quot;test:kv:ifpresent&quot;, &quot;updated&quot;));
+        assertEquals(&quot;updated&quot;, client.get(&quot;test:kv:ifpresent&quot;));
+    }
+
+    // ─── Set Tests ────────────────────────────────────────────────────────────
+
+    @Test
+    void setAdd_and_setMembers_roundTrip() {
+        client.setAdd(&quot;test:set:basic&quot;, &quot;a&quot;);
+        client.setAdd(&quot;test:set:basic&quot;, &quot;b&quot;);
+        client.setAdd(&quot;test:set:basic&quot;, &quot;c&quot;);
+        assertEquals(Set.of(&quot;a&quot;, &quot;b&quot;, &quot;c&quot;), client.setMembers(&quot;test:set:basic&quot;));
+    }
+
+    @Test
+    void setMembers_returnsEmptySet_whenKeyAbsent() {
+        assertTrue(client.setMembers(&quot;test:set:basic&quot;).isEmpty());
+    }
+
+    @Test
+    void setRemove_returnsTrue_whenMemberRemoved() {
+        client.setAdd(&quot;test:set:basic&quot;, &quot;a&quot;);
+        assertTrue(client.setRemove(&quot;test:set:basic&quot;, &quot;a&quot;));
+    }
+
+    @Test
+    void setRemove_returnsFalse_whenMemberAbsent() {
+        assertFalse(client.setRemove(&quot;test:set:basic&quot;, &quot;nonexistent&quot;));
+    }
+
+    @Test
+    void setCreate_setExists_setDelete_lifecycle() {
+        assertFalse(client.setExists(&quot;test:set:lifecycle&quot;));
+
+        client.setCreate(&quot;test:set:lifecycle&quot;);
+        assertTrue(client.setExists(&quot;test:set:lifecycle&quot;));
+
+        assertTrue(client.setMembers(&quot;test:set:lifecycle&quot;).isEmpty());
+
+        client.setDelete(&quot;test:set:lifecycle&quot;);
+        assertFalse(client.setExists(&quot;test:set:lifecycle&quot;));
+    }
+
+    @Test
+    void setCreate_isIdempotent() {
+        client.setCreate(&quot;test:set:lifecycle&quot;);
+        client.setCreate(&quot;test:set:lifecycle&quot;);
+        assertTrue(client.setExists(&quot;test:set:lifecycle&quot;));
+    }
+
+    @Test
+    void setDelete_removesMarkerAndMembers() {
+        client.setCreate(&quot;test:set:lifecycle&quot;);
+        client.setAdd(&quot;test:set:lifecycle&quot;, &quot;member1&quot;);
+        client.setDelete(&quot;test:set:lifecycle&quot;);
+
+        assertFalse(client.setExists(&quot;test:set:lifecycle&quot;));
+        assertTrue(client.setMembers(&quot;test:set:lifecycle&quot;).isEmpty());
+    }
+
+    @Test
+    void setAddIfAbsent_returnsFalse_whenSetDoesNotExist() {
+        assertFalse(client.setAddIfAbsent(&quot;test:set:ifabsent&quot;, &quot;a&quot;));
+        assertTrue(client.setMembers(&quot;test:set:ifabsent&quot;).isEmpty());
+    }
+
+    @Test
+    void setAddIfAbsent_returnsTrue_whenSetExistsAndMemberNew() {
+        client.setCreate(&quot;test:set:ifabsent&quot;);
+        assertTrue(client.setAddIfAbsent(&quot;test:set:ifabsent&quot;, &quot;a&quot;));
+        assertTrue(client.setMembers(&quot;test:set:ifabsent&quot;).contains(&quot;a&quot;));
+    }
+
+    @Test
+    void setAddIfAbsent_returnsFalse_whenMemberAlreadyPresent() {
+        client.setCreate(&quot;test:set:ifabsent&quot;);
+        client.setAdd(&quot;test:set:ifabsent&quot;, &quot;a&quot;);
+        assertFalse(client.setAddIfAbsent(&quot;test:set:ifabsent&quot;, &quot;a&quot;));
+    }
+
+    @Test
+    void setAddIfPresent_returnsFalse_whenSetDoesNotExist() {
+        assertFalse(client.setAddIfPresent(&quot;test:set:ifpresent&quot;, &quot;a&quot;));
+        assertTrue(client.setMembers(&quot;test:set:ifpresent&quot;).isEmpty());
+    }
+
+    @Test
+    void setAddIfPresent_returnsTrue_andAddsMember_whenSetExists() {
+        client.setCreate(&quot;test:set:ifpresent&quot;);
+        assertTrue(client.setAddIfPresent(&quot;test:set:ifpresent&quot;, &quot;a&quot;));
+        assertTrue(client.setMembers(&quot;test:set:ifpresent&quot;).contains(&quot;a&quot;));
+    }
+
+    @Test
+    void setAddIfPresent_addsAgain_whenMemberAlreadyPresent() {
+        client.setCreate(&quot;test:set:ifpresent&quot;);
+        client.setAdd(&quot;test:set:ifpresent&quot;, &quot;a&quot;);
+        assertTrue(client.setAddIfPresent(&quot;test:set:ifpresent&quot;, &quot;a&quot;));
+        assertEquals(1, client.setMembers(&quot;test:set:ifpresent&quot;).size());
+    }
+
+    @Test
+    void setAdd_createsExistenceMarker() {
+        // setAdd should make setExists return true even without an explicit setCreate
+        assertFalse(client.setExists(&quot;test:set:basic&quot;));
+        client.setAdd(&quot;test:set:basic&quot;, &quot;a&quot;);
+        assertTrue(client.setExists(&quot;test:set:basic&quot;));
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

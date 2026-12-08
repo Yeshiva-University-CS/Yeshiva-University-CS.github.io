@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V3 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V3 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../index.html">V3</a> / <a href="../../../../../../../index.html">MongoClientDemo</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">example</a> / <a href="../index.html">demo</a> / <a href="index.html">client</a> / <span>TaskControllerIntegrationTest.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V3</code>, commit <code>0c206260bc18</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">108 lines · 3.8 KB · <a href="TaskControllerIntegrationTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.example.demo.client;
+
+import com.example.demo.model.*;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.*;
+import org.springframework.web.client.RestTemplate;
+
+import java.util.HashMap;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+public class TaskControllerIntegrationTest {
+
+    private static final String BASE_URL = &quot;http://localhost:8080&quot;; // Base URL of the API
+
+    @Test
+    void testAddTask() {
+        RestTemplate restTemplate = new RestTemplate();
+
+        // Set up the task data to be added
+        Task taskToAdd = new Task();
+        taskToAdd.setTaskId(&quot;456&quot;);
+        taskToAdd.setStatus(TaskStatus.FAILED);
+        taskToAdd.setRequeueNumber(4);
+        taskToAdd.setBucketPull(&quot;bucket3&quot;);
+        taskToAdd.setBucketPush(&quot;buuuuuu&quot;);
+        taskToAdd.setResolution(&quot;hello&quot;);
+        taskToAdd.setUploadName(&quot;yup&quot;);
+        taskToAdd.setJobId(&quot;777&quot;);
+        taskToAdd.setSegmentsToPartition(new HashMap&lt;&gt;());
+        // Set properties of the task as needed
+
+        // Create HttpHeaders with application/json content type
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        // Create HttpEntity with the task data and headers
+        HttpEntity&lt;Task&gt; requestEntity = new HttpEntity&lt;&gt;(taskToAdd, headers);
+
+        // Make the API call to add the task
+        ResponseEntity&lt;Task&gt; addedTaskResponse = restTemplate.postForEntity(BASE_URL + &quot;/tasks/add&quot;, requestEntity, Task.class);
+
+        // Assert the response status code is OK (200)
+        assertEquals(HttpStatus.OK, addedTaskResponse.getStatusCode());
+
+        // Assert the added task object is not null
+        Task addedTask = addedTaskResponse.getBody();
+        // Add further assertions as needed to validate the added task
+    }
+    @Test
+    void testAddTaskUpdate() {
+        RestTemplate restTemplate = new RestTemplate();
+
+        updateTask(restTemplate, &quot;457&quot;);
+    }
+
+
+    private ResponseEntity&lt;Task&gt; updateTask(RestTemplate restTemplate, String taskIdToUpdate) {
+        // Set the URL for the endpoint
+        String url = BASE_URL + &quot;/tasks/update/{taskId}&quot;;
+
+        // Create HttpHeaders with application/json content type
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        // Create a map to hold the request parameters
+        Map&lt;String, Object&gt; requestBody = new HashMap&lt;&gt;();
+        requestBody.put(&quot;taskId&quot;, taskIdToUpdate);
+        requestBody.put(&quot;eventType&quot;, EventType.STANDARD);
+        requestBody.put(&quot;eventName&quot;, EventName.FAILED_TO_PROCESS_VIDEO);
+        requestBody.put(&quot;status&quot;, TaskStatus.FAILED);
+        requestBody.put(&quot;requeueNum&quot;, 3);
+
+        // Create HttpEntity with the request body and headers
+        HttpEntity&lt;Map&lt;String, Object&gt;&gt; requestEntity = new HttpEntity&lt;&gt;(requestBody, headers);
+
+        // Make the API call using RestTemplate exchange method
+        ResponseEntity&lt;Task&gt; responseEntity = restTemplate.exchange(
+                url,
+                HttpMethod.POST, // Use HttpMethod.POST as your endpoint is a POST endpoint
+                requestEntity,
+                Task.class,
+                taskIdToUpdate
+        );
+
+        return responseEntity;
+    }
+
+
+    @Test
+    public void getTaskByTaskId() {
+        // Set the URL for the endpoint
+        RestTemplate restTemplate = new RestTemplate();
+        String url = BASE_URL + &quot;/tasks/task/{taskId}&quot;;
+
+        // Make the API call using RestTemplate getForObject method
+        Task t = restTemplate.getForObject(url, Task.class, &quot;456&quot;);
+        System.out.println(t.toString());
+        System.out.println(t.getStatus());
+        System.out.println(t.getBucketPull());
+        System.out.println(t.getBucketPush());
+        System.out.println(t.getSegmentsToPartition());
+    }
+
+
+    // Add tests for other controller methods similarly
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

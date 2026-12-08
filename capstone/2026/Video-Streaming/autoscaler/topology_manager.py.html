@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">autoscaler</a> / <span>topology_manager.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">217 lines · 8.4 KB · <a href="topology_manager.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+topology_manager.py — Kubernetes node cordon/uncordon and pod eviction.
+&quot;&quot;&quot;
+import logging
+import math
+import time
+from typing import Dict, List, Optional
+
+from kubernetes import client
+from config import Config
+
+log = logging.getLogger(__name__)
+
+_EVICT_TIMEOUT_SECONDS = 120
+_EVICT_POLL_INTERVAL   = 3
+
+
+class TopologyManager:
+    def __init__(self, cfg: Config):
+        self._cfg = cfg
+        self._core = client.CoreV1Api()
+        # Parse label selector: &quot;key=value&quot; format
+        parts = cfg.node_label_selector.split(&quot;=&quot;, 1)
+        self._label_key = parts[0]
+        self._label_value = parts[1] if len(parts) &gt; 1 else &quot;&quot;
+
+    # ── Node listing ────────────────────────────────────────────────────────
+
+    def list_worker_nodes(self) -&gt; List[client.V1Node]:
+        &quot;&quot;&quot;Return all nodes matching the worker label selector.&quot;&quot;&quot;
+        resp = self._core.list_node(
+            label_selector=self._cfg.node_label_selector
+        )
+        return resp.items
+
+    @staticmethod
+    def _parse_cpu(cpu_str: str) -&gt; int:
+        &quot;&quot;&quot;
+        Parse a Kubernetes CPU quantity string to an integer core count.
+        Handles millicores (&quot;4000m&quot; → 4) and plain integers/floats (&quot;4&quot; → 4).
+        Always returns at least 1.
+        &quot;&quot;&quot;
+        if not cpu_str:
+            return 1
+        cpu_str = cpu_str.strip()
+        if cpu_str.endswith(&quot;m&quot;):
+            return max(1, int(cpu_str[:-1]) // 1000)
+        try:
+            return max(1, int(float(cpu_str)))
+        except (ValueError, TypeError):
+            return 1
+
+    def get_node_states(self) -&gt; Dict[str, dict]:
+        &quot;&quot;&quot;
+        Returns {node_name: {&quot;cordoned&quot;: bool, &quot;cpu_count&quot;: int, &quot;ready&quot;: bool}}
+        for all worker nodes, sorted by name for deterministic ordering.
+        cpu_count is derived from node.status.allocatable[&quot;cpu&quot;].
+        &quot;&quot;&quot;
+        nodes = self.list_worker_nodes()
+        states = {}
+        for n in nodes:
+            name = n.metadata.name
+            cordoned = bool(n.spec.unschedulable)
+            allocatable = (n.status.allocatable or {}) if n.status else {}
+            cpu_str = allocatable.get(&quot;cpu&quot;, &quot;1&quot;)
+            cpu_count = self._parse_cpu(cpu_str)
+            states[name] = {
+                &quot;cordoned&quot;: cordoned,
+                &quot;cpu_count&quot;: cpu_count,
+                &quot;ready&quot;: self._is_node_ready(n),
+            }
+        return dict(sorted(states.items()))
+
+    @staticmethod
+    def _is_node_ready(node: client.V1Node) -&gt; bool:
+        if not node or not node.status or not node.status.conditions:
+            return False
+        for condition in node.status.conditions:
+            if condition.type == &quot;Ready&quot;:
+                return condition.status == &quot;True&quot;
+        return False
+
+    def replicas_for_node(self, cpu_count: int) -&gt; int:
+        &quot;&quot;&quot;
+        Compute the desired processing-pod replica count for a node with the
+        given CPU core count.
+        Formula: max(replicas_per_node, floor(cpu_count * replicas_per_cpu))
+        replicas_per_node acts as the minimum floor.
+        &quot;&quot;&quot;
+        return max(
+            self._cfg.replicas_per_node,
+            math.floor(cpu_count * self._cfg.replicas_per_cpu),
+        )
+
+    def total_replicas_for_active_nodes(self) -&gt; int:
+        &quot;&quot;&quot;Sum replicas_for_node across all currently uncordoned worker nodes.&quot;&quot;&quot;
+        states = self.get_node_states()
+        return sum(
+            self.replicas_for_node(s[&quot;cpu_count&quot;])
+            for s in states.values()
+            if not s[&quot;cordoned&quot;]
+        )
+
+    def get_active_node_count(self) -&gt; int:
+        &quot;&quot;&quot;Count of worker nodes that are NOT cordoned.&quot;&quot;&quot;
+        states = self.get_node_states()
+        return sum(1 for s in states.values() if not s[&quot;cordoned&quot;])
+
+    def get_cordoned_node_count(self) -&gt; int:
+        states = self.get_node_states()
+        return sum(1 for s in states.values() if s[&quot;cordoned&quot;])
+
+    def pick_node_to_activate(self) -&gt; Optional[str]:
+        &quot;&quot;&quot;
+        Return the cordoned worker node with the most CPUs, so we gain the most
+        capacity per scale-up step.  Falls back to alphabetical order on a tie.
+        &quot;&quot;&quot;
+        states = self.get_node_states()
+        candidates = [(n, s[&quot;cpu_count&quot;]) for n, s in states.items() if s[&quot;cordoned&quot;]]
+        if not candidates:
+            return None
+        # Sort descending by cpu_count, then ascending by name for tie-breaking
+        candidates.sort(key=lambda x: (-x[1], x[0]))
+        return candidates[0][0]
+
+    def pick_node_to_deactivate(self) -&gt; Optional[str]:
+        &quot;&quot;&quot;
+        Return the active worker node with the fewest CPUs, so we lose the least
+        capacity per scale-down step.  Falls back to reverse alphabetical on a tie.
+        &quot;&quot;&quot;
+        states = self.get_node_states()
+        candidates = [(n, s[&quot;cpu_count&quot;]) for n, s in states.items() if not s[&quot;cordoned&quot;]]
+        if not candidates:
+            return None
+        # Sort ascending by cpu_count, then descending by name for tie-breaking
+        candidates.sort(key=lambda x: (x[1], [-ord(c) for c in x[0]]))
+        return candidates[0][0]
+
+    # ── Cordon / Uncordon ────────────────────────────────────────────────────
+
+    def cordon_node(self, name: str) -&gt; None:
+        body = {&quot;spec&quot;: {&quot;unschedulable&quot;: True}}
+        self._core.patch_node(name, body)
+        log.info(&quot;Cordoned node: %s&quot;, name)
+
+    def uncordon_node(self, name: str) -&gt; None:
+        body = {&quot;spec&quot;: {&quot;unschedulable&quot;: False}}
+        self._core.patch_node(name, body)
+        log.info(&quot;Uncordoned node: %s&quot;, name)
+
+    # ── Pod eviction ─────────────────────────────────────────────────────────
+
+    def evict_pods_on_node(self, node_name: str, namespace: str, app_label_value: str) -&gt; None:
+        &quot;&quot;&quot;
+        Evict all non-DaemonSet pods on the given node that match the app label.
+        Waits up to EVICT_TIMEOUT_SECONDS for pods to terminate.
+        &quot;&quot;&quot;
+        label_selector = f&quot;app={app_label_value}&quot;
+        pods = self._core.list_namespaced_pod(
+            namespace=namespace,
+            field_selector=f&quot;spec.nodeName={node_name}&quot;,
+            label_selector=label_selector,
+        ).items
+
+        if not pods:
+            log.info(&quot;No matching pods on node %s to evict&quot;, node_name)
+            return
+
+        pod_names = []
+        for pod in pods:
+            # Skip DaemonSet-owned pods
+            owners = pod.metadata.owner_references or []
+            if any(o.kind == &quot;DaemonSet&quot; for o in owners):
+                continue
+            pod_name = pod.metadata.name
+            pod_names.append(pod_name)
+            eviction = client.V1Eviction(
+                metadata=client.V1ObjectMeta(name=pod_name, namespace=namespace),
+            )
+            try:
+                self._core.create_namespaced_pod_eviction(
+                    name=pod_name, namespace=namespace, body=eviction
+                )
+                log.info(&quot;Evicted pod %s from node %s&quot;, pod_name, node_name)
+            except client.exceptions.ApiException as exc:
+                if exc.status == 404:
+                    log.debug(&quot;Pod %s already gone during eviction&quot;, pod_name)
+                else:
+                    log.warning(&quot;Eviction request failed for pod %s: %s&quot;, pod_name, exc)
+
+        if not pod_names:
+            log.info(&quot;No evictable pods on node %s&quot;, node_name)
+            return
+
+        # Wait for pods to terminate
+        deadline = time.monotonic() + _EVICT_TIMEOUT_SECONDS
+        while time.monotonic() &lt; deadline:
+            remaining = []
+            for pod_name in pod_names:
+                try:
+                    self._core.read_namespaced_pod(name=pod_name, namespace=namespace)
+                    remaining.append(pod_name)
+                except client.exceptions.ApiException as exc:
+                    if exc.status == 404:
+                        pass  # gone — good
+                    else:
+                        remaining.append(pod_name)
+            if not remaining:
+                log.info(&quot;All evicted pods on node %s have terminated&quot;, node_name)
+                return
+            log.debug(&quot;%d pod(s) still terminating on node %s&quot;, len(remaining), node_name)
+            time.sleep(_EVICT_POLL_INTERVAL)
+
+        log.warning(
+            &quot;Timeout waiting for pod eviction on node %s — proceeding with cordon anyway&quot;,
+            node_name,
+        )
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

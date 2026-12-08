@@ -1,0 +1,54 @@
+version: '3.1'
+
+services:
+  server:
+    container_name: server
+    build:
+      context: ./echo-server
+    command: "sh /run-rules.sh"
+    ports:
+      - 9000:9000
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    environment:
+      - HOST=0.0.0.0
+      - PORT=9000
+      - ROLE=SERVER
+    networks:
+      - zoo-net
+
+  client:
+    container_name: client
+    build:
+      context: ./echo-server
+    command: "sh /run-rules.sh"
+    ports:
+      - 9001:9000
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    environment:
+      - HOST=server
+      - PORT=9000
+      - ROLE=CLIENT
+    depends_on:
+      - server
+    networks:
+      - zoo-net
+
+  proxy:
+    container_name: proxy
+    build:
+      context: ./tcp-proxy
+    ports:
+      - 9002:9090
+    environment:
+      - OTHER_HOST=server
+      - OTHER_PORT=9000
+    networks:
+      - zoo-net
+
+networks:
+  zoo-net:
+    driver: bridge

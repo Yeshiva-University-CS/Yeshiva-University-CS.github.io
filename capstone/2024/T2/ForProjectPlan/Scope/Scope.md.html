@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>T2 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/T2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="T2 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/T2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">T2</a> / <a href="../index.html">ForProjectPlan</a> / <a href="index.html">Scope</a> / <span>Scope.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/T2</code>, commit <code>df8d8b567232</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="Scope.md">View raw file</a></p>
+            <article class="markdown-body">
+<h2 id="trade-server-scope">Trade Server Scope</h2>
+<h2 id="project-description">Project Description</h2>
+<p>The Automated Trading System is designed to facilitate the trading of stocks, by automating the process from order placement to execution. The system aims to improve efficiency, reduce human error, and provide a seamless trading experience for users. It includes features for both buying and selling, along with handling errors and unusual trading paths.</p>
+<h2 id="project-objectives">Project Objectives</h2>
+<ul>
+<li>To automate the buying and selling of stocks.</li>
+<li>To provide a reliable and efficient trading platform.</li>
+<li>To minimize the risk of human error.</li>
+<li>To handle both typical and atypical trading scenarios.</li>
+</ul>
+<h2 id="features-and-functions">Features and Functions</h2>
+<ul>
+<li><strong>Order Placement</strong>: Users can place buy or sell orders within the system.</li>
+<li><strong>Order Execution</strong>: The system executes orders based on predefined criteria.</li>
+<li><strong>Trade Confirmation</strong>: Users receive confirmation upon the successful execution of a trade, or in case of an error.</li>
+<li><strong>Error Handling</strong>: The system identifies and handles errors in order processing.</li>
+<li><strong>Alternative Trading Paths</strong>: The system manages less common trading scenarios ("Sad Paths") effectively.</li>
+</ul>
+<h2 id="use-cases">Use Cases</h2>
+<ul>
+<li><strong>Buy Process</strong>: Detailed in the 'HappyBuy.jpg.png' BPMN diagram, this process outlines the steps taken when a user places a buy order.<ul>
+<li><em>Scenario: Buying a stock with sufficient funds and stock availability</em>
+   Given I am a validated user
+   And I have specified a valid stock name that is traded on the exchange
+   And I have sufficient funds to purchase a specific number of shares
+   And there are enough shares available of the specified stock
+   When I place a buy order for a certain number of shares of the stock
+   Then the buy order should be successfully executed
+   And the cost of the purchase should be deducted from my account
+   And the purchased shares should be added to my portfolio</li>
+</ul>
+</li>
+<li><strong>Sell Process</strong>: As depicted in 'HappySell.jpg', this process describes the automated system's response to a sell order.<ul>
+<li><em>Scenario: Selling a stock with sufficient share ownership</em>
+   Given I am a validated user
+   And I have specified a valid stock name that is traded on the exchange
+   And I own enough shares of the stock to cover the sell order
+   When I place a sell order for all my shares of the stock
+   Then the sell order should be successfully executed
+   And the proceeds from the sale should be credited to my account
+   And the shares should be removed from my portfolio</li>
+</ul>
+</li>
+<li><strong>Sad Path Handling</strong>: The 'SadPath.png' and 'SadPath1.png' diagrams provide insight into the system's handling of non-standard trading scenarios, like when a user submits an illegal trade. <ul>
+<li><em>Scenario: Buying a stock with insufficient funds</em>
+   Given I am a validated user
+   And I have specified a valid stock name that is traded on the exchange
+   And the specified stock has enough shares available for trading
+   But I do not have sufficient funds to cover the cost of the buy trade
+   When I attempt to place a buy order for a certain number of shares of the stock
+   Then the trade should not be executed
+   And an error message should be displayed stating insufficient funds
+   And my account funds should remain unchanged
+   And no shares should be added to my portfolio</li>
+</ul>
+</li>
+<li><strong>Error Handling in Worker Crashes</strong>: Referenced in 'WorkerCrashes.png', this diagram explains the system's response to worker process failures.<ul>
+<li><em>Scenario: Executing a trade but the worker crashes</em>
+   Given I am a validated user
+   And I have specified a valid stock name that is traded on the exchange
+   And I own enough shares of the stock to cover the sell order
+   When I place a sell order for all my shares of the stock
+   But the worker crashes
+   Then RabbitMQ will detect that the transaction was not executed
+   And the transaction will return to the queue
+   To be picked up by another worker</li>
+</ul>
+</li>
+<li><strong>Error Handling in CAS Fails</strong>: The 'CASFails.png' BPMN diagram shows the system's error handling when there is a failure in the Cient Account System.<ul>
+<li><em>Scenario: Executing a transaction but the CAS fails</em>
+   Given I am a validated user
+   And I have specified a valid stock name that is traded on the exchange
+   And I own enough shares of the stock to cover the sell order
+   When I place a sell order for all my shares of the stock
+   But the CAS fails
+   The system will detect the failure
+   And undo any successful updates
+   And launch a new CAS worker
+   And the transaction will return to the queue
+   To be picked up by another worker</li>
+</ul>
+</li>
+<li><strong>Error Handling in BIS Fails</strong>: Illustrated in 'BISFails.png', this outlines how the system deals with failures in the Brokerage Information System (BIS).<ul>
+<li><em>Scenario: Executing a transaction but the BIS fails</em>
+   Given I am a validated user
+   And I have specified a valid stock name that is traded on the exchange
+   And I own enough shares of the stock to cover the sell order
+   When I place a sell order for all my shares of the stock
+   But the BIS fails
+   The system will detect the failure
+   And undo any successful updates
+   And launch a new BIS worker
+   And the transaction will return to the queue
+   To be picked up by another worker</li>
+</ul>
+</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

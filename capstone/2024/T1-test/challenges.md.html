@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>T1-test · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/T1-test from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="T1-test · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/T1-test from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2024 archive</a> / <a href="index.html">T1-test</a> / <span>challenges.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/T1-test</code>, commit <code>b3e86029b37d</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="challenges.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="challenges">Challenges</h1>
+<h2 id="load-balancing">Load Balancing</h2>
+<ul>
+<li>Due to the fact that there is no cap on the number of clients that can register with the Trade Service, the requests coming in from the clients will need to be handled smartly and efficiently.</li>
+<li>Distributing the system allows for the implementation of load-balancing mechanisms to distribute incoming trade data requests across multiple servers evenly. This prevents any single server from being overwhelmed, ensuring optimal performance and responsiveness for clients.</li>
+<li>In our system, clients will be subscribed to their stocks. The stock blotter will receive the trade updates from a sharded database. Each shard will have two nodes, and the system will balance the load of requests between these nodes.</li>
+<li>A round-robin mechanism will be used to determine which node to route the request to.</li>
+</ul>
+<h2 id="node-restart">Node Restart</h2>
+<ul>
+<li>In the event of failure of a node in the database that keeps track of each client's stock subscriptions, a new node will be spun up.</li>
+<li>This is done to allow the system to maintain high throughput, even under unfortunate circumstances such as failure.</li>
+<li>The solution is to grab the client portfolio from the database provided by T2, and subsequently subscribe to the Kafka queue for updates. Once the node has successfully restarted, the load balancer will be able to route requests to it.</li>
+</ul>
+<h2 id="subscription-management-is-this-really-distributed">Subscription Management (is this really distributed?)</h2>
+<ul>
+<li>As a result of the system dynamically subscribing clients to the stocks that they own, an efficient approach is demanded.</li>
+<li>Of course, the system cannot subscribe all clients to all stocks, and the system must not keep "dead" stocks in the client's subscription.</li>
+</ul>
+<h2 id="client-reconnection">Client Reconnection</h2>
+<ul>
+<li>In the event the client gets disconnected from the services providing the stock price updates or the trade updates (due to network issues, client-side errors, or server failures), the client will need to be reconnected.</li>
+<li>A heartbeat mechanism or keep-alive messages between clients and servers will detect client disconnections proactively. If the server stops receiving heartbeats from a client within a specified timeout period, it assumes the client has disconnected and triggers the reconnection process.</li>
+<li>In the event the client goes down, the client will request the prices of their stocks at the time they are reconnected and receive updates starting from that timestamp. The same process will be done for the client's portfolio of stock holdings.</li>
+</ul>
+<h2 id="dynamic-sharding-tentatively-maybe-make-this-phase-two-for-load-balancing">Dynamic Sharding (tentatively, maybe make this Phase Two for Load Balancing)</h2>
+<ul>
+<li>As more and more clients join the service, each shard will have more load it is responsible for. By auto-sharding, new shards are made to avoid the issue of fewer shards being tasked with too much work.</li>
+<li>Implementing auto-sharding allows the system to dynamically redistribute workload among shards based on certain criteria, such as shard size or load, ensuring optimal performance and resource utilization.</li>
+<li>The user will provide the number of shards they would like to start with, and in the event more shards are needed the system will re-distribute the data into more shards.</li>
+<li>ClientIDs will be hashed and sharded based on the modulus of this hash. The divisor will act as the number of shards.</li>
+</ul>
+<h2 id="client-closing-connection-for-server-side-event">Client Closing Connection for Server Side Event</h2>
+<ul>
+<li>Regarding the client closing connection to the server, see <a href="https://stackoverflow.com/questions/6534572/how-to-close-a-server-sent-events-connection-on-the-server">StackOverflow - Closing SSE</a>. We can listen for an "on-error", in which case we will kill the connection and stop sending updates until a new connection is requested (see below).</li>
+<li>In the event the client opens a new connection (e.g., on a new device), the client will send a new HTTP GET request to establish the connection between Client and the Server.</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

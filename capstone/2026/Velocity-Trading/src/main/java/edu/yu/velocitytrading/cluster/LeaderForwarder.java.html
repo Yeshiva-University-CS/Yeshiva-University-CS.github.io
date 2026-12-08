@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">cluster</a> / <span>LeaderForwarder.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">300 lines · 11.8 KB · <a href="LeaderForwarder.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.cluster;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.yu.velocitytrading.model.StateSnapshot;
+import jakarta.annotation.PreDestroy;
+import org.apache.curator.framework.CuratorFramework;
+import org.apache.curator.framework.recipes.cache.CuratorCache;
+import org.apache.curator.framework.recipes.cache.CuratorCacheListener;
+import org.apache.curator.framework.recipes.leader.LeaderLatchListener;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
+import org.springframework.messaging.rsocket.RSocketRequester;
+import org.springframework.stereotype.Component;
+import reactor.core.Disposable;
+import reactor.core.publisher.Flux;
+import reactor.util.retry.Retry;
+
+import java.io.BufferedOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Leader-only: subscribes to the trading-state RSocket
+ * {@code state.stream} and fans each {@link StateSnapshot} out to the single
+ * worker assigned to that symbol.
+ *
+ * Transport is raw TCP, one newline-delimited JSON frame per snapshot, per
+ * the deployment design: the leader fires-and-forgets; workers never ACK and
+ * the leader never learns what the worker did with the update.
+ *
+ * Leadership state drives all resources:
+ * &lt;ul&gt;
+ *   &lt;li&gt;On acquire: start an assignments {@link CuratorCache} to track the
+ *       symbol&amp;rarr;owner map, subscribe to {@code state.stream} with an
+ *       infinite retry backoff (so the trading-state service can come up
+ *       late without wedging us), and lazily open one TCP sender per
+ *       worker.&lt;/li&gt;
+ *   &lt;li&gt;On lose: dispose the subscription, close the cache, tear down
+ *       sender threads and sockets.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Every field that lives across a leadership cycle is guarded by
+ * {@link #leading} so spurious duplicate latch events don&#x27;t double-install
+ * watchers or leak threads.
+ */
+@Component
+@Profile(&quot;market-maker-node&quot;)
+public class LeaderForwarder implements ApplicationRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(LeaderForwarder.class);
+    private static final String TRADING_STATE_HOST = &quot;trading-state&quot;;
+    private static final int TRADING_STATE_RSOCKET_PORT = 7000;
+    private static final Duration STREAM_RECONNECT_DELAY = Duration.ofSeconds(2);
+
+    private final CuratorFramework curator;
+    private final ZkPaths paths;
+    private final ClusterNode clusterNode;
+    private final RSocketRequester.Builder rsocketBuilder;
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    private final AtomicBoolean leading = new AtomicBoolean(false);
+
+    /** symbol -&gt; owning worker nodeId. Rebuilt on every assignments znode event. */
+    private final ConcurrentHashMap&lt;String, String&gt; symbolToNodeId = new ConcurrentHashMap&lt;&gt;();
+    /** nodeId -&gt; per-worker sender thread + socket. */
+    private final ConcurrentHashMap&lt;String, Sender&gt; senders = new ConcurrentHashMap&lt;&gt;();
+
+    private CuratorCache assignmentsCache;
+    private CuratorCacheListener assignmentsListener;
+    private volatile Disposable stateSubscription;
+
+    public LeaderForwarder(CuratorFramework curator,
+                           ZkPaths paths,
+                           ClusterNode clusterNode,
+                           RSocketRequester.Builder rsocketBuilder) {
+        this.curator = curator;
+        this.paths = paths;
+        this.clusterNode = clusterNode;
+        this.rsocketBuilder = rsocketBuilder;
+    }
+
+    @Override
+    public void run(ApplicationArguments args) {
+        clusterNode.getLeaderLatch().addListener(new LeaderLatchListener() {
+            @Override
+            public void isLeader() {
+                onAcquireLeadership();
+            }
+
+            @Override
+            public void notLeader() {
+                onLoseLeadership();
+            }
+        });
+        if (clusterNode.getLeaderLatch().hasLeadership()) {
+            onAcquireLeadership();
+        }
+    }
+
+    private synchronized void onAcquireLeadership() {
+        if (!leading.compareAndSet(false, true)) return;
+        log.info(&quot;LeaderForwarder: acquired leadership; starting state-stream subscription&quot;);
+
+        this.assignmentsCache = CuratorCache.build(curator, paths.assignments());
+        this.assignmentsListener = (type, oldData, data) -&gt; refreshAssignments();
+        this.assignmentsCache.listenable().addListener(assignmentsListener);
+        this.assignmentsCache.start();
+        refreshAssignments();
+
+        // Flux.defer so every retry actually reconnects (a fresh requester per
+        // attempt) instead of riding a dead TCP connection.
+        this.stateSubscription = Flux.defer(() -&gt;
+                        rsocketBuilder.tcp(TRADING_STATE_HOST, TRADING_STATE_RSOCKET_PORT)
+                                .route(&quot;state.stream&quot;)
+                                .retrieveFlux(StateSnapshot.class))
+                .retryWhen(Retry.fixedDelay(Long.MAX_VALUE, STREAM_RECONNECT_DELAY)
+                        .doBeforeRetry(sig -&gt; log.warn(
+                                &quot;state.stream subscription error, retrying: {}&quot;,
+                                sig.failure().toString())))
+                .subscribe(this::dispatch,
+                        err -&gt; log.error(&quot;state.stream subscription terminated&quot;, err));
+    }
+
+    private synchronized void onLoseLeadership() {
+        if (!leading.compareAndSet(true, false)) return;
+        log.info(&quot;LeaderForwarder: lost leadership; tearing down&quot;);
+
+        if (stateSubscription != null) {
+            stateSubscription.dispose();
+            stateSubscription = null;
+        }
+        if (assignmentsCache != null) {
+            if (assignmentsListener != null) {
+                assignmentsCache.listenable().removeListener(assignmentsListener);
+                assignmentsListener = null;
+            }
+            assignmentsCache.close();
+            assignmentsCache = null;
+        }
+        symbolToNodeId.clear();
+        senders.values().forEach(Sender::close);
+        senders.clear();
+    }
+
+    /** Rebuild {@link #symbolToNodeId} from every assignment znode. */
+    private void refreshAssignments() {
+        if (!leading.get()) return;
+        try {
+            List&lt;String&gt; children;
+            try {
+                children = curator.getChildren().forPath(paths.assignments());
+            } catch (org.apache.zookeeper.KeeperException.NoNodeException e) {
+                children = List.of();
+            }
+            Map&lt;String, String&gt; next = new HashMap&lt;&gt;();
+            for (String nodeId : children) {
+                byte[] data;
+                try {
+                    data = curator.getData().forPath(paths.assignmentFor(nodeId));
+                } catch (org.apache.zookeeper.KeeperException.NoNodeException e) {
+                    continue;
+                }
+                if (data == null || data.length == 0) continue;
+                List&lt;String&gt; syms = mapper.readValue(data, new TypeReference&lt;List&lt;String&gt;&gt;() {});
+                for (String s : syms) next.put(s, nodeId);
+            }
+            symbolToNodeId.clear();
+            symbolToNodeId.putAll(next);
+            log.debug(&quot;LeaderForwarder: assignment map refreshed ({} symbols)&quot;, next.size());
+        } catch (Exception e) {
+            log.warn(&quot;LeaderForwarder: failed to refresh assignments: {}&quot;, e.toString());
+        }
+    }
+
+    /** Serialize once and hand off to the per-worker sender. */
+    private void dispatch(StateSnapshot snap) {
+        if (!leading.get()) return;
+        if (snap == null || snap.position() == null || snap.position().symbol() == null) return;
+        String symbol = snap.position().symbol();
+        String owner = symbolToNodeId.get(symbol);
+        if (owner == null) {
+            // no worker currently owns this symbol — drop (fire-and-forget)
+            return;
+        }
+        byte[] frame;
+        try {
+            frame = mapper.writeValueAsBytes(snap);
+        } catch (Exception e) {
+            log.warn(&quot;LeaderForwarder: failed to serialize snapshot for {}: {}&quot;, symbol, e.toString());
+            return;
+        }
+        Sender sender = senders.computeIfAbsent(owner, this::openSender);
+        if (sender != null) {
+            sender.offer(frame);
+        }
+    }
+
+    private Sender openSender(String nodeId) {
+        Optional&lt;ForwardEndpoint&gt; endpoint = clusterNode.forwardEndpointOf(nodeId);
+        if (endpoint.isEmpty()) {
+            log.warn(&quot;LeaderForwarder: no forward endpoint advertised for {}&quot;, nodeId);
+            return null;
+        }
+        return new Sender(nodeId, endpoint.get());
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        onLoseLeadership();
+    }
+
+    /**
+     * One thread per destination worker: drains a bounded queue of pre-
+     * serialized frames to a single TCP socket. On write failure, closes the
+     * socket and reconnects with a short sleep — fire-and-forget, so we
+     * tolerate drops rather than block the dispatcher.
+     */
+    private static final class Sender {
+
+        private static final int QUEUE_CAPACITY = 4096;
+        private static final int CONNECT_TIMEOUT_MS = 3_000;
+        private static final long RECONNECT_BACKOFF_MS = 500;
+
+        private final String nodeId;
+        private final ForwardEndpoint endpoint;
+        private final BlockingQueue&lt;byte[]&gt; queue = new LinkedBlockingQueue&lt;&gt;(QUEUE_CAPACITY);
+        private final Thread thread;
+        private volatile boolean running = true;
+
+        Sender(String nodeId, ForwardEndpoint endpoint) {
+            this.nodeId = nodeId;
+            this.endpoint = endpoint;
+            this.thread = new Thread(this::run, &quot;forward-sender-&quot; + nodeId);
+            this.thread.setDaemon(true);
+            this.thread.start();
+        }
+
+        void offer(byte[] frame) {
+            if (!queue.offer(frame)) {
+                log.debug(&quot;sender queue full for {}, dropping frame&quot;, nodeId);
+            }
+        }
+
+        private void run() {
+            Socket socket = null;
+            OutputStream out = null;
+            while (running) {
+                try {
+                    if (socket == null) {
+                        socket = new Socket();
+                        socket.connect(
+                                new InetSocketAddress(endpoint.host(), endpoint.forwardPort()),
+                                CONNECT_TIMEOUT_MS);
+                        out = new BufferedOutputStream(socket.getOutputStream());
+                    }
+                    byte[] frame = queue.poll(1, TimeUnit.SECONDS);
+                    if (frame == null || out == null) continue;
+                    out.write(frame);
+                    out.write(&#x27;\n&#x27;);
+                    out.flush();
+                } catch (IOException e) {
+                    log.warn(&quot;forward to {} at {}:{} failed: {}&quot;,
+                            nodeId, endpoint.host(), endpoint.forwardPort(), e.toString());
+                    closeQuietly(socket);
+                    socket = null;
+                    out = null;
+                    sleep(RECONNECT_BACKOFF_MS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            closeQuietly(socket);
+        }
+
+        private static void closeQuietly(Socket s) {
+            if (s != null) {
+                try { s.close(); } catch (IOException ignored) {}
+            }
+        }
+
+        private static void sleep(long ms) {
+            try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+
+        void close() {
+            running = false;
+            thread.interrupt();
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

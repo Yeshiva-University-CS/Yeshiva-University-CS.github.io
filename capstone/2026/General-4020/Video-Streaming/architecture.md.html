@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Video-Streaming</a> / <span>architecture.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="architecture.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="architecture">Architecture</h1>
+<p>This document defines the system architecture using C4-equivalent diagrams. It focuses on system boundaries, major containers, deployment structure, and where redundancy is used.</p>
+<p>For supported scenarios and delivery scope, see <a href="../../Video-Streaming/docs/scope.md.html">docs/scope.md</a>.
+For failure modes, coordination risks, and recovery behavior, see <a href="../../Video-Streaming/docs/challenges.md.html">docs/challenges.md</a>.
+For Kubernetes autoscaling behavior, see <a href="../../Video-Streaming/docs/autoscaling.md.html">docs/autoscaling.md</a>.</p>
+<h2 id="architecture-summary">Architecture Summary</h2>
+<p>The system is a distributed video upload, processing, and playback platform composed of independently deployable services.</p>
+<p>Core responsibilities:
+- upload-service accepts uploads, segments source video, stores chunks, and emits work/status events
+- status-service provides real-time progress updates to the browser
+- processing-service consumes distributed transcoding work and uploads processed outputs
+- streaming-service serves HLS manifests and playback metadata for ready videos
+- node-watcher detects container failures and converts unrecovered in-progress work into terminal failure events</p>
+<p>Shared infrastructure:
+- Postgres stores workflow state, progress state, and processing coordination data
+- RabbitMQ carries status and transcoding events between services
+- MinIO stores source chunks, manifests, and transcoded media artifacts</p>
+<h2 id="c4-diagrams">C4 Diagrams</h2>
+<p>The architecture is captured in these diagram sources:</p>
+<ul>
+<li><a href="../../Video-Streaming/docs/diagrams/architecture.drawio.html">docs/diagrams/architecture.drawio</a></li>
+<li><a href="../../Video-Streaming/docs/diagrams/processing-service.drawio.html">docs/diagrams/processing-service.drawio</a></li>
+<li><a href="../../Video-Streaming/docs/diagrams/upload-service.drawio.html">docs/diagrams/upload-service.drawio</a></li>
+<li><a href="../../Video-Streaming/docs/diagrams/streaming-service.drawio.html">docs/diagrams/streaming-service.drawio</a></li>
+<li><a href="../../Video-Streaming/docs/diagrams/status-service.drawio.html">docs/diagrams/status-service.drawio</a></li>
+</ul>
+<h2 id="bpmn-workflow-diagrams">BPMN Workflow Diagrams</h2>
+<p>The main workflow and failure-handling behavior is also captured in BPMN diagrams:</p>
+<ul>
+<li><a href="../../Video-Streaming/docs/diagrams/bpmn-end-to-end-workflow.bpmn.html">docs/diagrams/bpmn-end-to-end-workflow.bpmn</a></li>
+<li><a href="../../Video-Streaming/docs/diagrams/bpmn-processing-failure-recovery.bpmn.html">docs/diagrams/bpmn-processing-failure-recovery.bpmn</a></li>
+<li><a href="../../Video-Streaming/docs/diagrams/bpmn-status-reconnect-workflow.bpmn.html">docs/diagrams/bpmn-status-reconnect-workflow.bpmn</a></li>
+</ul>
+<h3 id="context-notes">Context Notes</h3>
+<ul>
+<li>The user interacts only through HTTP and WebSocket endpoints.</li>
+<li>The system depends on three shared infrastructure services: Postgres, RabbitMQ, and MinIO.</li>
+<li>Stateful coordination is intentionally centralized in shared infrastructure rather than embedded in service memory.</li>
+</ul>
+<h3 id="container-notes">Container Notes</h3>
+<ul>
+<li>upload-service and processing-service are decoupled by RabbitMQ, which lets processing scale independently of upload traffic.</li>
+<li>status-service is intentionally separate so progress delivery can scale independently of upload and processing.</li>
+<li>streaming-service is read-oriented and depends on Postgres only for readiness checks and metadata lookup.</li>
+<li>node-watcher exists to bridge the gap between container failure events and user-visible workflow state.</li>
+</ul>
+<h2 id="processing-coordination-view">Processing Coordination View</h2>
+<p>The most distribution-sensitive part of the system is processing-service, because it coordinates many independent workers while avoiding duplicate processing.</p>
+<h3 id="coordination-notes">Coordination Notes</h3>
+<ul>
+<li>Postgres is the source of truth for upload status, video readiness, transcode progress, and local upload handoff.</li>
+<li>RabbitMQ distributes work, but Postgres prevents replicas from stepping on each other during claims and recovery.</li>
+<li>Local spool storage allows a processing replica to survive restart boundaries without losing already-transcoded segment files.</li>
+</ul>
+<h2 id="deployment-view">Deployment View</h2>
+<p>The deployment model supports multiple replicas of stateless services while reusing shared infrastructure. The deployment relationships are shown in <a href="../../Video-Streaming/docs/diagrams/architecture.drawio.html">docs/diagrams/architecture.drawio</a>.</p>
+<p>The current repository includes three deployment styles:</p>
+<ul>
+<li>Docker Compose for single-machine local development</li>
+<li>Docker Swarm for replicated Docker-based deployment</li>
+<li>Kubernetes via Helm or the rendered manifests in <code>k8s/</code> for replicated cluster deployment</li>
+</ul>
+<p>In Kubernetes:</p>
+<ul>
+<li>Postgres, RabbitMQ, and MinIO run as <code>StatefulSet</code> workloads</li>
+<li>upload-service, status-service, and streaming-service run as <code>Deployment</code> workloads</li>
+<li>processing-service runs as a <code>StatefulSet</code> so each replica has a stable identity while still using ephemeral local spool storage</li>
+<li>Kubernetes <code>Service</code> objects provide stable DNS names for in-cluster communication</li>
+<li>external traffic reaches the HTTP services through <code>Service</code> resources (<code>LoadBalancer</code> by default in the Helm values) rather than an Ingress</li>
+<li>service replicas are selected by label and load-balanced automatically across ready pods</li>
+</ul>
+<h2 id="redundancy">Redundancy</h2>
+<p>Redundancy is used in the following places:</p>
+<ul>
+<li>upload-service can run with multiple replicas so upload traffic is not tied to a single instance</li>
+<li>status-service can run with multiple replicas, each with replica-local RabbitMQ consumption, so WebSocket clients can reconnect to another healthy instance</li>
+<li>processing-service can run with multiple replicas so transcode work is distributed across nodes</li>
+<li>streaming-service can run with multiple replicas so manifest and playback metadata requests remain available if one instance fails</li>
+<li>node-watcher can run globally so each node can observe failures for the containers running on that node</li>
+</ul>
+<p>Redundancy is not primarily provided by in-memory replication between services. Instead, it is achieved by:</p>
+<ul>
+<li>keeping service instances mostly stateless</li>
+<li>storing shared workflow state in Postgres</li>
+<li>storing durable media artifacts in MinIO</li>
+<li>using RabbitMQ to decouple producers from consumers</li>
+</ul>
+<h2 id="where-redundancy-matters-most">Where Redundancy Matters Most</h2>
+<h3 id="upload-path">Upload Path</h3>
+<ul>
+<li>multiple upload-service replicas improve availability for new requests</li>
+<li>upload progress state is persisted so a failed instance does not erase workflow state</li>
+</ul>
+<h3 id="status-path">Status Path</h3>
+<ul>
+<li>multiple status-service replicas reduce the chance that a browser loses progress visibility permanently</li>
+<li>a reconnecting client can rebuild its view from Postgres before resuming live updates from RabbitMQ</li>
+</ul>
+<h3 id="processing-path">Processing Path</h3>
+<ul>
+<li>multiple processing-service replicas are the main horizontal-scaling mechanism</li>
+<li>task distribution is shared through RabbitMQ</li>
+<li>duplicate or orphaned work is bounded through Postgres-backed claim and recovery logic</li>
+</ul>
+<h3 id="streaming-path">Streaming Path</h3>
+<ul>
+<li>multiple streaming-service replicas provide read availability for manifests</li>
+<li>direct browser fetches to MinIO reduce load on streaming-service replicas</li>
+</ul>
+<h2 id="distributed-challenges">Distributed Challenges</h2>
+<p>This architecture is shaped by several distributed-systems challenges:</p>
+<ul>
+<li>coordinating multiple processing replicas without duplicating work</li>
+<li>recovering cleanly when a processing node dies after transcoding but before upload completion</li>
+<li>keeping browser-visible progress consistent across reconnects and service restarts</li>
+<li>ensuring playback only begins after all required outputs are complete</li>
+<li>handling partial failure where the app cluster is healthy but one specific service replica is not</li>
+</ul>
+<p>The main mitigations are:</p>
+<ul>
+<li>shared durable state in Postgres</li>
+<li>asynchronous task/event delivery through RabbitMQ</li>
+<li>durable artifact storage in MinIO</li>
+<li>startup recovery and orphan cleanup in processing-service</li>
+<li>explicit failure detection in node-watcher</li>
+<li>Kubernetes readiness/liveness probes and dependency-gating init containers in the Helm deployment</li>
+</ul>
+<p>See <a href="../../Video-Streaming/docs/scope.md.html">docs/scope.md</a> for the supported scenarios these concerns apply to.
+See <a href="../../Video-Streaming/docs/challenges.md.html">docs/challenges.md</a> for the concrete recovery behaviors currently implemented.</p>
+<h2 id="architectural-boundaries">Architectural Boundaries</h2>
+<p>The system intentionally does not attempt to:</p>
+<ul>
+<li>build a distributed database of its own</li>
+<li>replicate object storage internally</li>
+<li>provide live streaming workflows</li>
+<li>provide authentication, authorization, or multi-tenant isolation</li>
+</ul>
+<p>Those concerns are outside the current system boundary and should be addressed by external infrastructure or future work if needed.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

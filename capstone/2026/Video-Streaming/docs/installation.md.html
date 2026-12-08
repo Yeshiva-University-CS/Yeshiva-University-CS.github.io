@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">docs</a> / <span>installation.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="installation.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="installation-guide">Installation Guide</h1>
+<p>This document provides step-by-step instructions for installing, configuring, and running the system for the first time.</p>
+<p>This document covers the local Docker, Docker Swarm, and Kubernetes deployment paths that are currently present in the repository.</p>
+<p>For Kubernetes autoscaling behavior, see <a href="autoscaling.md.html">docs/autoscaling.md</a>.</p>
+<h2 id="prerequisites">Prerequisites</h2>
+<p>Install the following before starting:</p>
+<ul>
+<li>Java 17 or newer</li>
+<li>Maven</li>
+<li>Docker</li>
+<li>Docker Compose</li>
+<li>FFmpeg</li>
+<li>FFprobe</li>
+</ul>
+<p>Make sure <code>ffmpeg</code> and <code>ffprobe</code> are available on your <code>PATH</code>.</p>
+<h2 id="step-1-clone-the-project">Step 1: Clone The Project</h2>
+<pre><code class="language-bash">git clone https://github.com/S26-Distributed-Capstone/Video-Streaming.git
+cd Video-Streaming
+</code></pre>
+<h2 id="step-2-create-the-environment-file">Step 2: Create The Environment File</h2>
+<p>Copy the example configuration:</p>
+<pre><code class="language-bash">cp .env.example .env
+</code></pre>
+<p>Then edit <code>.env</code> and provide values for:</p>
+<ul>
+<li><code>MINIO_ACCESS_KEY</code></li>
+<li><code>MINIO_SECRET_KEY</code></li>
+<li><code>MINIO_BUCKET_NAME</code></li>
+<li><code>MINIO_PUBLIC_ENDPOINT</code></li>
+<li><code>RABBITMQ_USER</code></li>
+<li><code>RABBITMQ_PASS</code></li>
+<li><code>PG_USER</code></li>
+<li><code>PG_PASSWORD</code></li>
+<li><code>PG_DB</code></li>
+<li><code>PG_URL</code></li>
+</ul>
+<p>For normal local Docker Compose use, the defaults should point to service hostnames inside the Docker network:</p>
+<pre><code class="language-env">MINIO_ENDPOINT=http://minio:9000
+MINIO_PUBLIC_ENDPOINT=http://localhost:9000
+
+PG_URL=jdbc:postgresql://postgres:5432/videostreaming
+PG_USER=your_postgres_user
+PG_PASSWORD=your_postgres_password
+PG_DB=videostreaming
+
+RABBITMQ_HOST=rabbitmq
+RABBITMQ_PORT=5672
+RABBITMQ_USER=your_rabbitmq_user
+RABBITMQ_PASS=your_rabbitmq_password
+</code></pre>
+<h2 id="step-3-start-the-system-with-docker-compose">Step 3: Start The System With Docker Compose</h2>
+<p>For the standard local installation, start the full stack with:</p>
+<pre><code class="language-bash">docker compose up -d --build
+</code></pre>
+<p>This starts:</p>
+<ul>
+<li>Postgres on <code>localhost:5432</code></li>
+<li>RabbitMQ on <code>localhost:15672</code> and <code>localhost:5672</code></li>
+<li>MinIO on <code>localhost:9000</code></li>
+<li>MinIO console on <code>localhost:9001</code></li>
+<li>upload-service on <code>localhost:8080</code></li>
+<li>status-service on <code>localhost:8081</code></li>
+<li>processing-service on <code>localhost:8082</code></li>
+<li>streaming-service on <code>localhost:8083</code></li>
+<li>node-watcher in the background</li>
+</ul>
+<h2 id="step-4-verify-startup">Step 4: Verify Startup</h2>
+<p>Check that the containers are running:</p>
+<pre><code class="language-bash">docker compose ps
+</code></pre>
+<p>You can also verify the main endpoints:</p>
+<pre><code class="language-bash">curl http://localhost:8080/health
+curl http://localhost:8080/ready
+curl http://localhost:8082/health
+curl http://localhost:8083/stream/ready
+</code></pre>
+<p>Open these in your browser if needed:</p>
+<ul>
+<li>Upload UI: <code>http://localhost:8080</code></li>
+<li>RabbitMQ UI: <code>http://localhost:15672</code></li>
+<li>MinIO console: <code>http://localhost:9001</code></li>
+</ul>
+<h2 id="step-5-initialize-or-reapply-the-database-schema">Step 5: Initialize Or Reapply The Database Schema</h2>
+<p>On first startup, the Postgres schema is auto-loaded from:</p>
+<pre><code class="language-text">https://github.com/S26-Distributed-Capstone/Video-Streaming/blob/main/upload-service/docs/db/schema.sql
+</code></pre>
+<p>If you need to reapply the schema manually:</p>
+<pre><code class="language-bash">source .env
+psql -h localhost -U &quot;$PG_USER&quot; -d &quot;$PG_DB&quot; -f upload-service/docs/db/schema.sql
+</code></pre>
+<p>If you want a full local reset and do not need existing data:</p>
+<pre><code class="language-bash">docker compose down -v
+docker compose up -d --build
+</code></pre>
+<h2 id="step-6-use-the-system">Step 6: Use The System</h2>
+<ol>
+<li>Open <code>http://localhost:8080</code></li>
+<li>Upload a video file</li>
+<li>Watch progress updates in the UI</li>
+<li>Wait until the video reaches <code>READY</code></li>
+<li>Play it through the ready-video list</li>
+</ol>
+<h2 id="optional-run-with-docker-swarm">Optional: Run With Docker Swarm</h2>
+<p>If you want to run the replicated single-machine swarm version:</p>
+<pre><code class="language-bash">./deploy_swarm.sh
+</code></pre>
+<p>This deploys the stack from <code>docker_compose.swarm.yaml</code> and starts multiple replicas of the main services.</p>
+<p>Swarm endpoints:</p>
+<ul>
+<li>Upload service: <code>http://localhost:8080</code></li>
+<li>Status service: <code>http://localhost:8081</code></li>
+<li>Processing service: <code>http://localhost:8082</code></li>
+<li>Streaming service: <code>http://localhost:8083</code></li>
+</ul>
+<p>To stop the swarm stack:</p>
+<pre><code class="language-bash">docker stack rm video
+</code></pre>
+<h2 id="optional-run-with-kubernetes">Optional: Run With Kubernetes</h2>
+<p>If you want to run the replicated Kubernetes version instead of Docker Compose or Swarm, use the Helm-based workflow below.</p>
+<p>Kubernetes notes:</p>
+<ul>
+<li>prerequisites: <code>kubectl</code>, <code>helm</code>, access to a Kubernetes cluster, and a <code>.env</code> file with the secret values consumed by <code>deploy_k8s.sh</code></li>
+<li>the chart lives in <code>k8s/</code>; <code>deploy_k8s.sh</code> runs <code>helm install</code> or <code>helm upgrade</code> and injects credentials from <code>.env</code></li>
+<li>the chart deploys Postgres, RabbitMQ, and MinIO as stateful infrastructure</li>
+<li>the chart deploys <code>upload-service</code>, <code>status-service</code>, and <code>streaming-service</code> as <code>Deployment</code> workloads</li>
+<li>the chart deploys <code>processing-service</code> as a <code>StatefulSet</code> with an <code>emptyDir</code> spool mounted at <code>/app/processing-spool</code></li>
+<li>the chart also deploys the Python autoscaler and PgBouncer</li>
+<li>default service exposure in <code>k8s/values.yaml</code> is <code>LoadBalancer</code>; on Minikube this usually means running <code>minikube tunnel</code>, while on k3s or other bare-metal setups it depends on your cluster's load balancer implementation</li>
+<li>app startup does not rely only on pod ordering; the manifests use dependency-wait init containers and the Java RabbitMQ clients also retry broker initialization during startup</li>
+</ul>
+<p>Typical Kubernetes flow:</p>
+<pre><code class="language-bash">cp .env.example .env
+
+# build the Java artifacts and container image your chart should run
+mvn -pl upload-service,processing-service,streaming-service -am -DskipTests clean package
+docker build -t video-streaming-app:latest .
+
+# deploy or upgrade the Helm release named &quot;vs&quot;
+./deploy_k8s.sh
+# or
+./deploy_k8s.sh upgrade
+</code></pre>
+<p>Useful Kubernetes operations:</p>
+<pre><code class="language-bash">kubectl get pods
+kubectl get svc
+kubectl logs -l app=vs-upload -f
+kubectl logs -l app=vs-processing -f
+kubectl rollout restart deployment vs-upload vs-status vs-streaming
+kubectl rollout restart deployment vs-autoscaler
+kubectl rollout restart statefulset vs-processing
+</code></pre>
+<p>Autoscaler notes:</p>
+<ul>
+<li>the autoscaler runs as a separate Python deployment exposed on port <code>8084</code> inside the cluster</li>
+<li>autoscaling starts paused/off and can be controlled through the upload UI proxy endpoints:</li>
+<li><code>GET /autoscaler/status</code></li>
+<li><code>POST /autoscaler/resume</code></li>
+<li><code>POST /autoscaler/pause</code></li>
+<li>it watches RabbitMQ queue depth plus processing backlog state, then scales processing capacity by adjusting the processing <code>StatefulSet</code> and cordoning or uncordoning eligible worker nodes</li>
+<li>worker-node targeting is controlled by <code>autoscaler.nodeLabelSelector</code> and <code>scheduling.processing</code> in <code>k8s/values.yaml</code></li>
+</ul>
+<p>If you use the rendered-manifest path instead of Helm, the repository also includes:</p>
+<pre><code class="language-bash">./scripts/rebuild-rollout-verify.sh
+</code></pre>
+<p>That script builds and pushes images, syncs <code>k8s/</code> to the configured control plane host, applies <code>k8s/kustomization.yaml</code>, and restarts the app workloads.</p>
+<h2 id="optional-run-against-external-shared-infrastructure">Optional: Run Against External Shared Infrastructure</h2>
+<p>If you want the application services to use external Postgres, RabbitMQ, and MinIO instead of the in-stack containers:</p>
+<ol>
+<li>Start Postgres, RabbitMQ, and MinIO separately.</li>
+<li>Point <code>.env</code> at those hosts.</li>
+<li>Apply the schema once.</li>
+<li>Deploy the app-only stack.</li>
+</ol>
+<p>Example <code>.env</code> values for local testing with host-exposed infrastructure:</p>
+<pre><code class="language-env">PG_URL=jdbc:postgresql://host.docker.internal:5432/videostreaming
+PG_USER=postgres
+PG_PASSWORD=REDACTED
+PG_DB=videostreaming
+
+RABBITMQ_HOST=host.docker.internal
+RABBITMQ_PORT=5672
+
+MINIO_ENDPOINT=http://host.docker.internal:9000
+MINIO_PUBLIC_ENDPOINT=http://localhost:9000
+</code></pre>
+<p>Then run:</p>
+<pre><code class="language-bash">source .env
+psql -h localhost -U &quot;$PG_USER&quot; -d &quot;$PG_DB&quot; -f upload-service/docs/db/schema.sql
+./deploy_swarm_external.sh
+</code></pre>
+<p>To stop the external-infrastructure stack:</p>
+<pre><code class="language-bash">docker stack rm video-external
+</code></pre>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<ul>
+<li>If upload works but playback does not, check <code>MINIO_PUBLIC_ENDPOINT</code>.</li>
+<li>If uploads are accepted but appear paused, check whether the UI or <code>/upload-info/{videoId}</code> shows <code>Retrying MinIO connection</code>. This means the upload-service is waiting for MinIO and will resume automatically when storage recovers.</li>
+<li>If <code>http://localhost:8080/ready</code> returns <code>503</code>, the upload-service is running but MinIO is not currently reachable.</li>
+<li>If services start but cannot talk to each other, check <code>.env</code> hostnames and ports.</li>
+<li>If Postgres schema errors appear, reapply <a href="../upload-service/docs/db/schema.sql.html">upload-service/docs/db/schema.sql</a>.</li>
+<li>If processing does not start, inspect <code>processing-service</code> logs and RabbitMQ connectivity.</li>
+<li>If browser progress is missing, inspect <code>status-service</code> logs and the WebSocket connection.</li>
+</ul>
+<h2 id="related-documents">Related Documents</h2>
+<ul>
+<li><a href="api.md.html">docs/api.md</a></li>
+<li><a href="architecture.md.html">docs/architecture.md</a></li>
+<li><a href="challenges.md.html">docs/challenges.md</a></li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

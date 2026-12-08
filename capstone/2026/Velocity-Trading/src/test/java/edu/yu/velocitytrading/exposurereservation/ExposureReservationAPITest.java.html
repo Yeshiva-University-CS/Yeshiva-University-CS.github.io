@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">exposurereservation</a> / <span>ExposureReservationAPITest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">210 lines · 8.8 KB · <a href="ExposureReservationAPITest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.exposurereservation;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.yu.velocitytrading.memory.Repository;
+import edu.yu.velocitytrading.model.*;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.*;
+
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/**
+ * HTTP-layer tests for ExposureReservationAPI.
+ *
+ * From components.md:
+ *   POST /reservations            → request exposure for a proposed quote
+ *   POST /reservations/{id}/apply-fill → update reservation after fill
+ *   POST /reservations/{id}/release    → release reservation
+ *   GET  /exposure                → read current global exposure usage
+ *   GET  /health                  → health check
+ *
+ * Observable requirements:
+ *   - A reservation is either granted, reduced, or rejected
+ *   - Retrying the same reservation must not double-reserve
+ *   - Exposure for expired/replaced quotes is eventually released
+ */
+@WebMvcTest(ExposureReservationAPI.class)
+@ActiveProfiles(&quot;exposure-reservation&quot;)
+class ExposureReservationAPITest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @MockitoBean
+    private Repository&lt;String, Reservation&gt; reservationRepository;
+
+    @Test
+    void healthEndpointReturnsOk() throws Exception {
+        mockMvc.perform(get(&quot;/health&quot;))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.name&quot;).value(&quot;Exposure Reservation Service&quot;));
+    }
+
+    // POST /reservations
+
+    @Test
+    void createReservationReturnsGranted() throws Exception {
+        when(reservationRepository.getAll()).thenReturn(Collections.emptyList());
+
+        Quote quote = makeQuote();
+
+        mockMvc.perform(post(&quot;/reservations&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(quote)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.status&quot;).value(&quot;GRANTED&quot;))
+                .andExpect(jsonPath(&quot;$.grantedBidQuantity&quot;).value(10))
+                .andExpect(jsonPath(&quot;$.grantedAskQuantity&quot;).value(10))
+                .andExpect(jsonPath(&quot;$.id&quot;).isNotEmpty());
+    }
+
+    @Test
+    void createReservationReturnsPartial() throws Exception {
+        Reservation existing = new Reservation(&quot;GOOG&quot;, &quot;GOOG&quot;, 95, 95, 95, 95, ReservationStatus.GRANTED);
+        when(reservationRepository.getAll()).thenReturn(List.of(existing));
+
+        Quote quote = makeQuote();
+
+        mockMvc.perform(post(&quot;/reservations&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(quote)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.status&quot;).value(&quot;PARTIAL&quot;))
+                .andExpect(jsonPath(&quot;$.grantedBidQuantity&quot;).value(5))
+                .andExpect(jsonPath(&quot;$.grantedAskQuantity&quot;).value(5));
+    }
+
+    @Test
+    void createReservationReturnsDenied() throws Exception {
+        Reservation existing = new Reservation(&quot;GOOG&quot;, &quot;GOOG&quot;, 100, 100, 100, 100, ReservationStatus.GRANTED);
+        when(reservationRepository.getAll()).thenReturn(List.of(existing));
+
+        Quote quote = makeQuote();
+
+        mockMvc.perform(post(&quot;/reservations&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(quote)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.status&quot;).value(&quot;DENIED&quot;))
+                .andExpect(jsonPath(&quot;$.grantedBidQuantity&quot;).value(0))
+                .andExpect(jsonPath(&quot;$.grantedAskQuantity&quot;).value(0));
+    }
+
+    // POST /reservations/{id}/apply-fill
+
+    @Test
+    void applyFillReturnsFreedCapacity() throws Exception {
+        String symbol = &quot;AAPL&quot;;
+        Reservation reservation = new Reservation(symbol, symbol, 40, 40, 40, 40, ReservationStatus.GRANTED);
+        when(reservationRepository.get(symbol)).thenReturn(Optional.of(reservation));
+
+        Fill fill = new Fill(UUID.randomUUID(), symbol, Side.BUY, 10, 100.0, UUID.randomUUID(), System.currentTimeMillis());
+
+        mockMvc.perform(post(&quot;/reservations/&quot; + symbol + &quot;/apply-fill&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fill)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.freedCapacity&quot;).value(10));
+    }
+
+    @Test
+    void applyFillFullConsumption() throws Exception {
+        String symbol = &quot;AAPL&quot;;
+        Reservation reservation = new Reservation(symbol, symbol, 20, 20, 20, 20, ReservationStatus.GRANTED);
+        when(reservationRepository.get(symbol)).thenReturn(Optional.of(reservation));
+
+        Fill fill = new Fill(UUID.randomUUID(), symbol, Side.BUY, 20, 100.0, UUID.randomUUID(), System.currentTimeMillis());
+
+        mockMvc.perform(post(&quot;/reservations/&quot; + symbol + &quot;/apply-fill&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fill)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.freedCapacity&quot;).value(20));
+    }
+
+    // POST /reservations/{id}/release
+
+    @Test
+    void releaseReturnsFreedCapacity() throws Exception {
+        String symbol = &quot;AAPL&quot;;
+        Reservation reservation = new Reservation(symbol, symbol, 30, 30, 30, 30, ReservationStatus.GRANTED);
+        when(reservationRepository.get(symbol)).thenReturn(Optional.of(reservation));
+
+        mockMvc.perform(post(&quot;/reservations/&quot; + symbol + &quot;/release&quot;))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.freedCapacity&quot;).value(60));
+    }
+
+    @Test
+    void releasePartiallyFilledReservation() throws Exception {
+        String symbol = &quot;AAPL&quot;;
+        // Was 30/30, already filled 10 on each side, so remaining granted is 20/20.
+        Reservation reservation = new Reservation(symbol, symbol, 30, 20, 30, 20, ReservationStatus.GRANTED);
+        when(reservationRepository.get(symbol)).thenReturn(Optional.of(reservation));
+
+        mockMvc.perform(post(&quot;/reservations/&quot; + symbol + &quot;/release&quot;))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.freedCapacity&quot;).value(40));
+    }
+
+    // GET /exposure
+
+    @Test
+    void getExposureShowsUsageAndCapacity() throws Exception {
+        List&lt;Reservation&gt; reservations = List.of(
+                new Reservation(&quot;AAPL&quot;, &quot;AAPL&quot;, 20, 20, 20, 20, ReservationStatus.GRANTED),
+                new Reservation(&quot;GOOG&quot;, &quot;GOOG&quot;, 30, 15, 30, 15, ReservationStatus.PARTIAL)
+        );
+        when(reservationRepository.getAll()).thenReturn(reservations);
+
+        mockMvc.perform(get(&quot;/exposure&quot;))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.bidUsage&quot;).value(35))
+                .andExpect(jsonPath(&quot;$.askUsage&quot;).value(35))
+                .andExpect(jsonPath(&quot;$.totalCapacity&quot;).value(100))
+                .andExpect(jsonPath(&quot;$.activeReservations&quot;).value(2));
+    }
+
+    @Test
+    void getExposureShowsZeroWhenEmpty() throws Exception {
+        when(reservationRepository.getAll()).thenReturn(Collections.emptyList());
+
+        mockMvc.perform(get(&quot;/exposure&quot;))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.bidUsage&quot;).value(0))
+                .andExpect(jsonPath(&quot;$.askUsage&quot;).value(0))
+                .andExpect(jsonPath(&quot;$.totalCapacity&quot;).value(100))
+                .andExpect(jsonPath(&quot;$.activeReservations&quot;).value(0));
+    }
+
+    @Test
+    void getExposureExcludesReleasedReservations() throws Exception {
+        List&lt;Reservation&gt; reservations = List.of(
+                new Reservation(&quot;AAPL&quot;, &quot;AAPL&quot;, 50, 0, 50, 0, ReservationStatus.GRANTED),  // released
+                new Reservation(&quot;GOOG&quot;, &quot;GOOG&quot;, 30, 30, 30, 30, ReservationStatus.GRANTED)  // active
+        );
+        when(reservationRepository.getAll()).thenReturn(reservations);
+
+        mockMvc.perform(get(&quot;/exposure&quot;))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.bidUsage&quot;).value(30))
+                .andExpect(jsonPath(&quot;$.askUsage&quot;).value(30))
+                .andExpect(jsonPath(&quot;$.activeReservations&quot;).value(1));
+    }
+
+    private Quote makeQuote() {
+        return new Quote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10, UUID.randomUUID(),
+                System.currentTimeMillis() + 30_000);
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

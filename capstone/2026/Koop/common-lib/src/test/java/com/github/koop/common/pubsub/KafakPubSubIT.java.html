@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">common-lib</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">common</a> / <a href="index.html">pubsub</a> / <span>KafakPubSubIT.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">79 lines · 2.5 KB · <a href="KafakPubSubIT.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.common.pubsub;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.junit.jupiter.api.*;
+import org.testcontainers.kafka.ConfluentKafkaContainer;
+
+import java.time.Duration;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+
+import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Integration test for {@link KafkaPubSub}.
+ *
+ * Run with: mvn test -pl common-lib -Dtest=KafkaPubSubTest
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+class KafakPubSubIT {
+
+    private static final Logger log = LogManager.getLogger(KafakPubSubIT.class);
+
+    private ConfluentKafkaContainer kafka;
+
+    @BeforeAll
+    void startKafka() {
+        kafka = new ConfluentKafkaContainer(&quot;confluentinc/cp-kafka:7.7.8&quot;);
+        kafka.start();
+        log.info(&quot;Kafka container started, bootstrap={}&quot;, kafka.getBootstrapServers());
+    }
+
+    @AfterAll
+    void stopKafka() {
+        if (kafka != null) kafka.stop();
+    }
+
+    @Test
+    @Disabled
+    void publish_thenSubscribe_deliversMessage() {
+        String topic = CommitTopics.forPartition(0);
+        String groupId = &quot;test-group-&quot; + System.currentTimeMillis();
+
+        KafkaPubSub pubSub = new KafkaPubSub(kafka.getBootstrapServers(), groupId);
+        PubSubClient client = new PubSubClient(pubSub);
+        client.start();
+
+        CountDownLatch latch = new CountDownLatch(1);
+        CopyOnWriteArrayList&lt;byte[]&gt; received = new CopyOnWriteArrayList&lt;&gt;();
+
+        client.sub(topic, (t, offset, message) -&gt; {
+            received.add(message);
+            latch.countDown();
+        });
+
+        // Publish repeatedly until consumer group assignment completes and the
+        // first message lands. Avoids fragile fixed sleeps for broker readiness.
+        try {
+            await()
+                .atMost(Duration.ofSeconds(30))
+                .pollInterval(Duration.ofMillis(500))
+                .until(() -&gt; {
+                    client.pub(topic, &quot;hello&quot;.getBytes());
+                    return latch.getCount() == 0;
+                });
+
+            assertEquals(1, received.size(), &quot;expected exactly one delivery&quot;);
+            assertArrayEquals(&quot;hello&quot;.getBytes(), received.get(0));
+        } finally {
+            try {
+                client.close();
+            } catch (Exception e) {
+                log.warn(&quot;error closing client&quot;, e);
+            }
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

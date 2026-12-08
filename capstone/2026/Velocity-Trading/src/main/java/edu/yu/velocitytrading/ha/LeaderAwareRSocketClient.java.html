@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">ha</a> / <span>LeaderAwareRSocketClient.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">171 lines · 6.3 KB · <a href="LeaderAwareRSocketClient.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.ha;
+
+import io.rsocket.transport.netty.client.TcpClientTransport;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.messaging.rsocket.RSocketRequester;
+import org.springframework.stereotype.Component;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Generic leader-aware RSocket client.
+ *
+ * &lt;p&gt;Encapsulates the pattern every caller needs:
+ * &lt;ol&gt;
+ *   &lt;li&gt;Resolve the current leader of service {@code X} via {@link ServiceRegistry}&lt;/li&gt;
+ *   &lt;li&gt;Reuse a cached {@link RSocketRequester} keyed by {@code host:port}&lt;/li&gt;
+//  *   &lt;li&gt;On send failure, evict the cached requester so the next call re-resolves
+ *       (handles failover — the new leader will have a different address)&lt;/li&gt;
+ * &lt;/ol&gt;
+ *
+ * &lt;p&gt;Usage from any service:
+ * &lt;pre&gt;{@code
+ * @Component
+ * class FillSender {
+ *     private final LeaderAwareRSocketClient client;
+ *
+ *     public FillSender(LeaderAwareRSocketClient client) { this.client = client; }
+ *
+ *     public void sendFill(Fill fill) {
+ *         client.send(&quot;trading-state&quot;, &quot;state.fills&quot;, fill);
+ *     }
+ * }
+ * }&lt;/pre&gt;
+ */
+@Component
+public class LeaderAwareRSocketClient {
+
+    private static final Logger log = LoggerFactory.getLogger(LeaderAwareRSocketClient.class);
+
+    private final ServiceRegistry registry;
+    private final RSocketRequester.Builder builder;
+
+    /** host:port -&gt; requester. Evicted on send failure. */
+    private final ConcurrentHashMap&lt;String, RSocketRequester&gt; requesters = new ConcurrentHashMap&lt;&gt;();
+
+    public LeaderAwareRSocketClient(ServiceRegistry registry, RSocketRequester.Builder builder) {
+        this.registry = registry;
+        this.builder = builder;
+    }
+
+    // ---------- Fire-and-forget ----------
+
+    /**
+     * Send a payload to the current leader of {@code serviceName} on {@code route}.
+     * Fire-and-forget; failures log and evict the cached requester but don&#x27;t throw.
+     */
+    public void send(String serviceName, String route, Object payload) {
+        RequesterOrMissing r = resolve(serviceName);
+        if (r.missing) return;
+
+        r.requester.route(route)
+                .data(payload)
+                .send()
+                .doOnError(e -&gt; evict(serviceName, r.key, e))
+                .subscribe();
+    }
+
+    // ---------- Request-response ----------
+
+    /**
+     * Request-response to the current leader of {@code serviceName}. On failure,
+     * evicts the cached requester and propagates the error so callers can retry.
+     */
+    public &lt;T&gt; Mono&lt;T&gt; requestResponse(String serviceName, String route, Object payload, Class&lt;T&gt; responseType) {
+        return Mono.defer(() -&gt; {
+            RequesterOrMissing r = resolve(serviceName);
+            if (r.missing) {
+                return Mono.error(new IllegalStateException(
+                        &quot;No leader for service &#x27;&quot; + serviceName + &quot;&#x27;&quot;));
+            }
+            return r.requester.route(route)
+                    .data(payload)
+                    .retrieveMono(responseType)
+                    .doOnError(e -&gt; evict(serviceName, r.key, e));
+        });
+    }
+
+    // ---------- Request-stream ----------
+
+    /**
+     * Subscribe to a stream from the current leader of {@code serviceName}.
+     *
+     * &lt;p&gt;Wrap the returned Flux with {@code .repeatWhen(...)} at the call site for
+     * automatic reconnection on leader change — each repeat triggers a fresh
+     * {@code resolve()} and picks up whoever is leader at that moment.
+     */
+    public &lt;T&gt; Flux&lt;T&gt; requestStream(String serviceName, String route, Class&lt;T&gt; responseType) {
+        return Flux.defer(() -&gt; {
+            RequesterOrMissing r = resolve(serviceName);
+            if (r.missing) {
+                return Flux.error(new IllegalStateException(
+                        &quot;No leader for service &#x27;&quot; + serviceName + &quot;&#x27;&quot;));
+            }
+            return r.requester.route(route)
+                    .retrieveFlux(responseType)
+                    .doOnError(e -&gt; evict(serviceName, r.key, e));
+        });
+    }
+
+    /**
+     * Same as {@link #requestStream} but sends a request payload.
+     */
+    public &lt;T&gt; Flux&lt;T&gt; requestStream(String serviceName, String route, Object payload, Class&lt;T&gt; responseType) {
+        return Flux.defer(() -&gt; {
+            RequesterOrMissing r = resolve(serviceName);
+            if (r.missing) {
+                return Flux.error(new IllegalStateException(
+                        &quot;No leader for service &#x27;&quot; + serviceName + &quot;&#x27;&quot;));
+            }
+            return r.requester.route(route)
+                    .data(payload)
+                    .retrieveFlux(responseType)
+                    .doOnError(e -&gt; evict(serviceName, r.key, e));
+        });
+    }
+
+    // ---------- Internals ----------
+
+    private RequesterOrMissing resolve(String serviceName) {
+        Optional&lt;ServiceRegistry.Endpoint&gt; leader = registry.getLeaderAddress(serviceName);
+        if (leader.isEmpty()) {
+            log.warn(&quot;No leader registered for service &#x27;{}&#x27;&quot;, serviceName);
+            return RequesterOrMissing.MISSING;
+        }
+        ServiceRegistry.Endpoint ep = leader.get();
+        if (ep.rsocketPort &lt;= 0) {
+            log.error(&quot;Leader for &#x27;{}&#x27; at {} has no RSocket port advertised&quot;, serviceName, ep.host);
+            return RequesterOrMissing.MISSING;
+        }
+        String key = ep.host + &quot;:&quot; + ep.rsocketPort;
+        RSocketRequester req = requesters.computeIfAbsent(key, k -&gt; {
+            log.info(&quot;Opening RSocket connection to {} leader at {}&quot;, serviceName, k);
+            return builder.transport(TcpClientTransport.create(ep.host, ep.rsocketPort));
+        });
+        return new RequesterOrMissing(req, key);
+    }
+
+    private void evict(String serviceName, String key, Throwable cause) {
+        log.warn(&quot;RSocket call to {} leader at {} failed ({}) — evicting cached requester&quot;,
+                serviceName, key, cause.getMessage());
+        requesters.remove(key);
+    }
+
+    private static final class RequesterOrMissing {
+        static final RequesterOrMissing MISSING = new RequesterOrMissing(null, null);
+
+        final RSocketRequester requester;
+        final String key;
+        final boolean missing;
+
+        RequesterOrMissing(RSocketRequester requester, String key) {
+            this.requester = requester;
+            this.key = key;
+            this.missing = (requester == null);
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

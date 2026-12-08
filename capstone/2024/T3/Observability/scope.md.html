@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>T3 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/T3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="T3 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/T3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2024 archive</a> / <a href="../index.html">T3</a> / <a href="index.html">Observability</a> / <span>scope.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/T3</code>, commit <code>7b9f7dc16e02</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="scope.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="observability-framework">Observability Framework</h1>
+<p>Based on the research of M. Usman et al. "Survey on Observability of Distributed Edge &amp; Container-Based Microservices"</p>
+<h2 id="scope">Scope</h2>
+<p>We will create a system to ingest and analyze monitoring data to provide observability across the Trade Server application. We will also provide a framework for systems in the Trade Server application to hook into the observability system. The observability system will collect logs, metrics, and traces which will allow operations teams to quickly learn what is happening within the application infrastructure. These insights will prevent extended outages and during an outage it will enable quicker recovery. </p>
+<h3 id="logs">Logs</h3>
+<p>The observability framework will collect log messages from systems in the Trade Server application. These log messages will be dumped in an Elastic Search database which will allow for quick searching and text retreival. Furthermore, logs will be indexed by node, log level, and ordered by timestamp. When problems arise in the system operations teams can analyze the logs to troubleshoot the code and figure out where the problem occured.  </p>
+<h3 id="metrics">Metrics</h3>
+<p>The observability framework will collect metrics which are structured messages in the form: (timestamp, name of component, label of metric, value of metric). Metrics are used to give the operations teams a sense of the performance of the system at various granulatiries. Metrics also describe system performance and enable operations teams to ensure that they are hitting their Service Level Agreements (SLAs). Metrics will be stored in a timeseries database. </p>
+<h3 id="traces">Traces</h3>
+<p>The observability framework will provide the tools for components in the application to log when they receive, make, or forward requests. The observability framework will collate this data to provide operations teams with traces of the requests as they pass through the system. Enabling operations teams to view the way requests are passing through the system will allow these team members to gain deeper insights into the causality of the microservice calls. This also allows them to profile the system and detect bottlenecks.</p>
+<h2 id="roadmap">Roadmap</h2>
+<p>The core of this system are the three kafka topics that will be ingesting data from across the Trade Server application: logs topic, metrics topic, traces topic. </p>
+<p>With the tree topics up and running we will make the Kafka sink connectors to load the data from the topics to the respective databses. The logs topic will dump into an elastic DB, the metrics will dump into a KDB and the traces will dump to <strong>UNDECIDED</strong>. </p>
+<p>Once all the data is being persisted in the appropriate databases we will provide the analytics process that will subscribe to three topics and will provide the operations team a unified view of health trends of the system. The analytics process will also look out for anomolies in the logs, metrics, and traces.</p>
+<p>Lastly, we will provide an anomolies alert kafka topic where the analytics process will publish anomoies to. Operations teams will subscribe to this topic to be alerted to anomolous behavior of the system.  </p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

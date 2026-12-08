@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">common-lib</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">common</a> / <a href="index.html">erasure</a> / <span>ErasureCoderTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">250 lines · 9.3 KB · <a href="ErasureCoderTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.common.erasure;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+
+public class ErasureCoderTest {
+
+    /**
+     * Tests encoding and decoding of an object significantly larger than the
+     * 1MB shard size and 8MB maximum pipe buffer, forcing multiple stripes
+     * and requiring concurrent consumers to prevent deadlocks.
+     */
+    @Test
+    public void testLargeObjectConcurrentEncodeDecode() throws Exception {
+        int k = 4;
+        int n = 6;
+        int size = 25 * 1024 * 1024; // 25 MB
+        byte[] original = new byte[size];
+        new Random(42).nextBytes(original);
+
+        ErasureCoder coder = new ErasureCoder();
+        try {
+            InputStream[] shards = coder.shard(new ByteArrayInputStream(original), size, k, n);
+            byte[][] shardedData = new byte[n][];
+
+            // Drain streams concurrently. Reading sequentially would result in a deadlock
+            // when the pipe buffers fill up before the encoder completes.
+            ExecutorService exec = Executors.newFixedThreadPool(n);
+            List&lt;Future&lt;?&gt;&gt; futures = new ArrayList&lt;&gt;();
+            for (int i = 0; i &lt; n; i++) {
+                final int idx = i;
+                futures.add(exec.submit(() -&gt; {
+                    shardedData[idx] = shards[idx].readAllBytes();
+                    return null;
+                }));
+            }
+
+            // Wait for all shard streams to finish
+            for (Future&lt;?&gt; f : futures) {
+                f.get();
+            }
+            exec.shutdown();
+
+            // Simulate missing shards (1 data, 1 parity)
+            boolean[] present = new boolean[n];
+            Arrays.fill(present, true);
+            present[1] = false;
+            present[5] = false;
+
+            InputStream[] reconstructInputs = new InputStream[n];
+            for (int i = 0; i &lt; n; i++) {
+                if (present[i]) {
+                    reconstructInputs[i] = new ByteArrayInputStream(shardedData[i]);
+                }
+            }
+
+            InputStream reconstructedStream = coder.reconstruct(reconstructInputs, present, k, n);
+            byte[] reconstructed = reconstructedStream.readAllBytes();
+
+            assertArrayEquals(original, reconstructed, &quot;Reconstructed large data payload does not match the original byte array.&quot;);
+        } finally {
+            coder.shutdown();
+        }
+    }
+
+    /**
+     * Tests resilience during the encoding phase if an output stream consumer dies or
+     * closes the connection early. The encoder should trap the IOException, flag the stream
+     * as dead, and continue writing to the surviving streams.
+     */
+    @Test
+    public void testOutsGoDownDuringEncode() throws Exception {
+        int k = 3;
+        int n = 5;
+        int size = 10 * 1024 * 1024; // 10 MB
+        byte[] original = new byte[size];
+        new Random(100).nextBytes(original);
+
+        ErasureCoder coder = new ErasureCoder();
+        try {
+            InputStream[] shards = coder.shard(new ByteArrayInputStream(original), size, k, n);
+            byte[][] shardedData = new byte[n][];
+
+            ExecutorService exec = Executors.newFixedThreadPool(n);
+            List&lt;Future&lt;?&gt;&gt; futures = new ArrayList&lt;&gt;();
+            for (int i = 0; i &lt; n; i++) {
+                final int idx = i;
+                futures.add(exec.submit(() -&gt; {
+                    if (idx == 0 || idx == 4) {
+                        // Simulate a network failure or downed node by closing the pipe early
+                        shards[idx].close();
+                        shardedData[idx] = null;
+                    } else {
+                        shardedData[idx] = shards[idx].readAllBytes();
+                    }
+                    return null;
+                }));
+            }
+
+            for (Future&lt;?&gt; f : futures) {
+                f.get();
+            }
+            exec.shutdown();
+
+            // Attempt reconstruction with the surviving streams (1, 2, 3)
+            boolean[] present = new boolean[n];
+            InputStream[] reconstructInputs = new InputStream[n];
+            for (int i = 0; i &lt; n; i++) {
+                if (shardedData[i] != null) {
+                    present[i] = true;
+                    reconstructInputs[i] = new ByteArrayInputStream(shardedData[i]);
+                }
+            }
+
+            InputStream reconstructedStream = coder.reconstruct(reconstructInputs, present, k, n);
+            byte[] reconstructed = reconstructedStream.readAllBytes();
+
+            assertArrayEquals(original, reconstructed, &quot;Data failed to reconstruct after output streams were interrupted during encode.&quot;);
+        } finally {
+            coder.shutdown();
+        }
+    }
+
+    @Test
+    void testMultipleLargeObjectsAtOnceEncode() throws Exception{
+        int k = 3;
+        int n = 5;
+        int size = 200 * 1024 * 1024; // 200 MB
+        byte[] original = new byte[size];
+        new Random(100).nextBytes(original);
+
+        ErasureCoder coder = new ErasureCoder();
+        try {
+            InputStream[] shards = coder.shard(new ByteArrayInputStream(original), size, k, n);
+            byte[][] shardedData = new byte[n][];
+
+            ExecutorService exec = Executors.newFixedThreadPool(n);
+            List&lt;Future&lt;?&gt;&gt; futures = new ArrayList&lt;&gt;();
+            for (int i = 0; i &lt; n; i++) {
+                final int idx = i;
+                futures.add(exec.submit(() -&gt; {
+                    shardedData[idx] = shards[idx].readAllBytes();
+                    return null;
+                }));
+            }
+
+            for (Future&lt;?&gt; f : futures) {
+                f.get();
+            }
+            exec.shutdown();
+
+            boolean[] present = new boolean[n];
+            Arrays.fill(present, true);
+
+            InputStream[] reconstructInputs = new InputStream[n];
+            for (int i = 0; i &lt; n; i++) {
+                reconstructInputs[i] = new ByteArrayInputStream(shardedData[i]);
+            }
+
+            InputStream reconstructedStream = coder.reconstruct(reconstructInputs, present, k, n);
+            byte[] reconstructed = reconstructedStream.readAllBytes();
+
+            assertArrayEquals(original, reconstructed, &quot;Reconstructed large data payload does not match the original byte array.&quot;);
+        } finally {
+            coder.shutdown();
+        }
+    }
+
+   /**
+     * Tests resilience against immediate pipe closures deterministically.
+     * By injecting a capturing Executor, the test prevents the producer thread
+     * from starting until after the main thread has explicitly closed the pipes,
+     * guaranteeing the prefix-write failure path is exercised.
+     */
+    @Test
+    public void testImmediatePipeClosureSurvives() throws Exception {
+        int m = 4;
+        int n = 6;
+        int size = 5 * 1024 * 1024; // 5 MB
+        byte[] original = new byte[size];
+        new Random(42).nextBytes(original);
+
+        // 1. Create an executor that merely captures the task instead of running it
+        AtomicReference&lt;Runnable&gt; producerTask = new AtomicReference&lt;&gt;();
+        Executor capturingExecutor = producerTask::set;
+        ErasureCoder capturingCoder = new ErasureCoder(capturingExecutor);
+
+        // 2. Call shard(). This creates the pipes, but the producer has NOT started.
+        InputStream[] shards = capturingCoder.shard(new ByteArrayInputStream(original), size, m, n);
+
+        // 3. Deterministically close two shards to simulate instantaneous connection refused.
+        shards[0].close();
+        shards[1].close();
+
+        byte[][] shardedData = new byte[n][];
+
+        ExecutorService exec = Executors.newFixedThreadPool(n);
+        List&lt;Future&lt;?&gt;&gt; futures = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; n; i++) {
+            final int idx = i;
+            futures.add(exec.submit(() -&gt; {
+                if (idx != 0 &amp;&amp; idx != 1) {
+                    shardedData[idx] = shards[idx].readAllBytes();
+                }
+                return null;
+            }));
+        }
+
+        // 4. Now that the pipes are closed and consumers are waiting, release the producer.
+        Thread.startVirtualThread(producerTask.get());
+
+        for (Future&lt;?&gt; f : futures) {
+            f.get();
+        }
+        exec.shutdown();
+
+        // Attempt reconstruction with the surviving streams (2, 3, 4, 5).
+        boolean[] present = new boolean[n];
+        InputStream[] reconstructInputs = new InputStream[n];
+        for (int i = 0; i &lt; n; i++) {
+            if (shardedData[i] != null) {
+                present[i] = true;
+                reconstructInputs[i] = new ByteArrayInputStream(shardedData[i]);
+            }
+        }
+
+        ErasureCoder reconstructCoder = new ErasureCoder();
+        try {
+            InputStream reconstructedStream = reconstructCoder.reconstruct(reconstructInputs, present, m, n);
+            byte[] reconstructed = reconstructedStream.readAllBytes();
+
+            assertArrayEquals(original, reconstructed, &quot;Data failed to reconstruct after immediate pipe closures.&quot;);
+        } finally {
+            reconstructCoder.shutdown();
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

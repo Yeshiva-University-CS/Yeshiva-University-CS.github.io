@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Video-Streaming</a> / <span>challenges.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="challenges.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="failure-handling">Failure Handling</h1>
+<p>This project has two main failure-handling paths:</p>
+<ul>
+<li><code>node-watcher</code> detects upload or processing containers that die while a video is still in progress.</li>
+<li><code>processing-service</code> performs startup recovery for videos that were left incomplete after a restart.</li>
+</ul>
+<p>For deployment-specific setup details, including Kubernetes notes, see <a href="installation.md.html">docs/installation.md</a>.</p>
+<p>Related BPMN workflow diagrams:</p>
+<ul>
+<li><a href="../../Video-Streaming/docs/diagrams/bpmn-processing-failure-recovery.bpmn.html">docs/diagrams/bpmn-processing-failure-recovery.bpmn</a></li>
+<li><a href="../../Video-Streaming/docs/diagrams/bpmn-status-reconnect-workflow.bpmn.html">docs/diagrams/bpmn-status-reconnect-workflow.bpmn</a></li>
+</ul>
+<h2 id="node-watcher">Node Watcher</h2>
+<p><code>node-watcher</code> listens for Docker container events for the upload and processing services.</p>
+<p>If a watched container dies:</p>
+<ol>
+<li>It finds videos still associated with that container.</li>
+<li>It waits briefly to see whether the service has recovered.</li>
+<li>If recovery does not happen, it:
+   - marks the video <code>FAILED</code> in Postgres when the failure is treated as terminal
+   - publishes a <code>failed</code> status event to RabbitMQ</li>
+</ol>
+<p>That <code>failed</code> event is then forwarded to the browser by <code>status-service</code>.</p>
+<p>This prevents videos from being stuck forever in <code>PROCESSING</code> after a container crash.</p>
+<h2 id="failure-situations">Failure Situations</h2>
+<h3 id="upload-service">Upload Service</h3>
+<ol>
+<li>Upload Service dies before returning videoId to the client. If no healthy instance is available, the request fails with a service-unavailable error from the routing layer; otherwise, the request is routed to another healthy upload-service instance.</li>
+<li>Upload Service dies before source chunk upload is complete - client retries the upload with the same videoId, skipping previously uploaded segments. If retries exceed the client threshold, the upload is treated as failed.
+   - Test coverage: <code>upload-service/src/test/java/com/distributed26/videostreaming/upload/upload/UploadHandlerIntegrationTest.java</code> includes an integration test that forces a partial first upload, retries with the same <code>videoId</code>, and verifies that already uploaded segments are skipped on retry.</li>
+<li>Upload Service dies after source chunks are already uploaded and the system is in downstream transcoding / processing - client should continue monitoring status and should not restart the upload just because the upload-service instance died.
+   - Test coverage: <code>upload-service/src/test/java/com/distributed26/videostreaming/upload/upload/UploadHandlerIntegrationTest.java</code> includes an integration test that completes source-chunk upload, shuts down the upload-side app, seeds downstream transcode progress in Postgres, and verifies <code>/upload-info/{videoId}</code> still reports status and progress without triggering any new upload attempts.</li>
+</ol>
+<h3 id="status-service">Status Service</h3>
+<ol>
+<li>Status-service dies mid-upload - client reconnects or retries against a healthy status-service instance
+   - Recovery: New status-service instance restores the latest known progress for that videoId from Postgres, sends the latest snapshot to the client, then resumes consuming live status events from RabbitMQ
+   - Test coverage: <code>upload-service/src/test/java/com/distributed26/videostreaming/upload/upload/StatusServiceIntegrationTest.java</code> starts one status-service instance, connects over WebSocket, stops that instance, advances durable progress in Postgres, reconnects to a new instance, and verifies the restored snapshot plus resumed live events.</li>
+<li>All status-service instances are unavailable during uploading / processing
+   - Recovery: client shows "status unavailable" and retries a few times before giving up</li>
+</ol>
+<h3 id="processing-service">Processing Service</h3>
+<ol>
+<li>Processing Service fails / dies mid-transcoding a segment - needs to be downloaded again from S3 and retranscoded. (Never acked from RabbitMQ)
+   - Test coverage: <code>processing-service/src/test/java/com/distributed26/videostreaming/processing/ProcessingServiceIntegrationTest.java</code> includes an integration test that forces an initial transcode failure after downloading the source chunk, runs startup recovery, verifies the missing task is republished, and confirms the retried task downloads the chunk again and reaches <code>TRANSCODED</code>.</li>
+<li>Processing Service fails / dies after a segment has already been transcoded but before the processed segment is uploaded - if the same instance comes back and still has the local spool file, it resumes the pending local upload from the DB-backed upload queue without retranscoding. If another instance takes over and the spool file is not available on that machine, it marks the local upload as failed and republishes the transcode task so the segment can be regenerated and uploaded.
+   - Test coverage: <code>processing-service/src/test/java/com/distributed26/videostreaming/processing/ProcessingServiceIntegrationTest.java</code> includes one integration test that verifies a restarted local upload worker on the same instance uploads a pending spool file without retranscoding, and a second integration test that verifies a different instance without access to that spool file does not upload it and instead requeues the transcode work.</li>
+</ol>
+<h3 id="rabbitmq-startup-ordering">RabbitMQ Startup Ordering</h3>
+<p>In Kubernetes, RabbitMQ may still be booting or forming its cluster when upload-service, status-service, or processing-service begin starting.</p>
+<p>The system now handles that in two layers:</p>
+<ol>
+<li>The Helm chart uses init containers that wait for the RabbitMQ service port before starting the Java process.</li>
+<li>The Java RabbitMQ clients also retry connection and topology initialization with exponential backoff, so a slow broker startup does not immediately crash the app process.</li>
+</ol>
+<p>The RabbitMQ startup retry loop is configurable with:</p>
+<ul>
+<li><code>RABBITMQ_RETRY_INITIAL_DELAY_MS</code> (default 1000)</li>
+<li><code>RABBITMQ_RETRY_MAX_DELAY_MS</code> (default 30000)</li>
+<li><code>RABBITMQ_RETRY_MAX_ATTEMPTS</code> (default 0 = unlimited)</li>
+</ul>
+<p>This reduces <code>CrashLoopBackOff</code> risk during cluster startup and makes the services less dependent on perfect pod ordering.</p>
+<h4 id="mid-upload-recovery-details">Mid-Upload Recovery Details</h4>
+<p>When the processing service restarts after a mid-upload crash, the following recovery sequence runs:</p>
+<ol>
+<li><strong>Reset UPLOADING → PENDING</strong>: Any <code>processing_upload_task</code> rows left in <code>UPLOADING</code> state are reset to <code>PENDING</code> so the upload workers will retry them.
+   - Test coverage: <code>processing-service/src/test/java/com/distributed26/videostreaming/processing/ProcessingServiceIntegrationTest.java</code> includes an integration test that moves a real upload task into <code>UPLOADING</code>, runs the startup reset path, and verifies the task becomes <code>PENDING</code> and claimable again.</li>
+<li><strong>Spool orphan scan</strong> (<code>recoverOrphanedSpoolFiles</code>): The local spool directory (<code>/app/processing-spool</code>) is scanned for <code>.ts</code> files that were transcoded but never registered as upload tasks (crash between <code>transcodeToSpool()</code> and <code>upsertPending()</code>). For each orphaned file:
+   - If already in object storage → clean up spool file and mark DONE
+   - If an upload task already exists → skip
+   - Otherwise → create a PENDING upload task so the upload workers pick it up
+   - Test coverage: <code>processing-service/src/test/java/com/distributed26/videostreaming/processing/ProcessingServiceIntegrationTest.java</code> includes an integration test that creates a real orphaned spool file on disk, runs <code>recoverOrphanedSpoolFiles(...)</code>, and verifies recovery creates a <code>PENDING</code> local upload task from that file.</li>
+<li><strong>Incomplete video recovery</strong> (<code>recoverIncompleteVideos</code>): Videos still in <code>PROCESSING</code> status are inspected. Any segments that are neither <code>DONE</code> nor have an open upload task are re-queued via RabbitMQ for re-transcoding.</li>
+<li><strong>Upload workers start</strong> and begin polling the <code>processing_upload_task</code> table for PENDING tasks, uploading them to object storage.</li>
+</ol>
+<p>The spool directory is backed by a Docker volume (<code>processing_spool</code>) so transcoded files survive container restarts.</p>
+<h3 id="streaming-service">Streaming Service</h3>
+<ol>
+<li>A manifest request hits a streaming-service instance that dies or drops the connection mid-request
+   - Recovery: client retries the manifest request, and should be routed to another healthy replica
+   - Test coverage: <code>streaming-service/src/test/java/com/distributed26/videostreaming/streaming/streaming/StreamingServiceApplicationTest.java</code> includes an integration-style test that forces the first manifest response to drop mid-request and verifies the client can retry the same manifest request successfully against a healthy replica.</li>
+<li>All streaming-service instances are unavailable when the client tries to fetch the manifest
+   - Recovery: client shows "stream unavailable" and retries a few times before giving up
+   - Test coverage: <code>streaming-service/src/test/java/com/distributed26/videostreaming/streaming/streaming/StreamingServiceApplicationTest.java</code> includes an integration-style test that retries the manifest request across multiple unavailable replica endpoints and verifies the client exhausts its retries before giving up.</li>
+</ol>
+<h3 id="minio-object-storage-outage">MinIO / Object Storage Outage</h3>
+<p>When MinIO becomes unreachable, the processing service continues transcoding any source chunks it already has and spools results locally for upload once MinIO recovers.</p>
+<ol>
+<li><strong><code>ResilientStorageClient</code> wrapper</strong> — Stateless S3 operations (<code>deleteFile</code>, <code>listFiles</code>, <code>ensureBucketExists</code>, <code>generatePresignedUrl</code>) go through <code>ResilientStorageClient</code> (<code>shared</code> module), which wraps each call with retry + exponential backoff (500 ms initial → doubles each attempt → caps at 30 s). By default retries are unlimited; the loop only stops when the operation succeeds or the container shuts down (thread interrupted). Tunable via env vars:
+   - <code>STORAGE_RETRY_INITIAL_DELAY_MS</code> (default 500)
+   - <code>STORAGE_RETRY_MAX_DELAY_MS</code> (default 30 000)
+   - <code>STORAGE_RETRY_MAX_ATTEMPTS</code> (default 0 = unlimited)</li>
+</ol>
+<p><strong>Pass-through (no retry):</strong> <code>fileExists</code>, <code>downloadFile</code>, and <code>uploadFile</code> are delegated directly:
+   - <code>fileExists</code> — optimistic pre-check handled by <code>safeFileExists</code>; retrying would block the worker for no benefit
+   - <code>downloadFile</code> — <code>TranscodingTask.downloadChunkWithRetry()</code> has its own bounded retry; a second retry layer would make that logic dead code
+   - <code>uploadFile</code> — the <code>InputStream</code> argument is consumed on the first attempt; if that attempt partially reads the stream before failing, retrying with the same (now exhausted) stream would upload corrupt/truncated data. Every caller already handles failure by reopening the stream from its source (<code>LocalSpoolUploadWorkerPool</code> resets to PENDING and opens a fresh <code>FileInputStream</code> on the next poll; <code>TranscodingTask</code> re-queues via RabbitMQ; <code>AbrManifestService</code> regenerates the manifest)</p>
+<p><strong>Non-transient errors are never retried.</strong> If the cause chain contains an <code>S3Exception</code> with a 4xx status code (other than 408 Request Timeout or 429 Too Many Requests), the error is thrown immediately — retrying will not fix a missing key, missing bucket, or access-denied error.</p>
+<ol start="2">
+<li>
+<p><strong><code>fileExists</code> checks degrade gracefully</strong> — Before transcoding, the service checks if the output already exists in MinIO (idempotency optimization). If MinIO is unreachable, the check returns <code>false</code> and transcoding proceeds anyway since all MinIO writes are idempotent. This <code>safeFileExists</code> pattern is applied in:
+   - <code>TranscodingTask.execute()</code> and <code>transcodeToSpool()</code>
+   - <code>LocalSpoolUploadWorkerPool.uploadSpoolTask()</code>
+   - <code>StartupRecoveryService.recoverOrphanedSpoolFiles()</code>
+   - Test coverage: <code>processing-service/src/test/java/com/distributed26/videostreaming/processing/ProcessingServiceIntegrationTest.java</code> includes an integration test that forces <code>fileExists</code> to throw before transcoding and verifies the task still downloads the source chunk and produces a local spool output.</p>
+</li>
+<li>
+<p><strong>Source chunk downloads</strong> — <code>downloadFile</code> is a pass-through in <code>ResilientStorageClient</code> — the caller (<code>TranscodingTask.downloadChunkWithRetry()</code>) owns retry logic with its own bounded exponential backoff (configurable via <code>DOWNLOAD_MAX_ATTEMPTS</code>, default 5). Failed downloads produce readable error messages that surface the root cause (e.g. "Connection refused") rather than generic wrapper exceptions.
+   - Test coverage: <code>processing-service/src/test/java/com/distributed26/videostreaming/processing/ProcessingServiceIntegrationTest.java</code> includes an integration test that forces the first two source chunk download attempts to fail, verifies the bounded retry loop continues, and confirms transcoding succeeds once MinIO recovers on a later attempt.</p>
+</li>
+<li>
+<p><strong>Local spool upload workers</strong> — When an upload to MinIO fails, the upload task is reset to <code>PENDING</code> and retried on the next poll cycle. The spool directory is backed by a Docker volume (<code>processing_spool</code>), so transcoded files survive container restarts and will be uploaded once MinIO returns.
+   - Test coverage: <code>processing-service/src/test/java/com/distributed26/videostreaming/processing/ProcessingServiceIntegrationTest.java</code> includes an integration test that forces the first local spool upload attempt to fail, verifies the task remains pending and the spool file is preserved, then confirms the worker retries and completes the upload once MinIO recovers.</p>
+</li>
+<li>
+<p><strong>Startup bucket check</strong> — <code>ensureBucketExists()</code> is called on the raw <code>S3StorageClient</code> (single attempt, no retry wrapper) at startup. If it succeeds, the service proceeds normally. If MinIO is unreachable, the failure is logged at <code>WARN</code> and a <strong>background daemon thread</strong> is spawned that retries <code>ensureBucketExists()</code> with exponential backoff (same <code>STORAGE_RETRY_*</code> timing as the main retry loop) until it succeeds. This is necessary because <code>ResilientStorageClient</code> treats <code>NoSuchBucketException</code> (404) as a non-transient error — without the background thread, a truly missing bucket on a fresh deployment would cause every subsequent S3 operation to fail immediately with no recovery path. Worker pools, recovery logic, and the health endpoint all start normally regardless.
+   - Test coverage: <code>processing-service/src/test/java/com/distributed26/videostreaming/processing/ProcessingServiceApplicationTest.java</code> includes an application-level test that forces the startup <code>ensureBucketExists()</code> loop to fail twice, verifies it retries in the background, and confirms the loop continues into recovery once storage becomes reachable again.</p>
+</li>
+<li>
+<p><strong>Concise logging</strong> — <code>S3StorageClient</code> logs every terminal failure at <code>WARN</code> with <code>ex.toString()</code> (one concise line), plus the full stack trace at <code>DEBUG</code> for troubleshooting. This two-tier approach keeps default logs readable while preserving observability for services that use <code>S3StorageClient</code> directly (upload-service, streaming-service). Callers in the processing pipeline add their own context:
+   - <code>ResilientStorageClient</code> logs each retry attempt at <code>WARN</code> with <code>e.toString()</code> (one line)
+   - <code>safeFileExists</code> logs the graceful fall-through at <code>WARN</code> with a short explanation
+   - <code>downloadChunkWithRetry</code> unwraps exception chains to surface the root cause (e.g. "Connection refused") without a full stack trace</p>
+</li>
+</ol>
+<h2 id="presigned-url-resolution-in-docker">Presigned URL Resolution In Docker</h2>
+<p>Presigned URLs must be reachable by the browser, not just by services inside the Docker network. The <code>S3StorageClient</code> solves this by using two separate endpoints:</p>
+<ul>
+<li>The <code>S3Client</code> (server-side operations) connects to <code>MINIO_ENDPOINT</code> (e.g. <code>http://minio:9000</code>), which resolves inside the Docker network.</li>
+<li>The <code>S3Presigner</code> (presigned URL generation) uses <code>MINIO_PUBLIC_ENDPOINT</code> (e.g. <code>http://localhost:9000</code>), which resolves from the host machine.</li>
+</ul>
+<p>If <code>MINIO_PUBLIC_ENDPOINT</code> is misconfigured or points to the internal hostname, presigned URLs will contain <code>minio:9000</code> in the host portion, causing browser requests to fail with DNS resolution errors. This is the most common cause of "upload works but playback does not" in local development. Both endpoints must use path-style access (<code>pathStyleAccessEnabled(true)</code>) because MinIO does not support virtual-hosted-style bucket addressing.</p>
+<ul>
+<li>Test coverage: <code>shared/src/test/java/com/distributed26/videostreaming/shared/storage/S3StorageClientTest.java</code> verifies that <code>generatePresignedUrl(...)</code> uses the configured public endpoint host and path-style bucket URL rather than the internal MinIO service hostname.</li>
+</ul>
+<p>For the broader user workflow that reaches playback after successful upload and processing, see:</p>
+<ul>
+<li><a href="../../Video-Streaming/docs/diagrams/bpmn-end-to-end-workflow.bpmn.html">docs/diagrams/bpmn-end-to-end-workflow.bpmn</a></li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

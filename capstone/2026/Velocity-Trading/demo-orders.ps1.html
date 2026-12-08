@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2026 archive</a> / <a href="index.html">Velocity-Trading</a> / <span>demo-orders.ps1</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">159 lines · 5.3 KB · <a href="demo-orders.ps1">View raw file</a></p>
+            <pre class="code-view"><code>&lt;#
+.SYNOPSIS
+  Demo driver: continuously submits crossing orders against the live MM
+  quotes so you can watch fills flow through the system end-to-end (positions
+  updating in the UI, exposure being decremented, MMs replacing quotes, etc).
+
+.DESCRIPTION
+  Assumes the k3s stack is already up and the exchange NodePort (30181) is
+  reachable from this machine. Picks a random symbol every tick, reads the
+  current quote from /quotes/{symbol}, and submits a BUY at the ask or a
+  SELL at the bid so the order is guaranteed to cross. Mixes both sides
+  randomly so positions stay roughly balanced rather than walking to the
+  ±100 cap.
+
+  Stop with Ctrl+C. Prints a one-line summary every ~5s so you can tell
+  it&#x27;s still alive without flooding the console.
+
+.PARAMETER ExchangeHost
+  Node IP that exposes the exchange NodePort. Default: 192.168.8.11 (cp1).
+
+.PARAMETER RatePerSecond
+  Approximate orders per second. Default: 2. Set higher (e.g. 5-10) to drive
+  more activity; lower (0.5) for a slow demo.
+
+.PARAMETER Symbols
+  Symbols to drive orders against. Default matches the cluster&#x27;s seed set.
+
+.PARAMETER Seed
+  If passed, calls /publisher/seed-quotes first so the symbols have quotes
+  in the exchange before we start. Safe to use even when MM quotes already
+  exist — bootstrap quotes get replaced on the next MM refresh cycle.
+
+.EXAMPLE
+  .\demo-orders.ps1
+  .\demo-orders.ps1 -RatePerSecond 5
+  .\demo-orders.ps1 -ExchangeHost localhost -Seed
+  .\demo-orders.ps1 -Symbols AAPL,MSFT
+#&gt;
+param(
+    [string]$ExchangeHost = &quot;192.168.8.11&quot;,
+    [int]$ExchangePort = 30181,
+    [int]$PublisherPort = 30183,
+    [string[]]$Symbols = @(&quot;AAPL&quot;, &quot;MSFT&quot;, &quot;GOOG&quot;, &quot;TSLA&quot;, &quot;NVDA&quot;, &quot;AMZN&quot;, &quot;META&quot;),
+    [double]$RatePerSecond = 2.0,
+    [switch]$Seed
+)
+
+$ErrorActionPreference = &quot;Continue&quot;
+
+function Invoke-Json {
+    param([string]$Uri, [string]$Method = &quot;GET&quot;, [string]$Body = $null)
+    $params = @{
+        Uri = $Uri
+        Method = $Method
+        TimeoutSec = 5
+        SkipHttpErrorCheck = $true
+    }
+    if ($Body) {
+        $params.Body = $Body
+        $params.ContentType = &quot;application/json&quot;
+    }
+    return Invoke-WebRequest @params
+}
+
+if ($Seed) {
+    Write-Host &quot;&gt;&gt;&gt; Seeding bootstrap quotes for $($Symbols -join &#x27;, &#x27;)...&quot; -ForegroundColor Yellow
+    $seedBody = ConvertTo-Json @($Symbols) -Compress
+    try {
+        $r = Invoke-Json -Uri &quot;http://${ExchangeHost}:${PublisherPort}/publisher/seed-quotes&quot; -Method &quot;POST&quot; -Body $seedBody
+        if ($r.StatusCode -eq 200) {
+            Write-Host &quot;    seed-quotes OK&quot; -ForegroundColor DarkGreen
+        } else {
+            Write-Warning &quot;seed-quotes returned HTTP $($r.StatusCode): $($r.Content)&quot;
+        }
+    } catch {
+        Write-Warning &quot;seed-quotes threw: $_&quot;
+    }
+}
+
+$sleepMs = [int](1000.0 / $RatePerSecond)
+$sent = 0
+$accepted = 0
+$rejected = 0
+$noQuote = 0
+$lastSummary = Get-Date
+
+Write-Host &quot;&quot;
+Write-Host &quot;&gt;&gt;&gt; Driving crossing orders to http://${ExchangeHost}:${ExchangePort} at ${RatePerSecond}/sec&quot; -ForegroundColor Cyan
+Write-Host &quot;    symbols: $($Symbols -join &#x27;, &#x27;)&quot;
+Write-Host &quot;    Ctrl+C to stop.&quot;
+Write-Host &quot;&quot;
+
+while ($true) {
+    $symbol = Get-Random -InputObject $Symbols
+
+    $quoteResp = Invoke-Json -Uri &quot;http://${ExchangeHost}:${ExchangePort}/quotes/$symbol&quot; -Method &quot;GET&quot;
+    if ($quoteResp.StatusCode -ne 200) {
+        $noQuote++
+        Start-Sleep -Milliseconds $sleepMs
+        continue
+    }
+    $quote = $quoteResp.Content | ConvertFrom-Json
+
+    $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    if ($quote.expiresAt -le $nowMs) {
+        $noQuote++
+        Start-Sleep -Milliseconds $sleepMs
+        continue
+    }
+
+    # Decide side: prefer randomness when both sides have depth, otherwise
+    # take whichever side the MM is showing depth on. Skipping the symbol
+    # entirely (both qty=0) is rare but handled.
+    $side = $null
+    $limitPrice = $null
+    if ($quote.askQuantity -gt 0 -and $quote.bidQuantity -gt 0) {
+        if ((Get-Random -Maximum 2) -eq 0) {
+            $side = &quot;BUY&quot;; $limitPrice = $quote.askPrice
+        } else {
+            $side = &quot;SELL&quot;; $limitPrice = $quote.bidPrice
+        }
+    } elseif ($quote.askQuantity -gt 0) {
+        $side = &quot;BUY&quot;; $limitPrice = $quote.askPrice
+    } elseif ($quote.bidQuantity -gt 0) {
+        $side = &quot;SELL&quot;; $limitPrice = $quote.bidPrice
+    } else {
+        Start-Sleep -Milliseconds $sleepMs
+        continue
+    }
+
+    $quantity = Get-Random -Minimum 1 -Maximum 4
+
+    $orderBody = @{
+        id = [Guid]::NewGuid().ToString()
+        symbol = $symbol
+        quantity = $quantity
+        limitPrice = $limitPrice
+        side = $side
+    } | ConvertTo-Json -Compress
+
+    $sent++
+    $orderResp = Invoke-Json -Uri &quot;http://${ExchangeHost}:${ExchangePort}/orders&quot; -Method &quot;POST&quot; -Body $orderBody
+    if ($orderResp.StatusCode -eq 200) {
+        $accepted++
+        $stamp = Get-Date -Format &quot;HH:mm:ss&quot;
+        $priceFmt = &quot;{0,7:N2}&quot; -f $limitPrice
+        Write-Host &quot;$stamp  $symbol  $side  qty=$quantity  @ $priceFmt&quot; -ForegroundColor Green
+    } else {
+        $rejected++
+    }
+
+    if (((Get-Date) - $lastSummary).TotalSeconds -ge 5) {
+        $skipNote = if ($noQuote -gt 0) { &quot;  noquote=$noQuote&quot; } else { &quot;&quot; }
+        Write-Host &quot;  -- sent=$sent accepted=$accepted rejected=$rejected$skipNote --&quot; -ForegroundColor DarkGray
+        $lastSummary = Get-Date
+    }
+
+    Start-Sleep -Milliseconds $sleepMs
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

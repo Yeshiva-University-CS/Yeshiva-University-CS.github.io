@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Video Streaming</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <header class="page-header">
+      <h1>Video Streaming</h1>
+    </header>
+
+    <section class="panel app-panel">
+      <div class="tab-bar" role="tablist" aria-label="Application views">
+        <button id="uploadTabBtn" class="tab-button active" type="button" role="tab" aria-selected="true" aria-controls="uploadTab">Upload</button>
+        <button id="streamTabBtn" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="streamTab">Stream</button>
+      </div>
+
+      <section id="uploadTab" class="tab-panel" role="tabpanel" aria-labelledby="uploadTabBtn">
+        <div id="processingRouteBanner" class="route-banner hidden">
+          <span id="processingRouteLabel"></span>
+          <div class="route-actions">
+            <button id="cancelProcessingBtn" class="cancel-btn hidden" type="button">Cancel Processing</button>
+            <a href="/" class="route-link">Start another upload</a>
+          </div>
+        </div>
+
+        <div id="autoscalerStatusBanner" class="autoscaler-status-banner autoscaler-off" aria-live="polite">
+          <span id="autoscalerStatusText">Autoscaling: OFF</span>
+          <button id="autoscalerToggleBtn" type="button" class="autoscaler-toggle-btn secondary" title="Turn autoscaling on or off">Turn On</button>
+        </div>
+
+        <div class="controls">
+          <input id="videoName" type="text" placeholder="Video name" maxlength="200" />
+          <label class="file-picker" for="fileInput">
+            <span class="file-picker-button">Choose File</span>
+            <span id="fileNameLabel" class="file-picker-label">No file selected</span>
+          </label>
+          <input id="fileInput" class="native-file-input" type="file" accept="video/*" />
+          <button id="uploadBtn" type="button">Upload</button>
+        </div>
+
+        <div id="doneMessage" class="status-banner hidden">Upload complete.</div>
+        <section id="processingRouteState" class="route-state hidden" aria-live="polite">
+          <h2 id="processingRouteStateTitle"></h2>
+          <p id="processingRouteStateBody"></p>
+          <div class="route-state-actions">
+            <a href="/" class="route-link">Start another upload</a>
+            <button id="processingRouteStateStreamBtn" type="button" class="secondary hidden">Open Stream Library</button>
+          </div>
+        </section>
+
+        <div class="stage-grid">
+          <article class="stage-card" id="uploadStage">
+            <div class="stage-heading">
+              <span class="stage-index">01</span>
+              <h2>Upload</h2>
+            </div>
+            <div class="progress-block">
+              <div class="progress-labels">
+                <span>Upload</span>
+                <span id="uploadPercent"></span>
+              </div>
+              <div class="progress">
+                <div id="uploadBar" class="bar"></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="stage-card" id="uploadClusterDashboard">
+            <div class="stage-heading">
+              <span class="stage-index cluster-icon">⬡</span>
+              <h2>Cluster</h2>
+            </div>
+
+            <div class="node-grid" id="uploadNodeGrid" aria-label="Worker node status on upload page">
+              <!-- Populated by app.js once NodeStatusEvent arrives -->
+            </div>
+
+            <p class="node-grid-legend">
+              <span class="node-dot active"></span> In Use &nbsp;
+              <span class="node-dot inactive"></span> Not In Use &nbsp;
+              <span class="node-dot down"></span> Node Down
+            </p>
+          </article>
+
+          <article class="stage-card hidden" id="processingBlock">
+            <div class="stage-heading">
+              <span class="stage-index">02</span>
+              <h2>Source Chunks</h2>
+            </div>
+            <div class="progress-block">
+              <div class="progress-labels">
+                <span>Source Chunks Uploaded</span>
+                <span id="processingPercent"></span>
+              </div>
+              <div class="progress indeterminate" id="processingTrack">
+                <div id="processingBar" class="bar"></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="stage-card hidden" id="transcodeBlock">
+            <div class="stage-heading">
+              <span class="stage-index">03</span>
+              <h2>Transcode</h2>
+            </div>
+
+            <div class="profile-progress">
+              <div class="progress-labels">
+                <span>Low</span>
+                <span id="transcodeLowPercent"></span>
+              </div>
+              <div class="progress indeterminate" id="transcodeLowTrack">
+                <div id="transcodeLowBar" class="bar"></div>
+              </div>
+            </div>
+
+            <div class="profile-progress">
+              <div class="progress-labels">
+                <span>Medium</span>
+                <span id="transcodeMediumPercent"></span>
+              </div>
+              <div class="progress indeterminate" id="transcodeMediumTrack">
+                <div id="transcodeMediumBar" class="bar"></div>
+              </div>
+            </div>
+
+            <div class="profile-progress">
+              <div class="progress-labels">
+                <span>High</span>
+                <span id="transcodeHighPercent"></span>
+              </div>
+              <div class="progress indeterminate" id="transcodeHighTrack">
+                <div id="transcodeHighBar" class="bar"></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="stage-card hidden" id="clusterDashboard">
+            <div class="stage-heading">
+              <span class="stage-index cluster-icon">⬡</span>
+              <h2>Cluster</h2>
+            </div>
+
+            <div class="progress-block">
+              <div class="progress-labels">
+                <span>Queue Depth</span>
+                <span id="queueDepthLabel">—</span>
+              </div>
+              <div class="progress" id="queueDepthTrack">
+                <div id="queueDepthBar" class="bar queue-bar"></div>
+              </div>
+              <div class="queue-depth-meta">
+                <span id="queueDepthScaleLabel">Scale: 10</span>
+              </div>
+            </div>
+
+            <div class="node-grid" id="nodeGrid" aria-label="Worker node status">
+              <!-- Populated by app.js once NodeStatusEvent arrives -->
+            </div>
+
+            <p class="node-grid-legend">
+              <span class="node-dot active"></span> In Use &nbsp;
+              <span class="node-dot cordoned"></span> Not In Use &nbsp;
+              <span class="node-dot unknown"></span> Unknown
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section id="streamTab" class="tab-panel hidden" role="tabpanel" aria-labelledby="streamTabBtn">
+        <div class="stream-panel">
+          <div class="stream-actions">
+            <button id="refreshReadyBtn" type="button" class="secondary">Refresh Library</button>
+            <button id="playBtn" type="button">Play Selected</button>
+            <button id="deleteSelectedBtn" type="button" class="danger hidden">Delete Selected</button>
+          </div>
+
+          <video id="player" class="hidden" playsinline preload="metadata"></video>
+          <div id="playerStatus" class="status-banner hidden"></div>
+
+          <ul id="readyList" class="ready-list"></ul>
+        </div>
+      </section>
+    </section>
+
+    <pre id="responseBox" class="hidden">—</pre>
+    <pre id="infoBox" class="hidden">—</pre>
+    <div id="log" class="hidden"></div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

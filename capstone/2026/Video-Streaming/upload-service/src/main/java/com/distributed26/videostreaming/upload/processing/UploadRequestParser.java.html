@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">upload-service</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">upload</a> / <a href="index.html">processing</a> / <span>UploadRequestParser.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">83 lines · 3.0 KB · <a href="UploadRequestParser.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.upload.processing;
+
+import io.javalin.http.Context;
+import java.util.UUID;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+public final class UploadRequestParser {
+    private static final Logger logger = LogManager.getLogger(UploadRequestParser.class);
+
+    private final int maxVideoNameLength;
+
+    public UploadRequestParser(int maxVideoNameLength) {
+        this.maxVideoNameLength = maxVideoNameLength;
+    }
+
+    public UploadRequest parse(Context ctx) {
+        String videoName = resolveVideoName(ctx);
+        if (videoName == null) {
+            return null;
+        }
+        String videoId = resolveVideoId(ctx);
+        return new UploadRequest(videoId, videoName, buildUploadStatusUrl(ctx, videoId));
+    }
+
+    private String buildUploadStatusUrl(Context ctx, String videoId) {
+        String scheme = ctx.scheme();
+        String wsScheme = &quot;https&quot;.equalsIgnoreCase(scheme) ? &quot;wss&quot; : &quot;ws&quot;;
+        String statusHost = resolveStatusHost(ctx);
+        return wsScheme + &quot;://&quot; + statusHost + &quot;/upload-status?jobId=&quot; + videoId;
+    }
+
+    private String resolveStatusHost(Context ctx) {
+        String statusHost = System.getenv(&quot;STATUS_HOST&quot;);
+        if (statusHost != null &amp;&amp; !statusHost.isBlank()) {
+            return statusHost.trim();
+        }
+        String statusPort = System.getenv(&quot;STATUS_PORT&quot;);
+        if (statusPort != null &amp;&amp; !statusPort.isBlank()) {
+            return ctx.host().replaceAll(&quot;:\\d+$&quot;, &quot;:&quot; + statusPort.trim());
+        }
+        return ctx.host();
+    }
+
+    private String resolveVideoId(Context ctx) {
+        String requestedVideoId = ctx.formParam(&quot;videoId&quot;);
+        if (requestedVideoId == null || requestedVideoId.isBlank()) {
+            requestedVideoId = ctx.queryParam(&quot;videoId&quot;);
+        }
+        if (requestedVideoId != null &amp;&amp; !requestedVideoId.isBlank()) {
+            try {
+                String videoId = UUID.fromString(requestedVideoId.trim()).toString();
+                logger.info(&quot;Using provided video ID: {}&quot;, videoId);
+                return videoId;
+            } catch (IllegalArgumentException e) {
+                String videoId = UUID.randomUUID().toString();
+                logger.warn(&quot;Invalid provided videoId &#x27;{}&#x27;; generated new video ID: {}&quot;, requestedVideoId, videoId);
+                return videoId;
+            }
+        }
+        String videoId = UUID.randomUUID().toString();
+        logger.info(&quot;Assigned video ID: {}&quot;, videoId);
+        return videoId;
+    }
+
+    private String resolveVideoName(Context ctx) {
+        String name = ctx.formParam(&quot;name&quot;);
+        if (name == null || name.isBlank()) {
+            name = ctx.formParam(&quot;videoName&quot;);
+        }
+        if (name == null || name.isBlank()) {
+            name = ctx.queryParam(&quot;name&quot;);
+        }
+        if (name == null) {
+            return null;
+        }
+        String trimmed = name.trim();
+        if (trimmed.isEmpty() || trimmed.length() &gt; maxVideoNameLength) {
+            return null;
+        }
+        return trimmed;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

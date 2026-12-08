@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>T2 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/T2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="T2 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/T2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../../../index.html">T2</a> / <a href="../../../../../../../../../index.html">CodeBase</a> / <a href="../../../../../../../../index.html">Java_Mongo_Node</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">capstone</a> / <a href="../index.html">T2</a> / <a href="index.html">mongo_node</a> / <span>MongoNode.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/T2</code>, commit <code>df8d8b567232</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">306 lines · 13.2 KB · <a href="MongoNode.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.T2.mongo_node;
+
+import com.mongodb.MongoException;
+import com.mongodb.MongoTimeoutException;
+import com.rabbitmq.client.*;
+import edu.yu.capstone.T2.mongo_node.impl.TransactionImpl;
+
+import java.io.IOException;
+import java.util.concurrent.*;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+public class MongoNode {
+
+    private Channel rabbitChannel;
+
+    private final RepositoryPatternBase repository_connector;
+    private final String rabbitQueueName;
+    private final String generalRoutingKey;
+    private final String exchangeName;
+    Logger logger = Logger.getLogger(TransactionImpl.class.getName());
+    private final BlockingQueue&lt;TxDetailsAndRoutingKey&gt; messageQueue;
+    private int mongoRetries = 3;
+
+
+    private final ExecutorService executorService;
+
+    public enum NodeType{
+        BROKERAGE_COLLECTION, CLIENT_COLLECTION
+    }
+
+    public enum CollectionType{
+        STOCK_INVENTORY, CLIENT_PORTFOLIO, TRANSACTIONS
+    }
+
+    private final NodeType nodeType;
+    private final CollectionType collectionType;
+
+
+
+    public MongoNode(ConnectionFactory rabbitBus,
+                     String rabbitQueueName,
+                     String generalRoutingKey,
+                     String exchangeName,
+                     RepositoryPatternBase repository_connector,
+                     NodeType nodeType,
+                     CollectionType collectionType){
+        this.rabbitQueueName = rabbitQueueName;
+        this.generalRoutingKey = generalRoutingKey;
+        this.exchangeName = exchangeName;
+        this.repository_connector = repository_connector;
+        this.executorService = Executors.newCachedThreadPool();
+        this.nodeType = nodeType;
+        this.collectionType = collectionType;
+        this.messageQueue = new ArrayBlockingQueue&lt;&gt;(1);
+//        this.logger.setLevel(Level.SEVERE);
+
+        int rabbitRetries = 300;
+        for (int i = 0; i &lt; rabbitRetries; i++){
+            System.out.println(&quot;Trying to connect&quot;);
+            try {
+
+                Connection connection = rabbitBus.newConnection();
+                this.rabbitChannel = connection.createChannel();
+                // This tells RabbitMQ not to give more than one message to a worker at a time
+                int prefetchCount = 1;
+                rabbitChannel.basicQos(prefetchCount);
+                System.out.println(&quot;Rabbit setup properly&quot;);
+                break;
+            } catch (IOException | TimeoutException e) {
+                if (i &lt; rabbitRetries - 1){
+                    try {
+                        Thread.sleep(100);
+                    } catch (InterruptedException ex) {
+                        Thread.interrupted();
+                        logger.info(&quot;Interrupted exception in MongoNode constructor&quot;);
+                        throw new RuntimeException(ex);
+                    }
+                } else {
+                    System.out.printf(&quot;\n\n 300 retries \n\n&quot;);
+                    throw new RuntimeException(e);
+                }
+            }
+        }
+    }
+
+    private class TxDetailsAndRoutingKey{
+        private final TransactionDetails transactionDetails;
+        private final String routingKey;
+
+        TxDetailsAndRoutingKey(TransactionDetails transactionDetails, String routingKey){
+            this.transactionDetails = transactionDetails;
+            this.routingKey = routingKey;
+        }
+
+        public TransactionDetails getTransactionDetails() {
+            return this.transactionDetails;
+        }
+
+        public String getRoutingKey() {
+            return this.routingKey;
+        }
+    }
+
+    public void run(){
+        try {
+            rabbitChannel.queueDeclare(rabbitQueueName, false, false, false, null);
+        } catch (IOException e) {
+            logger.severe(&quot;Error declaring queue rabbit queue&quot;);
+            throw new RuntimeException(e);
+        }
+        DeliverCallback deliverCallback = (consumerTag, delivery) -&gt; {
+//            System.out.println(&quot;Inside get callback&quot;);
+            //strip generalRoutingKey so only have orchestrator specific routingKey to return with
+            String routingKey = delivery.getEnvelope().getRoutingKey();
+//            System.out.println(&quot;1&quot;);
+            String orchestratorKey = routingKey.substring(generalRoutingKey.length() + 1);
+//            System.out.println(&quot;2&quot;);
+            TxDetailsAndRoutingKey detailsAndRoutingKey = new TxDetailsAndRoutingKey(
+                    TransactionDetails.deserialize(delivery.getBody()),
+                    orchestratorKey
+            );
+            System.out.printf(&quot;Received tx from orchestrator: %s\n&quot;, orchestratorKey);
+            System.out.println(TransactionDetails.deserialize(delivery.getBody()));
+            try {
+//                System.out.println(&quot;trying to placeo n the queue&quot;);
+                messageQueue.put(detailsAndRoutingKey);
+//                System.out.println(&quot;acking message&quot;);
+                rabbitChannel.basicAck(delivery.getEnvelope().getDeliveryTag(), false);
+            } catch (InterruptedException e) {
+                System.out.println(&quot;Error&quot;);
+                rabbitChannel.basicNack(delivery.getEnvelope().getDeliveryTag(), false, true);
+                logger.info(String.format(&quot;Error placing message on blockingQueue txnID: %d\n&quot;, TransactionDetails.deserialize(delivery.getBody()).getTransactionID()));
+            }
+        };
+
+
+        try {
+            //spawns a thread on the side to listen for messages
+            rabbitChannel.basicConsume(rabbitQueueName, false, deliverCallback, consumerTag -&gt; {}); //true here for auto ack
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+
+        switch (this.nodeType) {
+            case BROKERAGE_COLLECTION -&gt; runAsBrokerInventory();
+            case CLIENT_COLLECTION -&gt; runAsClientInventory();
+        }
+    }
+
+    /**
+     * returns provided details to the queue
+     * @param detailsAndRoutingKey the TxDetails object to be returned to the queue
+     */
+    private void returnToQueue(TxDetailsAndRoutingKey detailsAndRoutingKey){
+        try {
+            //receiveQueue is orchestrator is recieving from Mongo/Worker Nodes
+            System.out.printf(&quot;returning tx %d to queue %s. Result is: %s\n&quot;, detailsAndRoutingKey.transactionDetails.getTransactionID(), detailsAndRoutingKey.routingKey, detailsAndRoutingKey.transactionDetails.getCompletionStatus());
+            rabbitChannel.basicPublish(exchangeName, detailsAndRoutingKey.routingKey, null, detailsAndRoutingKey.getTransactionDetails().serialize());
+//            System.out.printf(&quot;published to routingKey: %s\n&quot;, detailsAndRoutingKey.routingKey);
+        } catch (Exception e) {
+            logger.info(&quot;Error with returning to queue, something with rabbit \n&quot;);
+            Thread.interrupted();
+            e.printStackTrace();
+        }
+    }
+
+    private void runAsBrokerInventory(){
+        while (true){
+            TxDetailsAndRoutingKey detailsAndRoutingKey = null;
+            try {
+                detailsAndRoutingKey = messageQueue.take();
+            } catch (InterruptedException e) {
+                logger.severe(&quot;Error retrieving message from messageQueue&quot;);
+                throw new RuntimeException(e);
+            }
+
+            TransactionDetails.CompletionType result;
+            TransactionDetails details = detailsAndRoutingKey.transactionDetails;
+            switch (detailsAndRoutingKey.getTransactionDetails().getCompletionStatus()) {
+                case UNFINISHED -&gt; {
+                    boolean success = false;
+//                    for (int i = 0; i &lt; mongoRetries || success;i++){
+                        try {
+                            if (details.getTransactionType() == TransactionDetails.TransactionType.BUY){
+                                success = repository_connector.stageBrokerBuy(details);
+                            } else {
+                                success = repository_connector.stageBrokerSell(details);
+                            }
+                        } catch (MongoTimeoutException e){
+                            System.out.println(&quot;Reconnecting&quot;);
+                            repository_connector.connect();
+                        }
+//                    }
+
+                    if (success)
+                        result = TransactionDetails.CompletionType.SUCCESS;
+                    else
+                        result = TransactionDetails.CompletionType.FAILURE;
+                }
+                case FAILURE -&gt; {
+                    result = TransactionDetails.CompletionType.RECOVERED;
+                    for (int i = 0; i &lt; mongoRetries;i++){
+                        try {
+                            repository_connector.undoBrokerStaging(details);
+                            break;
+                        } catch (MongoTimeoutException e){
+                            System.out.println(&quot;Reconnecting&quot;);
+                            repository_connector.connect();
+                        }
+                    }
+                }
+                case SUCCESS -&gt; {
+                    result = TransactionDetails.CompletionType.COMMITTED;
+//                    for (int i = 0; i &lt; mongoRetries;i++){
+                        try {
+                            if (details.getTransactionType() == TransactionDetails.TransactionType.BUY){
+                                repository_connector.commitBrokerBuy(details);
+                            } else {
+                                repository_connector.commitBrokerSell(details);
+                            }
+                            break;
+                        } catch (MongoTimeoutException e){
+                            System.out.println(&quot;Reconnecting&quot;);
+                            repository_connector.connect();
+                        }
+//                    }
+
+                }
+                default -&gt; {continue;}
+            }
+            detailsAndRoutingKey.transactionDetails.setCompletionStatus(result);
+            returnToQueue(detailsAndRoutingKey);
+        }
+    }
+
+    private void runAsClientInventory(){
+        while (true){
+            TxDetailsAndRoutingKey detailsAndRoutingKey = null;
+            try {
+                detailsAndRoutingKey = messageQueue.take();
+            } catch (InterruptedException e) {
+                logger.severe(&quot;Error retrieving message from messageQueue&quot;);
+                throw new RuntimeException(e);
+            }
+
+            TransactionDetails.CompletionType result;
+            TransactionDetails details = detailsAndRoutingKey.transactionDetails;
+            switch (detailsAndRoutingKey.getTransactionDetails().getCompletionStatus()) {
+                case UNFINISHED -&gt; {
+                    boolean success = false;
+//                    for (int i = 0; i &lt; mongoRetries || success;i++){
+                        try {
+                            if (details.getTransactionType() == TransactionDetails.TransactionType.BUY){
+                                success = repository_connector.stageClientBuy(details);
+                            } else {
+                                success = repository_connector.stageClientSell(details);
+                            }
+                        } catch (MongoTimeoutException e){
+                            System.out.println(&quot;Reconnecting&quot;);
+                            repository_connector.connect();
+                        }
+//                    }
+
+                    if (success)
+                        result = TransactionDetails.CompletionType.SUCCESS;
+                    else
+                        result = TransactionDetails.CompletionType.FAILURE;
+                }
+                case FAILURE -&gt; {
+                    result = TransactionDetails.CompletionType.RECOVERED;
+                    for (int i = 0; i &lt; mongoRetries;i++){
+                        try {
+                            repository_connector.undoClientStaging(details);
+                            break;
+                        } catch (MongoTimeoutException e){
+                            System.out.println(&quot;Reconnecting&quot;);
+                            repository_connector.connect();
+                        }
+                    }
+                }
+                case SUCCESS -&gt; {
+                    result = TransactionDetails.CompletionType.COMMITTED;
+//                    for (int i = 0; i &lt; mongoRetries;i++){
+                        try {
+                            if (details.getTransactionType() == TransactionDetails.TransactionType.BUY){
+                                repository_connector.commitClientBuy(details);
+                            } else {
+                                repository_connector.commitClientSell(details);
+                            }
+                            break;
+                        } catch (MongoTimeoutException e){
+                            System.out.println(&quot;Reconnecting&quot;);
+                            repository_connector.connect();
+//                        }
+                    }
+
+                }
+                default -&gt; {continue;}
+            }
+            detailsAndRoutingKey.transactionDetails.setCompletionStatus(result);
+            returnToQueue(detailsAndRoutingKey);
+        }
+    }
+
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

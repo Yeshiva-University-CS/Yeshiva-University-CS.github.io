@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">ClusterCorePlayground</a> / <a href="index.html">storage_interface</a> / <span>test_change_status.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">199 lines · 7.0 KB · <a href="test_change_status.py">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;
+Test script for verifying the change_status method in the storage service wrapper.
+This script tests changing the status of a service instance through different status transitions
+using both TestStorage and EtcdStorage implementations.
+&quot;&quot;&quot;
+
+import os
+import sys
+import json
+import time
+import argparse
+from enum import Enum
+
+# Add current and parent directory to path
+current_dir = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(current_dir)
+parent_dir = os.path.dirname(current_dir)
+sys.path.append(parent_dir)
+
+from storage_interface.storage_service_wrapper import StorageFactory, StorageService
+from models.service_instance import ServiceInstance, Status
+from models.resources import Resources
+
+def test_change_status(storage_type=&#x27;test&#x27;, etcd_host=&#x27;localhost&#x27;, etcd_port=2379):
+    &quot;&quot;&quot;
+    Test the change_status method of the StorageService.
+    
+    Args:
+        storage_type (str): The type of storage to test (&#x27;test&#x27; or &#x27;etcd&#x27;)
+        etcd_host (str): The host for etcd connection (only used if storage_type is &#x27;etcd&#x27;)
+        etcd_port (int): The port for etcd connection (only used if storage_type is &#x27;etcd&#x27;)
+    &quot;&quot;&quot;
+    print(f&quot;=== Starting test_change_status with {storage_type.upper()} storage ===&quot;)
+    
+    # Create a storage instance based on the specified type
+    if storage_type.lower() == &#x27;etcd&#x27;:
+        print(f&quot;Connecting to etcd at {etcd_host}:{etcd_port}...&quot;)
+        storage = StorageFactory.create(&#x27;etcd&#x27;, host=etcd_host, port=etcd_port)
+    else:
+        storage = StorageFactory.create(&#x27;test&#x27;)
+    
+    # Worker name for testing
+    worker_name = &quot;test-worker-1&quot;
+    
+    # Service name and ID for testing
+    service_name = &quot;test-service&quot;
+    service_id = f&quot;{service_name}-{int(time.time())}&quot;  # Add timestamp to make unique each run
+    
+    # Create a test service instance with initial status DEPLOY_REQUESTED
+    service_instance_data = {
+        &quot;unique_id&quot;: service_id,
+        &quot;status&quot;: &quot;deploy_requested&quot;,
+        &quot;service_name&quot;: service_name,
+        &quot;image_url&quot;: &quot;test-image-url&quot;,
+        &quot;number_of_replicas&quot;: 1,
+        &quot;requested_resources&quot;: {
+            &quot;cpu&quot;: 2,
+            &quot;ram&quot;: 4,
+            &quot;disk&quot;: 10
+        }
+    }
+    
+    service_instance = ServiceInstance.from_dict(service_instance_data)
+    print(f&quot;Created service instance: {service_instance}&quot;)
+    
+    # First deployment
+    print(&quot;\n1. Testing initial deployment (DEPLOY_REQUESTED)&quot;)
+    result = storage.change_status(
+        worker_name=worker_name,
+        service_key=service_instance.unique_id,
+        new_status=Status.DEPLOY_REQUESTED,
+        service_instance=service_instance
+    )
+    
+    if result:
+        print(&quot;✅ Successfully changed status to DEPLOY_REQUESTED&quot;)
+    else:
+        print(&quot;❌ Failed to change status to DEPLOY_REQUESTED&quot;)
+    
+    # Verify the service was stored correctly
+    services = storage.get_service_instances_for_service(service_name)
+    print(f&quot;Retrieved services: {services}&quot;)
+    
+    # Change to DEPLOYED
+    print(&quot;\n2. Testing transition to DEPLOYED&quot;)
+    result = storage.change_status(
+        worker_name=worker_name,
+        service_key=service_instance.unique_id,
+        new_status=Status.DEPLOYED,
+        old_status=Status.DEPLOY_REQUESTED
+    )
+    
+    if result:
+        print(&quot;✅ Successfully changed status to DEPLOYED&quot;)
+    else:
+        print(&quot;❌ Failed to change status to DEPLOYED&quot;)
+    
+    # Change to START_REQUESTED
+    print(&quot;\n3. Testing transition to START_REQUESTED&quot;)
+    result = storage.change_status(
+        worker_name=worker_name,
+        service_key=service_instance.unique_id,
+        new_status=Status.START_REQUESTED,
+        old_status=Status.DEPLOYED
+    )
+    
+    if result:
+        print(&quot;✅ Successfully changed status to START_REQUESTED&quot;)
+    else:
+        print(&quot;❌ Failed to change status to START_REQUESTED&quot;)
+    
+    # Change to STARTED
+    print(&quot;\n4. Testing transition to STARTED&quot;)
+    result = storage.change_status(
+        worker_name=worker_name,
+        service_key=service_instance.unique_id,
+        new_status=Status.STARTED,
+        old_status=Status.START_REQUESTED
+    )
+    
+    if result:
+        print(&quot;✅ Successfully changed status to STARTED&quot;)
+    else:
+        print(&quot;❌ Failed to change status to STARTED&quot;)
+    
+    # Change to STOP_REQUESTED
+    print(&quot;\n5. Testing transition to STOP_REQUESTED&quot;)
+    result = storage.change_status(
+        worker_name=worker_name,
+        service_key=service_instance.unique_id,
+        new_status=Status.STOP_REQUESTED,
+        old_status=Status.STARTED
+    )
+    
+    if result:
+        print(&quot;✅ Successfully changed status to STOP_REQUESTED&quot;)
+    else:
+        print(&quot;❌ Failed to change status to STOP_REQUESTED&quot;)
+    
+    # Change to STOPPED
+    print(&quot;\n6. Testing transition to STOPPED&quot;)
+    result = storage.change_status(
+        worker_name=worker_name,
+        service_key=service_instance.unique_id,
+        new_status=Status.STOPPED,
+        old_status=Status.STOP_REQUESTED
+    )
+    
+    if result:
+        print(&quot;✅ Successfully changed status to STOPPED&quot;)
+    else:
+        print(&quot;❌ Failed to change status to STOPPED&quot;)
+    
+    # Test an invalid transition (STOPPED -&gt; STOP_REQUESTED should fail)
+    print(&quot;\n7. Testing invalid transition (STOPPED -&gt; STOP_REQUESTED)&quot;)
+    try:
+        result = storage.change_status(
+            worker_name=worker_name,
+            service_key=service_instance.unique_id,
+            new_status=Status.STOP_REQUESTED,
+            old_status=Status.STOPPED
+        )
+        print(&quot;❌ Invalid transition unexpectedly succeeded&quot;)
+    except ValueError as e:
+        print(f&quot;✅ Correctly caught invalid transition: {e}&quot;)
+    
+    # Clean up - delete the test service from storage
+    if storage_type.lower() == &#x27;etcd&#x27;:
+        print(&quot;\n=== Cleaning up test data ===&quot;)
+        storage.delete_prefix(f&quot;/services/{service_name}/{service_id}&quot;)
+        storage.delete_prefix(f&quot;/nodes/{worker_name}&quot;)
+        print(&quot;Cleanup completed&quot;)
+    
+    print(&quot;\n=== Test completed successfully ===&quot;)
+
+if __name__ == &quot;__main__&quot;:
+    parser = argparse.ArgumentParser(description=&#x27;Test the storage service change_status method&#x27;)
+    parser.add_argument(&#x27;--storage&#x27;, choices=[&#x27;test&#x27;, &#x27;etcd&#x27;], default=&#x27;test&#x27;, 
+                        help=&#x27;Storage type to test (test or etcd)&#x27;)
+    parser.add_argument(&#x27;--host&#x27;, default=&#x27;localhost&#x27;, 
+                        help=&#x27;Etcd host (only used with --storage=etcd)&#x27;)
+    parser.add_argument(&#x27;--port&#x27;, type=int, default=2379, 
+                        help=&#x27;Etcd port (only used with --storage=etcd)&#x27;)
+    
+    args = parser.parse_args()
+    
+    # Run tests with specified storage
+    test_change_status(args.storage, args.host, args.port)
+    
+    # If testing both, run a second time with the other storage type
+    if args.storage == &#x27;test&#x27;:
+        answer = input(&quot;\nDo you want to test EtcdStorage as well? (y/n): &quot;)
+        if answer.lower() == &#x27;y&#x27;:
+            test_change_status(&#x27;etcd&#x27;, args.host, args.port)
+    elif args.storage == &#x27;etcd&#x27;:
+        answer = input(&quot;\nDo you want to test TestStorage as well? (y/n): &quot;)
+        if answer.lower() == &#x27;y&#x27;:
+            test_change_status(&#x27;test&#x27;)</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

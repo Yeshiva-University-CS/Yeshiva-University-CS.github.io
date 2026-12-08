@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>T1 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/T1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="T1 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/T1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2024 archive</a> / <a href="../index.html">T1</a> / <a href="index.html">BlotterService</a> / <span>server.js</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/T1" target="_blank" rel="noopener">S24-Capstone-Distributed/T1</a>, commit <code>05cdcaa57475</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">199 lines · 5.9 KB · <a href="server.js">View raw file</a></p>
+            <pre class="code-view"><code>import  EventManager from &quot;./EventManager.js&quot;;
+import { Kafka } from &quot;kafkajs&quot;
+import express from &quot;express&quot;
+import bodyParser from &quot;body-parser&quot;
+import cors from &quot;cors&quot;
+import { EventEmitter } from &quot;events&quot;
+import net from &quot;net&quot;
+import { Client } from &#x27;hazelcast-client&#x27;
+import JSONStream from &quot;JSONStream&quot;
+import AsyncLock from &quot;async-lock&quot;
+import mongo from &quot;mongodb&quot;
+
+const MongoClient = mongo.MongoClient
+
+
+const lock = new AsyncLock();
+const app = express();
+const eventEmitter = new EventEmitter();
+
+let clientMap;
+
+app.use(cors());
+app.use(bodyParser.json());
+app.use(bodyParser.urlencoded({ extended: false }));
+
+const HOSTNAME = process.env.HOSTNAME;
+const CLIENT_ACCESS_HOST = process.env.CLIENT_ACCESS_HOST;
+const HTTP_PORT = parseInt(process.env.HTTP_PORT);
+const TCP_PORT = parseInt(process.env.TCP_PORT);
+const clientUrl = `${CLIENT_ACCESS_HOST}:${HTTP_PORT}`;
+const hazelcastValue = `${clientUrl}|${HOSTNAME}:${TCP_PORT}`;
+const runMongo = process.env.RUN_MONGO == &quot;true&quot;;
+let portfolios;
+if(runMongo){
+  portfolios = connectToMongoCollection();
+}
+
+//Metrics setup
+const POOL_ID = &quot;BLOTTER&quot;;
+const kafka = new Kafka({
+  clientId: POOL_ID,
+  brokers: [process.env.KAFKA_URL],
+});
+
+const SSE_COUNT_ID = 847;
+const CONNECTED_CLIENTS_ID = 848;
+const MESSAGE_THROUHGPUT_ID = 849;
+let connectedClients = 0;
+let messageThroughput = 0;
+//Per second
+if(process.env.RUN_METRICS == &quot;true&quot;){
+  const producer = kafka.producer();
+  await producer.connect();
+  const observability = new EventManager(producer, HTTP_PORT);
+  setInterval(() =&gt; {
+      observability.send1SecondCPUUsage(POOL_ID);
+      observability.sendMemoryUsage(POOL_ID);
+  }, 1000);
+}
+//Per minute
+// setInterval(() =&gt; {
+//   observability.sendEvent(POOL_ID, Math.floor(Math.random() * 10000000000), CONNECTED_CLIENTS_ID, connectedClients);
+//   observability.sendEvent(POOL_ID, Math.floor(Math.random() * 10000000000), MESSAGE_THROUHGPUT_ID, messageThroughput);
+//   messageThroughput = 0;
+// }, 60000);
+
+// Configure a TCP server to listen for CDRS connections
+const tcpServer = net.createServer({ keepAlive: true }, (socket) =&gt; {
+  socket.on(&quot;connection&quot;, () =&gt; {
+    console.info(`Connected to CDRS node: ${socket.address}`);
+  });
+
+  // Parse each JSON object independently
+  const parser = socket.pipe(JSONStream.parse());
+
+  parser.on(&quot;data&quot;, (data) =&gt; {
+    try {
+      console.debug(&quot;Blotterservice data: &quot; + JSON.stringify(data));
+      handleEvent(data);
+      messageThroughput++;
+    } catch (error) {
+      console.error(&quot;Failed to parse DataMessage from JSON:&quot;, error);
+    }
+  });
+
+  socket.on(&quot;close&quot;, () =&gt; {
+    console.info(&quot;Disconnected from CDRS node&quot;);
+  });
+
+  socket.on(&quot;error&quot;, (err) =&gt; {
+    console.error(&quot;Error occurred:&quot;, err);
+  });
+});
+
+// Once connected to HazelCast, begin listening for updates
+connectToHazelCast().then(() =&gt; {
+  tcpServer.listen(TCP_PORT, HOSTNAME, () =&gt; {
+    console.info(`TCP server listening on ${HOSTNAME}:${TCP_PORT}`);
+  });
+}).catch((error) =&gt; {
+  console.err(&#x27;Error:&#x27;, error);
+});
+
+app.get(&quot;/blotter/:clientId&quot;, (req, res) =&gt; {
+  const clientId = req.params.clientId;
+  console.info(`Client ${clientId} connected`);
+  res.setHeader(&quot;Content-Type&quot;, &quot;text/event-stream&quot;);
+  res.setHeader(&quot;Connection&quot;, &quot;keep-alive&quot;);
+  res.setHeader(&quot;Cache-Control&quot;, &quot;no-cache&quot;);
+  res.writeHead(200);
+  let processedHistoricalData = !runMongo;
+  //TODO! REMOVE
+  //processedHistoricalData = true;
+
+  const sentTickersSet = new Set();
+  clientMap.put(clientId, hazelcastValue);
+  
+  // Subscribe to updates for the specific client
+  const eventListener = (data) =&gt; {
+    if (!processedHistoricalData) {
+      lock.acquire(data.clientId + data.ticker, () =&gt; {
+        sentTickersSet.add(data.clientId + data.ticker);
+        sendEvent(res, data);
+      });
+    } else {
+      sendEvent(res, data);
+    }
+  };
+  eventEmitter.on(clientId, eventListener);
+  connectedClients++;
+  if(runMongo){
+    retrievePortfolioFromMongo(clientId).then((portfolio) =&gt; {
+      portfolio.forEach((row) =&gt; {
+        lock.acquire(row.clientId + row.ticker, () =&gt; {
+          if (!sentTickersSet.has(row.clientId + row.ticker)) {
+            sendEvent(res, row);
+          }
+        });
+      });
+      processedHistoricalData = true;
+      console.info(&quot;Completed portfolio retrieval&quot;);
+    }).catch(error =&gt; {
+      console.error(&quot;Portfolio retrieval from Mongo failed: &quot;, error);
+    });
+  }
+  
+  req.on(&quot;close&quot;, () =&gt; {
+    console.info(&quot;Connection to client closed&quot;);
+    connectedClients--;
+    eventEmitter.removeListener(clientId, eventListener);
+    res.end();
+  });
+});
+
+
+app.listen(HTTP_PORT, () =&gt; {
+  console.debug(`HTTP Server is running on http://localhost:${HTTP_PORT}`);
+});
+
+
+function connectToMongoCollection() {
+  const client = new MongoClient(process.env.MONGO_CONNECTION);
+  client.connect();
+  const db = client.db(process.env.MONGO_DB_NAME);
+  console.log(&quot;Connected to Mongo!&quot;);
+  return db.collection(process.env.MONGO_COLLECTION);
+}
+
+async function retrievePortfolioFromMongo(clientId) {
+  const query = { clientId: clientId };
+  const options = {
+    projection: { _id: 0, clientId: 1, ticker: 1, quantity: 1, price: 1, market_value: 1, price_last_updated: 1, holding_last_updated: 1 },
+  };
+  const portfolio = await portfolios.find(query, options).toArray();
+  console.log(`Retrieved ${portfolio}`);
+  return portfolio;
+}
+
+async function connectToHazelCast() {
+  const hz = await Client.newHazelcastClient({
+    clusterName: process.env.HAZELCAST_CLUSTER_NAME,
+    instanceName: clientUrl,
+    network: {
+      clusterMembers: process.env.HAZELCAST_SERVERS.split(&#x27;,&#x27;)
+    }
+  });
+  console.log(`Blotter Service connected to hazelcast ${clientUrl}`)
+  clientMap = await hz.getMap(process.env.CLIENT_CONNECTIONS_MAP);
+}
+
+async function handleEvent(data) {
+  eventEmitter.emit(data.clientId, data);
+  //observability.sendEvent(POOL_ID, Math.floor(Math.random() * 10000000000), SSE_COUNT_ID, data.clientId);
+}
+
+async function sendEvent(res, dataMessageObj) {
+  res.write(`data: ${JSON.stringify(dataMessageObj)}\n\n`);
+}
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

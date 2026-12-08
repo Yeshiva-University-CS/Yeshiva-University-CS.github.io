@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">storage-node</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">storagenode</a> / <a href="index.html">gc</a> / <span>BlobDeletionWorker.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">117 lines · 4.2 KB · <a href="BlobDeletionWorker.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.storagenode.gc;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import com.github.koop.storagenode.db.Database;
+
+/**
+ * Disk reconciliation worker that drains the durable {@code pending_deletes}
+ * queue maintained by {@link Database#gcCleanupKey(String, int, long, long)}.
+ *
+ * &lt;p&gt;Decoupling physical blob deletion from metadata cleanup makes the system
+ * crash-consistent: if the node dies between the metadata commit and the
+ * filesystem unlink, the pending-deletion entry survives in RocksDB and is
+ * re-processed on startup, so no untracked blobs accumulate on disk.
+ *
+ * &lt;p&gt;Algorithm per tick:
+ * &lt;ol&gt;
+ *   &lt;li&gt;Snapshot the queue (RocksDB iterator → list).&lt;/li&gt;
+ *   &lt;li&gt;For each location, attempt {@link Files#deleteIfExists} at the
+ *       sharded blob path.&lt;/li&gt;
+ *   &lt;li&gt;On success (or if the file was already absent), remove the entry from
+ *       the queue. On I/O failure leave the entry so the next pass retries.&lt;/li&gt;
+ * &lt;/ol&gt;
+ */
+public class BlobDeletionWorker {
+
+    private static final Logger logger = LogManager.getLogger(BlobDeletionWorker.class);
+
+    private final Database db;
+    private final Path storageDir;
+    private final long intervalMs;
+    private final ScheduledExecutorService scheduler;
+
+    public BlobDeletionWorker(Database db, Path storageDir, long intervalMs) {
+        this.db = db;
+        this.storageDir = storageDir;
+        this.intervalMs = intervalMs;
+        this.scheduler = Executors.newSingleThreadScheduledExecutor(
+                Thread.ofVirtual().name(&quot;blob-deletion-&quot;).factory());
+    }
+
+    public synchronized void start() {
+        scheduler.scheduleAtFixedRate(this::runOnceQuiet,
+                intervalMs, intervalMs, TimeUnit.MILLISECONDS);
+    }
+
+    public synchronized void stop() {
+        scheduler.shutdownNow();
+        try {
+            scheduler.awaitTermination(2, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Drain the pending-deletions queue once. Returns the number of blobs reclaimed. */
+    public int runOnce() {
+        List&lt;String&gt; snapshot;
+        try (var stream = db.pendingBlobDeletions()) {
+            snapshot = stream.toList();
+        } catch (Exception e) {
+            logger.warn(&quot;Failed to scan pending-deletions queue: {}&quot;, e.getMessage(), e);
+            return 0;
+        }
+
+        int reclaimed = 0;
+        for (String location : snapshot) {
+            if (tryDelete(location)) {
+                try {
+                    db.removePendingBlobDeletion(location);
+                    reclaimed++;
+                } catch (Exception e) {
+                    logger.warn(&quot;Failed to dequeue pending deletion for {}: {}&quot;,
+                            location, e.getMessage(), e);
+                }
+            }
+        }
+        return reclaimed;
+    }
+
+    private void runOnceQuiet() {
+        try {
+            int reclaimed = runOnce();
+            if (reclaimed &gt; 0) {
+                logger.info(&quot;Blob deletion sweep reclaimed {} file(s)&quot;, reclaimed);
+            }
+        } catch (Exception e) {
+            logger.warn(&quot;Blob deletion sweep failed: {}&quot;, e.getMessage(), e);
+        }
+    }
+
+    private boolean tryDelete(String location) {
+        if (location == null || location.isBlank()) return true;
+        if (location.contains(&quot;..&quot;) || location.contains(&quot;/&quot;) || location.contains(&quot;\\&quot;)) {
+            logger.warn(&quot;Refusing to delete blob with suspicious location: {}&quot;, location);
+            return true; // drop from queue — we&#x27;ll never delete a malformed entry
+        }
+        String prefixDir = location.length() &gt;= 3 ? location.substring(0, 3) : &quot;000&quot;;
+        Path path = storageDir.normalize().resolve(&quot;blobs&quot;).resolve(prefixDir).resolve(location).normalize();
+        try {
+            Files.deleteIfExists(path);
+            return true;
+        } catch (IOException e) {
+            logger.warn(&quot;Failed to delete blob file {}: {} — will retry&quot;, path, e.getMessage());
+            return false;
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

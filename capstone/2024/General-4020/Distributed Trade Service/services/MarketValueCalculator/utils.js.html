@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2024 archive</a> / <a href="../../../index.html">General-4020</a> / <a href="../../index.html">Distributed Trade Service</a> / <a href="../index.html">services</a> / <a href="index.html">MarketValueCalculator</a> / <span>utils.js</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">122 lines · 4.4 KB · <a href="utils.js">View raw file</a></p>
+            <pre class="code-view"><code>export async function populatePriceMap(mongoClient, priceMap) {
+    try {
+        const database = mongoClient.db(process.env.MONGODB_NAME);
+        const prices = database.collection(process.env.PRICE_TABLE);
+        const cursor = await prices.find();
+        // console.log(prices);
+        // Print a message if no documents were found
+        // if ((await prices.countDocuments({})) === 0) {
+        //     console.log(&quot;No documents found!&quot;);
+        // } else {
+        //     console.log(&quot;There are documents&quot;)
+        // }
+        // Print returned documents
+        for await (const result of cursor) {
+            // console.log(&quot;Price row: &quot;, result);
+            priceMap[result.ticker] = {
+                ticker: result.ticker,
+                price: result.price,
+                timestamp: result.timestamp,
+            };
+        }
+        cursor.close();
+    } catch (error) {
+        console.log(error);
+    } finally {
+        // Ensures that the client will close when you finish/error
+        console.log(&quot;Read all prices into price map&quot;, Object.keys(priceMap));
+    }
+}
+
+export async function populateHoldingsMap(mongoClient, holdingsMap) {
+    try {
+        const database = mongoClient.db(process.env.MONGODB_NAME);
+        const holdings = database.collection(process.env.CLIENT_HOLDINGS_TABLE);
+        const cursor = await holdings.find();
+        for await (const result of cursor) {
+            if (!holdingsMap[result.ticker]) {
+                holdingsMap[result.ticker] = {};
+            }
+            holdingsMap[result.ticker][result.clientId] = {
+                clientId: result.clientId,
+                ticker: result.ticker,
+                quantity: result.quantity,
+                last_updated: result.last_updated,
+            };
+        }
+        cursor.close();
+    } catch (error) {
+        console.log(error);
+    } finally {
+        // Ensures that the client will close when you finish/error
+        console.log(&quot;Read all holdings into holdings map&quot;, holdingsMap);
+    }
+}
+
+export async function handlePriceUpdate(priceMap, holdingsMap, message, kafkaproducer) {
+    priceMap[message.ticker] = {
+        ticker: message.ticker,
+        price: message.price,
+        timestamp: message.timestamp,
+    };
+    if (holdingsMap[message.ticker]) {
+        console.log(holdingsMap[message.ticker])
+        let marketValueUpdates = 0
+        Object.values(holdingsMap[message.ticker]).forEach(async (holding) =&gt; {
+            console.log(holding)
+            const data = {
+                clientId: holding.clientId,
+                ticker: message.ticker,
+                quantity: holding.quantity,
+                price: message.price,
+                market_value: holding.quantity * message.price,
+                price_last_updated: message.timestamp,
+                holding_last_updated: holding.last_updated,
+            };
+            console.log(&quot;Publish to MVC: &quot;, data);
+            await publishMarketValue(kafkaproducer, data);
+            marketValueUpdates++;
+        });
+        return marketValueUpdates
+    } 
+    return 0
+}
+
+export async function handleClientHoldingUpdate(priceMap, holdingsMap, message, kafkaproducer) {
+    /**
+     * Get the latest value of the stock recalculate the market value of this holding
+     */
+    if (!holdingsMap[message.ticker]) {
+        holdingsMap[message.ticker] = {};
+    }
+    holdingsMap[message.ticker][message.clientId] = {
+        clientId: message.clientId,
+        ticker: message.ticker,
+        quantity: message.quantity,
+        last_updated: message.last_updated,
+    };
+    const data = {
+        clientId: message.clientId,
+        ticker: message.ticker,
+        quantity: message.quantity,
+        price: priceMap[message.ticker].price,
+        market_value: message.quantity * priceMap[message.ticker].price,
+        price_last_updated: priceMap[message.ticker].timestamp,
+        holding_last_updated: message.last_updated,
+    };
+    console.log(&quot;Publish to MVC: &quot;, data);
+    await publishMarketValue(kafkaproducer, data);
+}
+
+async function publishMarketValue(producer, data) {
+    try {
+        console.log(&quot;Attemting to publish message to kafka&quot;, data);
+        await producer.send({
+            topic: process.env.MARKET_VALUE_TOPIC,
+            messages: [{ key: data.clientId + &quot;_&quot; + data.ticker, value: JSON.stringify(data) }],
+        });
+        console.log(&quot;Sent message successfully&quot;);
+    } catch (error) {
+        console.error(`Error publishing message: ${error}`);
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

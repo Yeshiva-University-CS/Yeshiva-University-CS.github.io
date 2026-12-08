@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2026 archive</a> / <a href="index.html">Velocity-Trading</a> / <span>compose.yml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">446 lines · 14.9 KB · <a href="compose.yml">View raw file</a></p>
+            <pre class="code-view"><code>services:
+  zookeeper1:
+    image: zookeeper:3.9
+    hostname: zookeeper1
+    environment:
+      - ZOO_MY_ID=1
+      - ZOO_SERVERS=server.1=zookeeper1:2888:3888;2181 server.2=zookeeper2:2888:3888;2181 server.3=zookeeper3:2888:3888;2181
+      - ZOO_4LW_COMMANDS_WHITELIST=srvr,ruok,mntr,stat,conf
+    ports:
+      - &quot;2181:2181&quot;
+    healthcheck:
+      test: [&quot;CMD-SHELL&quot;, &quot;echo ruok | nc -w 2 localhost 2181 | grep -q imok&quot;]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  zookeeper2:
+    image: zookeeper:3.9
+    hostname: zookeeper2
+    environment:
+      - ZOO_MY_ID=2
+      - ZOO_SERVERS=server.1=zookeeper1:2888:3888;2181 server.2=zookeeper2:2888:3888;2181 server.3=zookeeper3:2888:3888;2181
+      - ZOO_4LW_COMMANDS_WHITELIST=srvr,ruok,mntr,stat,conf
+    ports:
+      - &quot;2182:2181&quot;
+    healthcheck:
+      test: [&quot;CMD-SHELL&quot;, &quot;echo ruok | nc -w 2 localhost 2181 | grep -q imok&quot;]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  zookeeper3:
+    image: zookeeper:3.9
+    hostname: zookeeper3
+    environment:
+      - ZOO_MY_ID=3
+      - ZOO_SERVERS=server.1=zookeeper1:2888:3888;2181 server.2=zookeeper2:2888:3888;2181 server.3=zookeeper3:2888:3888;2181
+      - ZOO_4LW_COMMANDS_WHITELIST=srvr,ruok,mntr,stat,conf
+    ports:
+      - &quot;2183:2181&quot;
+    healthcheck:
+      test: [&quot;CMD-SHELL&quot;, &quot;echo ruok | nc -w 2 localhost 2181 | grep -q imok&quot;]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  postgres:
+    image: postgres
+    # The compose stack runs ~17 JVMs (3x trading-state, 3x exchange,
+    # 3x exposure-reservation, 7x market-maker-node, plus publisher) and
+    # every one opens a HikariCP pool against this database. With Postgres&#x27;
+    # default max_connections=100 the late-starting market-maker-node JVMs
+    # crash on boot with &quot;FATAL: sorry, too many clients already&quot;. Bump
+    # the limit so the full stack can converge.
+    command: [&quot;postgres&quot;, &quot;-c&quot;, &quot;max_connections=300&quot;]
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=REDACTED
+      - POSTGRES_DB=marketmaker
+    ports:
+      - &quot;5432:5432&quot;
+    healthcheck:
+      test: [&quot;CMD-SHELL&quot;, &quot;pg_isready -U postgres -d marketmaker&quot;]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ------------------------------------------------------------------
+  # Hazelcast cluster: trading-state, exchange, exposure-reservation each
+  # run as 3 explicit replicas. Each replica needs a distinct hostname
+  # because Hazelcast uses the advertise host as member identity — sharing
+  # one hostname across replicas causes a perpetual split-brain. Replicas
+  # share a network alias so other services can still reach the role by
+  # the bare name (DNS round-robins across all 3 IPs).
+  # ------------------------------------------------------------------
+  trading-state-1:
+    image: market-maker
+    build: .
+    hostname: trading-state-1
+    networks:
+      default:
+        aliases:
+          - trading-state
+    environment:
+      - SPRING_PROFILES_ACTIVE=trading-state
+      - HA_ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - HA_ADVERTISE_HOST=trading-state-1
+      - HAZELCAST_MEMBERS=trading-state-1,trading-state-2,trading-state-3,exchange-1,exchange-2,exchange-3,exposure-reservation-1,exposure-reservation-2,exposure-reservation-3
+    depends_on:
+      postgres: { condition: service_healthy }
+      zookeeper1: { condition: service_healthy }
+      zookeeper2: { condition: service_healthy }
+      zookeeper3: { condition: service_healthy }
+
+  trading-state-2:
+    image: market-maker
+    build: .
+    hostname: trading-state-2
+    networks:
+      default:
+        aliases:
+          - trading-state
+    environment:
+      - SPRING_PROFILES_ACTIVE=trading-state
+      - HA_ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - HA_ADVERTISE_HOST=trading-state-2
+      - HAZELCAST_MEMBERS=trading-state-1,trading-state-2,trading-state-3,exchange-1,exchange-2,exchange-3,exposure-reservation-1,exposure-reservation-2,exposure-reservation-3
+    depends_on:
+      postgres: { condition: service_healthy }
+      zookeeper1: { condition: service_healthy }
+      zookeeper2: { condition: service_healthy }
+      zookeeper3: { condition: service_healthy }
+
+  trading-state-3:
+    image: market-maker
+    build: .
+    hostname: trading-state-3
+    networks:
+      default:
+        aliases:
+          - trading-state
+    environment:
+      - SPRING_PROFILES_ACTIVE=trading-state
+      - HA_ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - HA_ADVERTISE_HOST=trading-state-3
+      - HAZELCAST_MEMBERS=trading-state-1,trading-state-2,trading-state-3,exchange-1,exchange-2,exchange-3,exposure-reservation-1,exposure-reservation-2,exposure-reservation-3
+    depends_on:
+      postgres: { condition: service_healthy }
+      zookeeper1: { condition: service_healthy }
+      zookeeper2: { condition: service_healthy }
+      zookeeper3: { condition: service_healthy }
+
+  exchange-1:
+    image: market-maker
+    build: .
+    hostname: exchange-1
+    networks:
+      default:
+        aliases:
+          - exchange
+    environment:
+      - SPRING_PROFILES_ACTIVE=exchange
+      - HA_ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - HA_ADVERTISE_HOST=exchange-1
+      - HAZELCAST_MEMBERS=trading-state-1,trading-state-2,trading-state-3,exchange-1,exchange-2,exchange-3,exposure-reservation-1,exposure-reservation-2,exposure-reservation-3
+    depends_on:
+      postgres: { condition: service_healthy }
+      zookeeper1: { condition: service_healthy }
+      zookeeper2: { condition: service_healthy }
+      zookeeper3: { condition: service_healthy }
+
+  exchange-2:
+    image: market-maker
+    build: .
+    hostname: exchange-2
+    networks:
+      default:
+        aliases:
+          - exchange
+    environment:
+      - SPRING_PROFILES_ACTIVE=exchange
+      - HA_ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - HA_ADVERTISE_HOST=exchange-2
+      - HAZELCAST_MEMBERS=trading-state-1,trading-state-2,trading-state-3,exchange-1,exchange-2,exchange-3,exposure-reservation-1,exposure-reservation-2,exposure-reservation-3
+    depends_on:
+      postgres: { condition: service_healthy }
+      zookeeper1: { condition: service_healthy }
+      zookeeper2: { condition: service_healthy }
+      zookeeper3: { condition: service_healthy }
+
+  exchange-3:
+    image: market-maker
+    build: .
+    hostname: exchange-3
+    networks:
+      default:
+        aliases:
+          - exchange
+    environment:
+      - SPRING_PROFILES_ACTIVE=exchange
+      - HA_ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - HA_ADVERTISE_HOST=exchange-3
+      - HAZELCAST_MEMBERS=trading-state-1,trading-state-2,trading-state-3,exchange-1,exchange-2,exchange-3,exposure-reservation-1,exposure-reservation-2,exposure-reservation-3
+    depends_on:
+      postgres: { condition: service_healthy }
+      zookeeper1: { condition: service_healthy }
+      zookeeper2: { condition: service_healthy }
+      zookeeper3: { condition: service_healthy }
+
+  exposure-reservation-1:
+    image: market-maker
+    build: .
+    hostname: exposure-reservation-1
+    networks:
+      default:
+        aliases:
+          - exposure-reservation
+    environment:
+      - SPRING_PROFILES_ACTIVE=exposure-reservation
+      - HA_ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - HA_ADVERTISE_HOST=exposure-reservation-1
+      - HAZELCAST_MEMBERS=trading-state-1,trading-state-2,trading-state-3,exchange-1,exchange-2,exchange-3,exposure-reservation-1,exposure-reservation-2,exposure-reservation-3
+    depends_on:
+      postgres: { condition: service_healthy }
+      zookeeper1: { condition: service_healthy }
+      zookeeper2: { condition: service_healthy }
+      zookeeper3: { condition: service_healthy }
+
+  exposure-reservation-2:
+    image: market-maker
+    build: .
+    hostname: exposure-reservation-2
+    networks:
+      default:
+        aliases:
+          - exposure-reservation
+    environment:
+      - SPRING_PROFILES_ACTIVE=exposure-reservation
+      - HA_ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - HA_ADVERTISE_HOST=exposure-reservation-2
+      - HAZELCAST_MEMBERS=trading-state-1,trading-state-2,trading-state-3,exchange-1,exchange-2,exchange-3,exposure-reservation-1,exposure-reservation-2,exposure-reservation-3
+    depends_on:
+      postgres: { condition: service_healthy }
+      zookeeper1: { condition: service_healthy }
+      zookeeper2: { condition: service_healthy }
+      zookeeper3: { condition: service_healthy }
+
+  exposure-reservation-3:
+    image: market-maker
+    build: .
+    hostname: exposure-reservation-3
+    networks:
+      default:
+        aliases:
+          - exposure-reservation
+    environment:
+      - SPRING_PROFILES_ACTIVE=exposure-reservation
+      - HA_ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - HA_ADVERTISE_HOST=exposure-reservation-3
+      - HAZELCAST_MEMBERS=trading-state-1,trading-state-2,trading-state-3,exchange-1,exchange-2,exchange-3,exposure-reservation-1,exposure-reservation-2,exposure-reservation-3
+    depends_on:
+      postgres: { condition: service_healthy }
+      zookeeper1: { condition: service_healthy }
+      zookeeper2: { condition: service_healthy }
+      zookeeper3: { condition: service_healthy }
+
+  position-ui:
+    image: market-maker
+    build: .
+    environment:
+      - SPRING_PROFILES_ACTIVE=position-ui
+      - HA_ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - HA_SERVICE_NAME=position-ui
+    depends_on:
+      zookeeper1:
+        condition: service_healthy
+      zookeeper2:
+        condition: service_healthy
+      zookeeper3:
+        condition: service_healthy
+    deploy:
+      replicas: 3
+
+  service-lb:
+    image: nginx:alpine
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - &quot;18080:18080&quot;
+      - &quot;18081:18081&quot;
+      - &quot;18082:18082&quot;
+
+  external-publisher:
+    image: market-maker
+    build: .
+    environment:
+      - SPRING_PROFILES_ACTIVE=external-publisher
+      - EXCHANGE_BASE_URL=http://exchange:8080
+      - HA_ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+    ports:
+      - &quot;18083:8080&quot;
+    depends_on:
+      postgres:
+        condition: service_healthy
+      exchange-1:
+        condition: service_started
+    deploy:
+      replicas: 1
+
+  market-maker-node-1:
+    image: market-maker
+    build: .
+    environment:
+      - SPRING_PROFILES_ACTIVE=market-maker-node,${QUOTE_GENERATOR_PROFILE:-test-quote-generator},fault-injection
+      - ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - CLUSTER_ADVERTISE_HOST=market-maker-node-1
+      - CLUSTER_NODE_ID=market-maker-node-1
+    ports:
+      - &quot;8081:8080&quot;
+    volumes:
+      - ./config/symbols.txt:/config/symbols.txt:ro
+    depends_on:
+      zookeeper1:
+        condition: service_healthy
+      zookeeper2:
+        condition: service_healthy
+      zookeeper3:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  market-maker-node-2:
+    image: market-maker
+    build: .
+    environment:
+      - SPRING_PROFILES_ACTIVE=market-maker-node,${QUOTE_GENERATOR_PROFILE:-test-quote-generator},fault-injection
+      - ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - CLUSTER_ADVERTISE_HOST=market-maker-node-2
+      - CLUSTER_NODE_ID=market-maker-node-2
+    ports:
+      - &quot;8082:8080&quot;
+    volumes:
+      - ./config/symbols.txt:/config/symbols.txt:ro
+    depends_on:
+      zookeeper1:
+        condition: service_healthy
+      zookeeper2:
+        condition: service_healthy
+      zookeeper3:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  market-maker-node-3:
+    image: market-maker
+    build: .
+    environment:
+      - SPRING_PROFILES_ACTIVE=market-maker-node,${QUOTE_GENERATOR_PROFILE:-test-quote-generator},fault-injection
+      - ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - CLUSTER_ADVERTISE_HOST=market-maker-node-3
+      - CLUSTER_NODE_ID=market-maker-node-3
+    ports:
+      - &quot;8083:8080&quot;
+    volumes:
+      - ./config/symbols.txt:/config/symbols.txt:ro
+    depends_on:
+      zookeeper1:
+        condition: service_healthy
+      zookeeper2:
+        condition: service_healthy
+      zookeeper3:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  market-maker-node-4:
+    image: market-maker
+    build: .
+    environment:
+      - SPRING_PROFILES_ACTIVE=market-maker-node,${QUOTE_GENERATOR_PROFILE:-test-quote-generator},fault-injection
+      - ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - CLUSTER_ADVERTISE_HOST=market-maker-node-4
+      - CLUSTER_NODE_ID=market-maker-node-4
+    ports:
+      - &quot;8084:8080&quot;
+    volumes:
+      - ./config/symbols.txt:/config/symbols.txt:ro
+    depends_on:
+      zookeeper1:
+        condition: service_healthy
+      zookeeper2:
+        condition: service_healthy
+      zookeeper3:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  market-maker-node-5:
+    image: market-maker
+    build: .
+    environment:
+      - SPRING_PROFILES_ACTIVE=market-maker-node,${QUOTE_GENERATOR_PROFILE:-test-quote-generator},fault-injection
+      - ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - CLUSTER_ADVERTISE_HOST=market-maker-node-5
+      - CLUSTER_NODE_ID=market-maker-node-5
+    ports:
+      - &quot;8085:8080&quot;
+    volumes:
+      - ./config/symbols.txt:/config/symbols.txt:ro
+    depends_on:
+      zookeeper1:
+        condition: service_healthy
+      zookeeper2:
+        condition: service_healthy
+      zookeeper3:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  market-maker-node-6:
+    image: market-maker
+    build: .
+    environment:
+      - SPRING_PROFILES_ACTIVE=market-maker-node,${QUOTE_GENERATOR_PROFILE:-test-quote-generator},fault-injection
+      - ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - CLUSTER_ADVERTISE_HOST=market-maker-node-6
+      - CLUSTER_NODE_ID=market-maker-node-6
+    ports:
+      - &quot;8086:8080&quot;
+    volumes:
+      - ./config/symbols.txt:/config/symbols.txt:ro
+    depends_on:
+      zookeeper1:
+        condition: service_healthy
+      zookeeper2:
+        condition: service_healthy
+      zookeeper3:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  market-maker-node-7:
+    image: market-maker
+    build: .
+    environment:
+      - SPRING_PROFILES_ACTIVE=market-maker-node,${QUOTE_GENERATOR_PROFILE:-test-quote-generator},fault-injection
+      - ZOOKEEPER_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - CLUSTER_ADVERTISE_HOST=market-maker-node-7
+      - CLUSTER_NODE_ID=market-maker-node-7
+    ports:
+      - &quot;8087:8080&quot;
+    volumes:
+      - ./config/symbols.txt:/config/symbols.txt:ro
+    depends_on:
+      zookeeper1:
+        condition: service_healthy
+      zookeeper2:
+        condition: service_healthy
+      zookeeper3:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

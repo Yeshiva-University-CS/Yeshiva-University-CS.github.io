@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DSVClient · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DSVClient from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DSVClient · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DSVClient from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">DSVClient</a> / <a href="index.html">scripts</a> / <span>install.sh</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DSVClient" target="_blank" rel="noopener">S26-Distributed-Capstone/DSVClient</a>, commit <code>e68f9189914a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">271 lines · 6.4 KB · <a href="install.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/bin/sh
+set -eu
+(set -o pipefail) 2&gt;/dev/null &amp;&amp; set -o pipefail
+
+RUNTIME_ROOT=&quot;${XDG_DATA_HOME:-$HOME/.local/share}/dsvc&quot;
+SRC_DIR=&quot;$RUNTIME_ROOT/src&quot;
+RUNTIME_BIN_DIR=&quot;$RUNTIME_ROOT/bin&quot;
+if [ -w /usr/local/bin ]; then
+  BIN_DIR=&quot;/usr/local/bin&quot;
+else
+  BIN_DIR=&quot;$HOME/.local/bin&quot;
+fi
+CONFIG_DIR=&quot;$HOME/.dsv_client&quot;
+CONFIG_FILE=&quot;$CONFIG_DIR/config.json&quot;
+RAW_BASE_URL=&quot;https://raw.githubusercontent.com/S26-Distributed-Capstone/DSVClient/main&quot;
+DSVC_PATH_MARKER=&quot;# Added by dsvc installer&quot;
+USER_LOCAL_BIN=&quot;$HOME/.local/bin&quot;
+
+cfg_read_source=&quot;&quot;
+cfg_prompt_out=&quot;/dev/stderr&quot;
+
+trim_whitespace() {
+  printf &#x27;%s&#x27; &quot;$1&quot; | sed &#x27;s/^[[:space:]]*//;s/[[:space:]]*$//&#x27;
+}
+
+require_cmd() {
+  if ! command -v &quot;$1&quot; &gt;/dev/null 2&gt;&amp;1; then
+    echo &quot;Error: required command &#x27;$1&#x27; is not installed.&quot; &gt;&amp;2
+    exit 1
+  fi
+}
+
+prompt_and_read() {
+  _prompt=&quot;$1&quot;
+  _resultvar=&quot;$2&quot;
+  _value=&quot;&quot;
+  printf &quot;%s&quot; &quot;$_prompt&quot; &gt;&quot;$cfg_prompt_out&quot;
+  if [ &quot;$cfg_read_source&quot; = &quot;tty&quot; ]; then
+    if ! IFS= read -r _value &lt; /dev/tty; then
+      _value=&quot;&quot;
+    fi
+  elif ! IFS= read -r _value; then
+    _value=&quot;&quot;
+  fi
+  eval &quot;$_resultvar=\$_value&quot;
+}
+
+download_python_sources() {
+  mkdir -p &quot;$SRC_DIR&quot;
+  for file in cli.py client.py config.py; do
+    curl -fsSL &quot;${RAW_BASE_URL}/${file}&quot; -o &quot;${SRC_DIR}/${file}&quot;
+  done
+}
+
+bin_dir_on_path() {
+  case &quot;:$PATH:&quot; in
+    *&quot;:$1:&quot;*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+rc_configures_local_bin() {
+  _rc=&quot;$1&quot;
+  [ -f &quot;$_rc&quot; ] || return 1
+  if grep -q &quot;$DSVC_PATH_MARKER&quot; &quot;$_rc&quot; 2&gt;/dev/null; then
+    return 0
+  fi
+  if grep -v &#x27;^[[:space:]]*#&#x27; &quot;$_rc&quot; 2&gt;/dev/null | grep -q &#x27;\.local/bin&#x27;; then
+    return 0
+  fi
+  return 1
+}
+
+shell_rc_for_path() {
+  case &quot;${SHELL-}&quot; in
+    */zsh|zsh) printf &#x27;%s\n&#x27; &quot;$HOME/.zshrc&quot; ;;
+    */bash|bash)
+      if [ -f &quot;$HOME/.bashrc&quot; ]; then
+        printf &#x27;%s\n&#x27; &quot;$HOME/.bashrc&quot;
+      elif [ -f &quot;$HOME/.bash_profile&quot; ]; then
+        printf &#x27;%s\n&#x27; &quot;$HOME/.bash_profile&quot;
+      else
+        printf &#x27;%s\n&#x27; &quot;$HOME/.bashrc&quot;
+      fi
+      ;;
+    *) printf &#x27;%s\n&#x27; &quot;$HOME/.profile&quot; ;;
+  esac
+}
+
+append_local_bin_to_rc() {
+  _rc=&quot;$1&quot;
+  _rc_dir=$(dirname &quot;$_rc&quot;)
+  mkdir -p &quot;$_rc_dir&quot;
+  {
+    echo &quot;&quot;
+    echo &quot;$DSVC_PATH_MARKER&quot;
+    echo &#x27;export PATH=&quot;$HOME/.local/bin:$PATH&quot;&#x27;
+  } &gt;&gt; &quot;$_rc&quot;
+}
+
+ensure_local_bin_path() {
+  _rc=&quot;&quot;
+
+  [ &quot;$BIN_DIR&quot; = &quot;$USER_LOCAL_BIN&quot; ] || return 0
+
+  _rc=$(shell_rc_for_path)
+
+  if rc_configures_local_bin &quot;$_rc&quot;; then
+    if ! bin_dir_on_path &quot;$BIN_DIR&quot;; then
+      echo &quot;Note: $BIN_DIR is configured in $_rc but not in this shell&#x27;s PATH.&quot;
+      echo &quot;Run: . $_rc&quot;
+    fi
+    return 0
+  fi
+
+  append_local_bin_to_rc &quot;$_rc&quot;
+  echo &quot;Added $BIN_DIR to PATH in $_rc&quot;
+  if bin_dir_on_path &quot;$BIN_DIR&quot;; then
+    echo &quot;Open a new terminal to use &#x27;dsvc&#x27; in future sessions.&quot;
+  else
+    echo &quot;Run: . $_rc&quot;
+  fi
+}
+
+configure_client() {
+  default_base_url=&quot;http://localhost:8080&quot;
+  existing_base_url=&quot;&quot;
+  existing_username=&quot;&quot;
+  entered_base_url=&quot;&quot;
+  entered_username=&quot;&quot;
+  entered_username_trimmed=&quot;&quot;
+  cfg_has_prompt_tty=0
+
+  # When installer is piped (curl | sh), stdin is not interactive.
+  # Use the controlling terminal directly if available.
+  if [ -t 0 ]; then
+    cfg_has_prompt_tty=1
+    cfg_read_source=&quot;stdin&quot;
+  elif [ -e /dev/tty ] &amp;&amp; { printf &#x27;&#x27; &gt; /dev/tty; } 2&gt;/dev/null; then
+    cfg_has_prompt_tty=1
+    cfg_read_source=&quot;tty&quot;
+    cfg_prompt_out=&quot;/dev/tty&quot;
+  fi
+
+  if [ &quot;$cfg_has_prompt_tty&quot; -eq 0 ]; then
+    echo &quot;No interactive terminal detected.&quot;
+    echo &quot;Please run install again in an interactive terminal.&quot;
+    exit 1
+  fi
+
+  if [ -f &quot;$CONFIG_FILE&quot; ]; then
+    IFS= read -r existing_base_url existing_username &lt;&lt;EOF
+$(python3 - &lt;&lt;&#x27;PY&#x27; &quot;$CONFIG_FILE&quot;
+import json
+import pathlib
+import sys
+
+config_file = pathlib.Path(sys.argv[1])
+try:
+    data = json.loads(config_file.read_text(encoding=&quot;utf-8&quot;))
+except Exception:
+    data = {}
+base_url = str(data.get(&quot;base_url&quot;, &quot;&quot;)).strip()
+username = str(data.get(&quot;username&quot;, &quot;&quot;)).strip()
+print(base_url, username)
+PY
+)
+EOF
+  fi
+
+  entered_base_url=&quot;$existing_base_url&quot;
+  entered_username=&quot;$existing_username&quot;
+
+  placeholder=&quot;$default_base_url&quot;
+  if [ -n &quot;$existing_base_url&quot; ]; then
+    placeholder=&quot;$existing_base_url&quot;
+  fi
+
+  prompt_and_read &quot;Server URL [${placeholder}]: &quot; entered_base_url
+
+  if [ -z &quot;$entered_base_url&quot; ]; then
+    entered_base_url=&quot;$placeholder&quot;
+  fi
+  entered_base_url=$(printf &#x27;%s&#x27; &quot;$entered_base_url&quot; | sed &#x27;s#/*$##&#x27;)
+  entered_base_url=$(trim_whitespace &quot;$entered_base_url&quot;)
+
+  username_placeholder=&quot;${existing_username:-}&quot;
+  while :; do
+    if [ -n &quot;$username_placeholder&quot; ]; then
+      prompt_and_read &quot;Username [${username_placeholder}]: &quot; entered_username
+    else
+      prompt_and_read &quot;Username: &quot; entered_username
+    fi
+
+    if [ -z &quot;$entered_username&quot; ]; then
+      entered_username=&quot;$username_placeholder&quot;
+    fi
+    entered_username_trimmed=$(trim_whitespace &quot;$entered_username&quot;)
+    if [ -n &quot;$entered_username_trimmed&quot; ]; then
+      entered_username=&quot;$entered_username_trimmed&quot;
+      break
+    fi
+
+    echo &quot;Username cannot be blank.&quot;
+    username_placeholder=&quot;&quot;
+  done
+
+  entered_username_trimmed=$(trim_whitespace &quot;${entered_username:-}&quot;)
+  entered_username=&quot;$entered_username_trimmed&quot;
+
+  mkdir -p &quot;$CONFIG_DIR&quot;
+  python3 - &lt;&lt;&#x27;PY&#x27; &quot;$CONFIG_FILE&quot; &quot;$entered_base_url&quot; &quot;$entered_username&quot;
+import json
+import pathlib
+import sys
+
+config_file = pathlib.Path(sys.argv[1])
+base_url = sys.argv[2].strip() or &quot;http://localhost:8080&quot;
+username = sys.argv[3].strip()
+config = {
+    &quot;base_url&quot;: base_url.rstrip(&quot;/&quot;),
+    &quot;username&quot;: username,
+}
+config_file.write_text(json.dumps(config, indent=2) + &quot;\n&quot;, encoding=&quot;utf-8&quot;)
+PY
+}
+
+main() {
+  require_cmd curl
+  require_cmd python3
+
+  mkdir -p &quot;$RUNTIME_ROOT&quot;
+  rm -rf &quot;$SRC_DIR&quot;
+  download_python_sources
+
+  if [ ! -f &quot;$SRC_DIR/cli.py&quot; ] || [ ! -f &quot;$SRC_DIR/client.py&quot; ] || [ ! -f &quot;$SRC_DIR/config.py&quot; ]; then
+    echo &quot;Error: downloaded source does not contain expected Python client files.&quot; &gt;&amp;2
+    echo &quot;Unable to fetch expected sources from GitHub.&quot; &gt;&amp;2
+    exit 1
+  fi
+
+  mkdir -p &quot;$RUNTIME_BIN_DIR&quot;
+  cat &gt; &quot;$RUNTIME_BIN_DIR/dsvc&quot; &lt;&lt;EOF
+#!/bin/sh
+exec python3 &quot;$SRC_DIR/cli.py&quot; &quot;\$@&quot;
+EOF
+  chmod +x &quot;$RUNTIME_BIN_DIR/dsvc&quot;
+
+  mkdir -p &quot;$BIN_DIR&quot;
+  ln -sfn &quot;$RUNTIME_BIN_DIR/dsvc&quot; &quot;$BIN_DIR/dsvc&quot;
+
+  echo &quot;Configure DSV client:&quot;
+  configure_client
+
+  echo
+  echo &quot;Installed dsvc to $BIN_DIR/dsvc&quot;
+  if [ &quot;$BIN_DIR&quot; = &quot;/usr/local/bin&quot; ]; then
+    echo &quot;Command is available system-wide as &#x27;dsvc&#x27;.&quot;
+  else
+    ensure_local_bin_path
+  fi
+  echo &quot;Run: dsvc --help&quot;
+}
+
+if [ &quot;${DSVC_INSTALL_PATH_TEST:-}&quot; = 1 ]; then
+  BIN_DIR=&quot;$USER_LOCAL_BIN&quot;
+  ensure_local_bin_path
+  exit 0
+fi
+
+main &quot;$@&quot;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>T2 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/T2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="T2 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/T2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">T2</a> / <a href="../index.html">CodeBase</a> / <a href="index.html">TradeService</a> / <span>Trade_Service.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/T2</code>, commit <code>df8d8b567232</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">183 lines · 5.6 KB · <a href="Trade_Service.py">View raw file</a></p>
+            <pre class="code-view"><code>from PricesManager import PricesManager
+from flask import Flask, jsonify
+from flask import request
+from TransactionIDGenerator import TransactionIDGenerator
+from TransactionDetails import TransactionDetails, TransactionType
+import pika
+import os
+from pymongo import MongoClient
+from datetime import datetime
+
+#TODO: give buy and sell their own channels if needed
+print(&quot;Starting Trade Service&quot;)
+
+# read rabbitmq connection url from environment variable
+try:
+    amqp_url = os.environ[&#x27;AMQP_URL&#x27;]
+    # amqp_host = os.environ[&#x27;RABBITMQ_HOST&#x27;]
+    # amqp_pass = os.environ[&#x27;RABBITMQ_USERPASS&#x27;]
+    # amqp_user = os.environ[&#x27;RABBITMQ_USERPASS&#x27;]
+except Exception:
+    print(&quot;AMQP_URL not an environment variable&quot;)
+    amqp_url = &quot;amqp://rabbit_mq?connection_attempts=10&amp;retry_delay=10&quot;
+    # amqp_host = &#x27;rabbitmq&#x27;
+    # amqp_pass = &#x27;REDACTED&#x27;
+    # amqp_user = &#x27;guest&#x27;
+
+try:
+    mongo_url = os.environ[&#x27;MONGO_URL&#x27;]
+except Exception:
+    print(&quot;MONGO_URL not an environment variable&quot;)
+    mongo_url = &quot;mongodb://isigutt:REDACTED@localhost:27017/&quot;
+
+
+
+#credentials = pika.PlainCredentials(amqp_user, amqp_pass)
+#parameters = pika.ConnectionParameters(amqp_host, 5672, &#x27;/&#x27;, credentials)
+# url_params = pika.URLParameters(amqp_url)
+# connect to rabbitmq
+global connection
+connection = pika.BlockingConnection(pika.URLParameters(amqp_url))
+global channel
+channel = connection.channel()
+queue_name = os.environ[&quot;TRADE_QUEUE_NAME&quot;]
+channel.queue_declare(queue=queue_name, durable=True)
+
+print(channel.is_open)
+print(connection.is_open)
+
+if not channel.is_open:
+    print(&quot;Channel is not open. Reconnecting...&quot;)
+    # Re-establish connection and channel
+if not connection.is_open:
+    print(&quot;Connection is not open. Reconnecting...&quot;)
+    # Re-establish connection
+
+
+# MongoDB connections
+db_name1 = &quot;CommandDB&quot;  # Modify with your actual DB name
+db_name2 = &quot;QueryDB&quot;  # Modify with your actual DB name
+collection_name = &quot;clientPortfolio&quot;  # Modify with your actual collection name
+
+# Connect to MongoDB
+client = MongoClient(mongo_url)
+commandDB = client[db_name1]
+queryDB = client[db_name2]
+commandCollection = commandDB[collection_name]
+queryCollection = queryDB[collection_name]
+
+
+tx_generator = TransactionIDGenerator()
+# Use Kafka is false for now, so we don&#x27;t have to spin that up, we&#x27;ll wait for integration
+#price_Manager = PricesManager(None, False)
+
+app = Flask(__name__)
+
+
+@app.route(&#x27;/buy&#x27;, methods=[&#x27;GET&#x27;, &#x27;POST&#x27;])
+def buy():
+    # Implement your logic
+    data = request.get_json()
+    tx_ID = tx_generator.get_and_increment()
+    submitBuy(data[&#x27;clientID&#x27;], data[&#x27;ticker&#x27;], data[&#x27;amount&#x27;], tx_ID)
+    return jsonify(message=&#x27;Buy endpoint reached&#x27;, txnID=tx_ID), 200
+
+
+@app.route(&#x27;/sell&#x27;, methods=[&#x27;GET&#x27;, &#x27;POST&#x27;])
+def sell():
+    data = request.get_json()
+    tx_ID = tx_generator.get_and_increment()
+    submitSell(data[&#x27;clientID&#x27;], data[&#x27;ticker&#x27;], data[&#x27;amount&#x27;], tx_ID)
+    return jsonify(message=&#x27;Sell endpoint reached&#x27;, txnID=tx_ID), 200
+
+
+@app.route(&#x27;/register&#x27;, methods=[&#x27;GET&#x27;, &#x27;POST&#x27;])
+def register():
+    data = request.get_json()
+    result = submit_register(data[&#x27;clientID&#x27;], data[&#x27;amount&#x27;])
+    print(result)
+    if result:
+        return jsonify(message=&#x27;New client endpoint reached&#x27;), 200
+    else:
+        return jsonify(message=&#x27;Error submitting registration&#x27;), 500
+    
+
+
+# method should add the TransactionDetails impl to the rabbit queue
+def submitBuy(clientID: int, ticker: str, buyAmount: int, txnID):
+    try:
+        lockinPrice = price_Manager.get_price(ticker)
+    except Exception:
+        print(&quot;Issue with prices manager&quot;)
+        lockinPrice = 20
+    details = TransactionDetails(clientID, ticker, buyAmount,
+                                 TransactionType.BUY, lockinPrice, txnID)
+    
+    check_rabbit_connection()
+    channel.basic_publish(
+            exchange=&#x27;&#x27;,
+            routing_key=queue_name,
+            body=details.serialize(),
+            properties=pika.BasicProperties(delivery_mode=2)
+        )
+    print(&quot;Buy request submitted&quot;)
+    print(details)
+
+
+def submitSell(clientID: int, ticker: str, sellAmount: int, txnID):
+    try:
+        lockinPrice = price_Manager.get_price(ticker)
+    except Exception:
+        print(&quot;Issue with prices manager&quot;)
+        lockinPrice = 20
+    details = TransactionDetails(clientID, ticker, sellAmount,
+                                 TransactionType.SELL, lockinPrice, txnID)
+
+    check_rabbit_connection()
+    channel.basic_publish(
+            exchange=&#x27;&#x27;,
+            routing_key=queue_name,
+            body=details.serialize(),
+            properties=pika.BasicProperties(delivery_mode=2)
+        )
+
+    print(&quot;Sell request submitted&quot;)
+    print(details)
+
+# method should directly add client to the Command and Query DBs
+
+
+def submit_register(clientID: int, startingBalance: str):
+    client_info = {
+        &quot;clientID&quot;: clientID,
+        &quot;ticker&quot;: &#x27;CASH&#x27;,
+        &quot;quantity&quot;: startingBalance
+    }
+    try:
+        # commandCollection.insert_one(client_info.copy())
+        queryCollection.insert_one(client_info.copy())
+    except Exception:
+        return False
+    #TODO: add in fault tolerance
+    print(
+        f&quot;New client added\n  Client ID: {clientID}\n  Starting Balance: {startingBalance}\n&quot;)
+    return True
+
+def check_rabbit_connection():
+    global channel
+    global connection
+    if (channel.is_closed):
+        print(&quot;Channel was closed&quot;)
+        if (connection.is_closed):
+            print(&quot;Connection was closed&quot;)
+            connection = pika.BlockingConnection(amqp_url)
+            print(&quot;reopened connection&quot;)
+        channel = connection.channel()
+        print(&quot;Reopened channel&quot;)
+        
+    channel.queue_declare(queue=queue_name, durable=True)
+        
+
+
+if __name__ == &#x27;__main__&#x27;:
+    app.run(host=&#x27;0.0.0.0&#x27;, port=5000, debug=True)
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">cluster</a> / <span>ClusterIntegrationTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">468 lines · 21.2 KB · <a href="ClusterIntegrationTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.cluster;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * End-to-end cluster test: builds the compose stack (3-node ZK ensemble + 7
+ * market-maker nodes + postgres), waits for convergence, kills the elected
+ * leader, and verifies that a new leader is elected and the dead node is
+ * evicted from the members set.
+ *
+ * Opt-in: requires {@code -Dcluster.it=true} on the mvn command line and
+ * docker running locally.
+ */
+@EnabledIfSystemProperty(named = &quot;cluster.it&quot;, matches = &quot;true&quot;)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class ClusterIntegrationTest {
+
+    /** Host port -&gt; compose service name, per compose.yml. */
+    private static final SortedMap&lt;Integer, String&gt; PORT_TO_SERVICE;
+    static {
+        SortedMap&lt;Integer, String&gt; m = new TreeMap&lt;&gt;();
+        m.put(8081, &quot;market-maker-node-1&quot;);
+        m.put(8082, &quot;market-maker-node-2&quot;);
+        m.put(8083, &quot;market-maker-node-3&quot;);
+        m.put(8084, &quot;market-maker-node-4&quot;);
+        m.put(8085, &quot;market-maker-node-5&quot;);
+        m.put(8086, &quot;market-maker-node-6&quot;);
+        m.put(8087, &quot;market-maker-node-7&quot;);
+        PORT_TO_SERVICE = Collections.unmodifiableSortedMap(m);
+    }
+
+    private static final Set&lt;String&gt; SEED_SYMBOLS = new TreeSet&lt;&gt;(List.of(
+            &quot;AAPL&quot;, &quot;MSFT&quot;, &quot;GOOG&quot;, &quot;TSLA&quot;, &quot;NVDA&quot;, &quot;AMZN&quot;, &quot;META&quot;));
+
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(3))
+            .build();
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Path PROJECT_ROOT = Path.of(&quot;.&quot;).toAbsolutePath().normalize();
+
+    @BeforeAll
+    static void bootStack() throws Exception {
+        System.out.println(&quot;[IT] cleaning any prior stack...&quot;);
+        runDocker(TimeUnit.MINUTES.toMillis(2), &quot;compose&quot;, &quot;down&quot;, &quot;-v&quot;, &quot;--remove-orphans&quot;);
+
+        System.out.println(&quot;[IT] docker compose build market-maker-node-1 (first run may take several minutes)...&quot;);
+        int buildRc = runDocker(TimeUnit.MINUTES.toMillis(15),
+                &quot;compose&quot;, &quot;build&quot;, &quot;market-maker-node-1&quot;);
+        assertEquals(0, buildRc, &quot;docker compose build failed&quot;);
+
+        System.out.println(&quot;[IT] docker compose up -d (zk + postgres + trading-state)...&quot;);
+        int rcCore = runDocker(TimeUnit.MINUTES.toMillis(5),
+                &quot;compose&quot;, &quot;up&quot;, &quot;-d&quot;,
+                &quot;zookeeper1&quot;, &quot;zookeeper2&quot;, &quot;zookeeper3&quot;, &quot;postgres&quot;, &quot;trading-state&quot;);
+        assertEquals(0, rcCore, &quot;docker compose up (core) failed&quot;);
+
+        System.out.println(&quot;[IT] waiting for trading-state health...&quot;);
+        awaitCondition(Duration.ofMinutes(2), ClusterIntegrationTest::tradingStateHealthy,
+                &quot;trading-state not healthy within 2 minutes&quot;);
+
+        System.out.println(&quot;[IT] docker compose up -d (market-maker nodes)...&quot;);
+        List&lt;String&gt; upCmd = new ArrayList&lt;&gt;(List.of(&quot;compose&quot;, &quot;up&quot;, &quot;-d&quot;));
+        upCmd.addAll(PORT_TO_SERVICE.values());
+        int rc = runDocker(TimeUnit.MINUTES.toMillis(5), upCmd.toArray(String[]::new));
+        assertEquals(0, rc, &quot;docker compose up (market-maker nodes) failed&quot;);
+
+        System.out.println(&quot;[IT] waiting for all 7 nodes to converge (leader elected, members=7)...&quot;);
+        awaitCondition(Duration.ofMinutes(4), ClusterIntegrationTest::allNodesConverged,
+                &quot;cluster did not converge within 4 minutes&quot;);
+        System.out.println(&quot;[IT] cluster up.&quot;);
+    }
+
+    @AfterAll
+    static void teardownStack() throws Exception {
+        System.out.println(&quot;[IT] docker compose down -v&quot;);
+        runDocker(TimeUnit.MINUTES.toMillis(2), &quot;compose&quot;, &quot;down&quot;, &quot;-v&quot;);
+    }
+
+    @Test
+    @Order(1)
+    void clusterConvergesOnSingleLeaderAndFullSymbolList() throws Exception {
+        Map&lt;Integer, JsonNode&gt; statuses = statusFromEachNode(-1);
+        assertEquals(PORT_TO_SERVICE.size(), statuses.size(), &quot;not all nodes responded&quot;);
+
+        Set&lt;String&gt; leadersSeen = new HashSet&lt;&gt;();
+        Set&lt;String&gt; membersUnion = new HashSet&lt;&gt;();
+        for (JsonNode s : statuses.values()) {
+            leadersSeen.add(s.path(&quot;leaderId&quot;).asText(null));
+            JsonNode m = s.path(&quot;members&quot;);
+            for (int i = 0; i &lt; m.size(); i++) membersUnion.add(m.get(i).asText());
+        }
+        assertEquals(1, leadersSeen.size(), &quot;nodes disagree on leader: &quot; + leadersSeen);
+        assertNotNull(leadersSeen.iterator().next(), &quot;leader is null&quot;);
+        assertEquals(PORT_TO_SERVICE.size(), membersUnion.size(),
+                &quot;expected &quot; + PORT_TO_SERVICE.size() + &quot; members, got &quot; + membersUnion);
+
+        int leaderCount = 0;
+        for (JsonNode s : statuses.values()) {
+            if (s.path(&quot;leader&quot;).asBoolean(false)) leaderCount++;
+        }
+        assertEquals(1, leaderCount, &quot;expected exactly one node to report leader=true&quot;);
+
+        JsonNode symbolsNode = statuses.values().iterator().next().path(&quot;symbols&quot;);
+        Set&lt;String&gt; symbols = new TreeSet&lt;&gt;();
+        for (int i = 0; i &lt; symbolsNode.size(); i++) symbols.add(symbolsNode.get(i).asText());
+        assertEquals(SEED_SYMBOLS, symbols, &quot;seed symbol list mismatch&quot;);
+    }
+
+    @Test
+    @Order(2)
+    void leaderFailoverElectsNewLeaderAndEvictsOld() throws Exception {
+        Map&lt;Integer, JsonNode&gt; before = statusFromEachNode(-1);
+        String oldLeader = before.values().iterator().next().path(&quot;leaderId&quot;).asText();
+
+        int leaderPort = before.entrySet().stream()
+                .filter(e -&gt; oldLeader.equals(e.getValue().path(&quot;nodeId&quot;).asText()))
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElseThrow(() -&gt; new AssertionError(
+                        &quot;couldn&#x27;t locate host port for leader nodeId=&quot; + oldLeader));
+        String leaderService = PORT_TO_SERVICE.get(leaderPort);
+
+        System.out.println(&quot;[IT] killing leader service=&quot; + leaderService + &quot; (nodeId=&quot; + oldLeader + &quot;)&quot;);
+        assertEquals(0, runDocker(TimeUnit.MINUTES.toMillis(1),
+                        &quot;compose&quot;, &quot;kill&quot;, &quot;-s&quot;, &quot;SIGKILL&quot;, leaderService),
+                &quot;docker compose kill failed&quot;);
+
+        awaitCondition(Duration.ofSeconds(90), () -&gt; {
+            Map&lt;Integer, JsonNode&gt; now = statusFromEachNode(leaderPort);
+            if (now.size() != PORT_TO_SERVICE.size() - 1) return false;
+            Set&lt;String&gt; leadersSeen = new HashSet&lt;&gt;();
+            Set&lt;String&gt; membersUnion = new HashSet&lt;&gt;();
+            for (JsonNode s : now.values()) {
+                String lid = s.path(&quot;leaderId&quot;).asText(null);
+                if (lid == null || lid.equals(oldLeader)) return false;
+                leadersSeen.add(lid);
+                JsonNode m = s.path(&quot;members&quot;);
+                for (int i = 0; i &lt; m.size(); i++) membersUnion.add(m.get(i).asText());
+            }
+            return leadersSeen.size() == 1
+                    &amp;&amp; !membersUnion.contains(oldLeader)
+                    &amp;&amp; membersUnion.size() == PORT_TO_SERVICE.size() - 1;
+        }, &quot;new leader not elected and old leader not evicted within 90s&quot;);
+
+        Map&lt;Integer, JsonNode&gt; after = statusFromEachNode(leaderPort);
+        String newLeader = after.values().iterator().next().path(&quot;leaderId&quot;).asText();
+        System.out.println(&quot;[IT] new leader=&quot; + newLeader + &quot; (old=&quot; + oldLeader + &quot;)&quot;);
+        assertTrue(!newLeader.equals(oldLeader), &quot;new leader must differ from old&quot;);
+    }
+
+    /**
+     * After failover, the new leader must subscribe to the trading-state
+     * {@code state.stream} and forward each {@link edu.yu.velocitytrading.model.StateSnapshot}
+     * over TCP to the single worker that owns the symbol — fire-and-forget,
+     * with no ACK.
+     *
+     * We exercise this by posting one {@code Fill} per seed symbol to the
+     * trading-state HTTP endpoint (which broadcasts a snapshot on
+     * {@code state.stream}), then polling every surviving node&#x27;s
+     * {@code /marketmaker/status} endpoint. The {@code forwardsBySymbol}
+     * counter there only increments inside {@code WorkerForwardReceiver},
+     * so a nonzero delta is direct proof that the leader forwarded to that
+     * node.
+     *
+     * Assertions:
+     * &lt;ul&gt;
+     *   &lt;li&gt;Every seed symbol lands on exactly one surviving node.&lt;/li&gt;
+     *   &lt;li&gt;That node is the one the leader&#x27;s assignment maps the symbol to
+     *       (per {@code /marketmaker/status}&#x27;s {@code assigned} set).&lt;/li&gt;
+     *   &lt;li&gt;The new leader receives no forwards (dedicated-leader mode).&lt;/li&gt;
+     * &lt;/ul&gt;
+     */
+    @Test
+    @Order(3)
+    void leaderForwardsEachSymbolOverTcpToTheWorkerAssignedToIt() throws Exception {
+        Map&lt;Integer, JsonNode&gt; statuses = statusFromEachNode(-1);
+        assertEquals(PORT_TO_SERVICE.size() - 1, statuses.size(), &quot;expected 6 survivors after failover&quot;);
+        String leaderId = statuses.values().iterator().next().path(&quot;leaderId&quot;).asText();
+        int leaderPort = statuses.entrySet().stream()
+                .filter(e -&gt; leaderId.equals(e.getValue().path(&quot;nodeId&quot;).asText()))
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElseThrow(() -&gt; new AssertionError(&quot;no host port for new leader &quot; + leaderId));
+        Set&lt;Integer&gt; survivorPorts = new TreeSet&lt;&gt;(statuses.keySet());
+
+        // Who owns what, according to each worker&#x27;s own view. After failover
+        // the coordinator rebalances znode-by-znode, so a symbol may be
+        // momentarily claimed by its old and new owner simultaneously —
+        // poll until the per-node assigned sets are mutually exclusive,
+        // cover every seed symbol, and exclude the new leader.
+        Map&lt;String, Integer&gt; ownerPortBySymbol = awaitStableAssignmentOwners(
+                survivorPorts, leaderPort, Duration.ofSeconds(60));
+
+        Map&lt;Integer, Map&lt;String, Long&gt;&gt; baseline = snapshotForwardCounts(survivorPorts);
+
+        // Re-submit fills in a loop: the new leader&#x27;s LeaderForwarder may not
+        // have finished its state.stream subscription by the time the first
+        // fill lands on trading-state. Each resubmit bumps the position
+        // version, producing a fresh emission for any subscriber that has
+        // since attached.
+        System.out.println(&quot;[IT] submitting fills for seed symbols via trading-state...&quot;);
+        Instant deadline = Instant.now().plus(Duration.ofSeconds(60));
+        boolean ok = false;
+        while (Instant.now().isBefore(deadline)) {
+            for (String symbol : SEED_SYMBOLS) {
+                submitFill(symbol);
+            }
+            Map&lt;String, Set&lt;Integer&gt;&gt; receivers = receiversBySymbol(baseline, survivorPorts);
+            if (receivers.size() == SEED_SYMBOLS.size()
+                    &amp;&amp; receivers.values().stream().allMatch(s -&gt; s.size() == 1 &amp;&amp; !s.contains(leaderPort))) {
+                ok = true;
+                break;
+            }
+            Thread.sleep(1000);
+        }
+        assertTrue(ok, &quot;leader did not forward each symbol to exactly one non-leader worker&quot;);
+
+        Map&lt;String, Set&lt;Integer&gt;&gt; receivers = receiversBySymbol(baseline, survivorPorts);
+        System.out.println(&quot;[IT] per-symbol forward receiver ports: &quot; + receivers
+                + &quot; (leaderPort=&quot; + leaderPort + &quot;, owners=&quot; + ownerPortBySymbol + &quot;)&quot;);
+
+        assertEquals(SEED_SYMBOLS, receivers.keySet(),
+                &quot;every seed symbol must have been forwarded&quot;);
+        for (String symbol : SEED_SYMBOLS) {
+            Set&lt;Integer&gt; got = receivers.get(symbol);
+            assertEquals(1, got.size(),
+                    &quot;exactly one worker should receive forwards for &quot; + symbol + &quot;: &quot; + got);
+            int gotPort = got.iterator().next();
+            assertTrue(gotPort != leaderPort,
+                    &quot;leader must receive no forwards but received &quot; + symbol);
+            assertEquals(ownerPortBySymbol.get(symbol), (Integer) gotPort,
+                    &quot;forward for &quot; + symbol + &quot; went to port &quot; + gotPort
+                            + &quot; but assignment owner is &quot; + ownerPortBySymbol.get(symbol));
+        }
+    }
+
+    // ---------- helpers ----------
+
+    private static boolean allNodesConverged() {
+        Map&lt;Integer, JsonNode&gt; statuses = statusFromEachNode(-1);
+        if (statuses.size() != PORT_TO_SERVICE.size()) return false;
+        Set&lt;String&gt; leaders = new HashSet&lt;&gt;();
+        for (JsonNode s : statuses.values()) {
+            String lid = s.path(&quot;leaderId&quot;).asText(null);
+            if (lid == null) return false;
+            if (s.path(&quot;members&quot;).size() != PORT_TO_SERVICE.size()) return false;
+            leaders.add(lid);
+        }
+        return leaders.size() == 1;
+    }
+
+    /** Fetch {@code /cluster/status} from every node except {@code excludedPort}. Unreachable nodes are skipped. */
+    private static Map&lt;Integer, JsonNode&gt; statusFromEachNode(int excludedPort) {
+        Map&lt;Integer, JsonNode&gt; out = new LinkedHashMap&lt;&gt;();
+        for (int port : PORT_TO_SERVICE.keySet()) {
+            if (port == excludedPort) continue;
+            try {
+                out.put(port, status(port));
+            } catch (Exception ignored) {
+                // node not yet up, or just killed
+            }
+        }
+        return out;
+    }
+
+    private static boolean tradingStateHealthy() {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://localhost:18080/health&quot;))
+                    .timeout(Duration.ofSeconds(2))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            return resp.statusCode() == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Ask every surviving node for its own assigned symbol set, then invert
+     * into symbol -&gt; owning port. Returns null if the view is inconsistent
+     * (a symbol claimed by two workers) — used by
+     * {@link #awaitStableAssignmentOwners} to retry until the rebalance
+     * settles.
+     */
+    private static Map&lt;String, Integer&gt; assignmentOwnersOrNull(Set&lt;Integer&gt; ports) {
+        Map&lt;String, Integer&gt; out = new TreeMap&lt;&gt;();
+        for (int port : ports) {
+            JsonNode status = marketMakerStatusOrNull(port);
+            if (status == null) return null;
+            JsonNode assigned = status.path(&quot;assigned&quot;);
+            if (!assigned.isArray()) return null;
+            for (int i = 0; i &lt; assigned.size(); i++) {
+                String symbol = assigned.get(i).asText();
+                Integer prior = out.put(symbol, port);
+                if (prior != null &amp;&amp; prior != port) {
+                    return null;
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Poll {@code /marketmaker/status} across all survivors until their
+     * assigned sets form a valid partition of {@link #SEED_SYMBOLS} and
+     * exclude {@code leaderPort}.
+     */
+    private static Map&lt;String, Integer&gt; awaitStableAssignmentOwners(
+            Set&lt;Integer&gt; survivorPorts, int leaderPort, Duration timeout) {
+        Instant deadline = Instant.now().plus(timeout);
+        Map&lt;String, Integer&gt; last = null;
+        while (Instant.now().isBefore(deadline)) {
+            Map&lt;String, Integer&gt; owners = assignmentOwnersOrNull(survivorPorts);
+            last = owners;
+            if (owners != null
+                    &amp;&amp; owners.keySet().equals(SEED_SYMBOLS)
+                    &amp;&amp; !owners.containsValue(leaderPort)) {
+                return owners;
+            }
+            try { Thread.sleep(500); } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        throw new AssertionError(&quot;assignment did not stabilize within &quot;
+                + timeout + &quot;; last view=&quot; + last);
+    }
+
+    /** Snapshot per-symbol forward counts from /marketmaker/status on every port. */
+    private static Map&lt;Integer, Map&lt;String, Long&gt;&gt; snapshotForwardCounts(Set&lt;Integer&gt; ports) {
+        Map&lt;Integer, Map&lt;String, Long&gt;&gt; out = new LinkedHashMap&lt;&gt;();
+        for (int port : ports) {
+            out.put(port, forwardCountsOrEmpty(port));
+        }
+        return out;
+    }
+
+    /** For each seed symbol, the ports whose forwarded-frame count rose above {@code baseline}. */
+    private static Map&lt;String, Set&lt;Integer&gt;&gt; receiversBySymbol(
+            Map&lt;Integer, Map&lt;String, Long&gt;&gt; baseline, Set&lt;Integer&gt; ports) {
+        Map&lt;String, Set&lt;Integer&gt;&gt; out = new TreeMap&lt;&gt;();
+        for (int port : ports) {
+            Map&lt;String, Long&gt; now = forwardCountsOrEmpty(port);
+            Map&lt;String, Long&gt; before = baseline.getOrDefault(port, Map.of());
+            for (String symbol : SEED_SYMBOLS) {
+                long d = now.getOrDefault(symbol, 0L) - before.getOrDefault(symbol, 0L);
+                if (d &gt; 0) {
+                    out.computeIfAbsent(symbol, k -&gt; new TreeSet&lt;&gt;()).add(port);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static Map&lt;String, Long&gt; forwardCountsOrEmpty(int port) {
+        JsonNode status = marketMakerStatusOrNull(port);
+        if (status == null) return Map.of();
+        JsonNode map = status.path(&quot;forwardsBySymbol&quot;);
+        if (!map.isObject()) return Map.of();
+        Map&lt;String, Long&gt; out = new LinkedHashMap&lt;&gt;();
+        map.properties().forEach(e -&gt; out.put(e.getKey(), e.getValue().asLong()));
+        return out;
+    }
+
+    private static JsonNode marketMakerStatusOrNull(int port) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/marketmaker/status&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readTree(resp.body());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void submitFill(String symbol) throws IOException, InterruptedException {
+        Map&lt;String, Object&gt; body = new LinkedHashMap&lt;&gt;();
+        body.put(&quot;orderId&quot;, UUID.randomUUID().toString());
+        body.put(&quot;symbol&quot;, symbol);
+        body.put(&quot;side&quot;, &quot;BUY&quot;);
+        body.put(&quot;quantity&quot;, 1);
+        body.put(&quot;price&quot;, 100.0);
+        body.put(&quot;quoteId&quot;, UUID.randomUUID().toString());
+        body.put(&quot;createdAt&quot;, System.currentTimeMillis());
+        String json = JSON.writeValueAsString(body);
+        IOException last = null;
+        for (int attempt = 0; attempt &lt; 3; attempt++) {
+            try {
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create(&quot;http://localhost:18080/state/fills&quot;))
+                        .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                        .timeout(Duration.ofSeconds(30))
+                        .POST(HttpRequest.BodyPublishers.ofString(json))
+                        .build();
+                HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() == 200) return;
+                last = new IOException(&quot;POST /state/fills for &quot; + symbol + &quot; returned &quot; + resp.statusCode());
+            } catch (java.net.http.HttpTimeoutException e) {
+                last = new IOException(&quot;POST /state/fills for &quot; + symbol + &quot; timed out (attempt &quot; + attempt + &quot;)&quot;, e);
+            }
+            Thread.sleep(500);
+        }
+        throw last;
+    }
+
+    private static JsonNode status(int port) throws IOException, InterruptedException {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/cluster/status&quot;))
+                .timeout(Duration.ofSeconds(3))
+                .GET().build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            throw new IOException(&quot;non-200 from port &quot; + port + &quot;: &quot; + resp.statusCode());
+        }
+        return JSON.readTree(resp.body());
+    }
+
+    private static int runDocker(long timeoutMs, String... args) throws Exception {
+        List&lt;String&gt; cmd = new ArrayList&lt;&gt;();
+        cmd.add(&quot;docker&quot;);
+        Collections.addAll(cmd, args);
+        ProcessBuilder pb = new ProcessBuilder(cmd)
+                .directory(PROJECT_ROOT.toFile())
+                .redirectErrorStream(true)
+                .inheritIO();
+        Process p = pb.start();
+        if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
+            p.destroyForcibly();
+            throw new AssertionError(&quot;timeout running: &quot; + String.join(&quot; &quot;, cmd));
+        }
+        return p.exitValue();
+    }
+
+    private static void awaitCondition(Duration timeout, BooleanSupplier condition, String failureMessage) {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            if (condition.getAsBoolean()) return;
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        throw new AssertionError(failureMessage);
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

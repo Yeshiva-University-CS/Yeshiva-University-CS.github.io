@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Pod · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/Pod from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="Pod · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/Pod from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">Pod</a> / <span>main.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/Pod</code>, commit <code>45060e64d230</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">57 lines · 1.9 KB · <a href="main.py">View raw file</a></p>
+            <pre class="code-view"><code>import asyncio
+import os
+from container_manager import ContainerManager
+from websocket_client import WebSocketClient
+from rabbitmq_service import RabbitMQConsumer
+from logger import Logger
+
+async def main():
+    # Initialize logger
+    log_level = os.environ.get(&quot;LOG_LEVEL&quot;, &quot;INFO&quot;)
+    
+    # Convert string log level to logging constant
+    level_map = {
+        &quot;DEBUG&quot;: Logger.DEBUG,
+        &quot;INFO&quot;: Logger.INFO,
+        &quot;WARNING&quot;: Logger.WARNING,
+        &quot;ERROR&quot;: Logger.ERROR,
+        &quot;CRITICAL&quot;: Logger.CRITICAL
+    }
+    numeric_level = level_map.get(log_level.upper(), Logger.INFO)
+    
+    # Create logger instance (console-only)
+    logger = Logger(log_level=numeric_level)
+    logger.info(&quot;Starting Pod application&quot;)
+
+    container_manager = ContainerManager(
+        network_name=os.environ.get(&quot;DOCKER_NETWORK&quot;, &quot;bridge&quot;)
+    )
+
+    pod_id = os.environ.get(&quot;POD_ID&quot;)
+    pod_manager_ip = os.environ.get(&quot;POD_MANAGER_IP&quot;, &quot;pod-manager&quot;)
+    ws_server_port = os.environ.get(&quot;WS_SERVER_PORT&quot;, &quot;8000&quot;)
+    logger.info(f&quot;Connecting to WebSocket server at {pod_manager_ip}:{ws_server_port} with pod_id {pod_id}&quot;)
+    ws_client = WebSocketClient(
+        pod_id=pod_id,
+        pod_manager_ip=pod_manager_ip,
+        ws_server_port=ws_server_port,
+        container_manager=container_manager
+    )
+
+    queue_name = os.environ.get(&quot;QUEUE_NAME&quot;, &quot;task_queue&quot;)
+    logger.info(f&quot;Setting up RabbitMQ consumer for queue: {queue_name}&quot;)
+    rabbitmq_consumer = RabbitMQConsumer(
+        queue_name=queue_name
+    )
+
+    logger.info(&quot;Starting WebSocket client and RabbitMQ consumer tasks&quot;)
+    ws_task = asyncio.create_task(ws_client.run())
+    rabbitmq_task = asyncio.create_task(rabbitmq_consumer.run())
+
+    try:
+        await asyncio.gather(ws_task, rabbitmq_task)
+    except Exception as e:
+        logger.error(f&quot;Error in main loop: {e}&quot;, exc_info=True)
+
+if __name__ == &quot;__main__&quot;:
+    asyncio.run(main())
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

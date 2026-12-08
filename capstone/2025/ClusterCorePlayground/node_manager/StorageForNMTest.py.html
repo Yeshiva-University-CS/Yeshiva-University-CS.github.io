@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">ClusterCorePlayground</a> / <a href="index.html">node_manager</a> / <span>StorageForNMTest.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">58 lines · 2.5 KB · <a href="StorageForNMTest.py">View raw file</a></p>
+            <pre class="code-view"><code>from typing import Any, Dict, Optional, List
+
+from models.resources import Resources
+from models.service_instance import ServiceInstance, Status
+from storage_interface.storage_service_wrapper import StorageService
+
+
+class TestStorage(StorageService):
+    &quot;&quot;&quot;Test implementation of the StorageService interface using a dictionary.&quot;&quot;&quot;
+
+    def __init__(self, **kwargs):
+        # No need to call super().__init__() as StorageService is an ABC without an __init__ method
+        # Just initialize any instance variables we need
+        self.host = kwargs.get(&#x27;host&#x27;, &#x27;localhost&#x27;)
+        self.port = kwargs.get(&#x27;port&#x27;, 2379)
+
+    def put(self, key: str, value: Any):
+        print(&quot;put requested for key:&quot;, key, &quot;value:&quot;, value)
+
+    def get(self, key: str):
+        print(&quot;get requested for key:&quot;, key)
+
+    def delete(self, key: str):
+        print(&quot;delete requested for key:&quot;, key)
+
+    def get_prefix(self, prefix: str):
+        &quot;&quot;&quot;Get all keys with the given prefix.&quot;&quot;&quot;
+        print(&quot;get_prefix requested for prefix:&quot;, prefix)
+
+    def delete_prefix(self, prefix: str):
+        &quot;&quot;&quot;Delete all keys with the given prefix.&quot;&quot;&quot;
+        print(&quot;delete_prefix requested for prefix:&quot;, prefix)
+
+    def mark_node_dead(self, node_id: str):
+        &quot;&quot;&quot;Mark a node as dead.&quot;&quot;&quot;
+        print(&quot;mark_node_dead requested for node_id:&quot;, node_id)
+
+    def get_service_instances_deployed_on_worker(self, worker_name: str):
+        print(&quot;get_service_instances_deployed_on_worker requested for worker_name:&quot;, worker_name)
+
+    def get_service_instances_for_service(self, service_name: str):
+        print(&quot;get_service_instances_for_service requested for service_name:&quot;, service_name)
+
+    def put_service_instances_for_service(self, service_instances: List[ServiceInstance]):
+        print(&quot;put_service_instances_for_service requested for service_instances:&quot;, service_instances)
+
+    def get_worker_ips(self) -&gt; Dict[str, str]:
+        &quot;&quot;&quot;Get all worker IPs from the storage.&quot;&quot;&quot;
+        print(&quot;get_worker_ips requested&quot;)
+        return {}
+
+    def change_status(self, worker_name: str, service_key: str, new_status: Status, old_status: Status = None,
+                      service_instance=None):
+        print(&quot;change_status requested for worker_name:&quot;, worker_name, &quot;service_key:&quot;, service_key,
+              &quot;new_status:&quot;, new_status, &quot;old_status:&quot;, old_status, &quot;service_instance:&quot;, service_instance)
+
+    def register_worker(self, worker_name: str, specs: Resources, current_usage: Resources) -&gt; None:
+        print(&quot;register_worker requested for worker_name:&quot;, worker_name, &quot;specs:&quot;, specs, &quot;current_usage:&quot;, current_usage)</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

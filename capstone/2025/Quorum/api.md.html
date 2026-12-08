@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Quorum · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/Quorum from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="Quorum · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/Quorum from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">Quorum</a> / <span>api.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S25-Captone-Distributed/Quorum" target="_blank" rel="noopener">S25-Captone-Distributed/Quorum</a>, commit <code>e0280db63964</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="api.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="api-documentation">API Documentation</h1>
+<blockquote>
+<p>The API will be used to interact with the cluster manager.</p>
+</blockquote>
+<h2 id="configuration-service">Configuration Service</h2>
+<p>The configuration service returns the backend that will be used throughout the cluster (such as etcd or redis) and list of ports that are being used throughout the control plane (the ip addresses are static). </p>
+<h3 id="get-the-configuration">Get the configuration</h3>
+<p>The endpoint for retrieving the configuration is <code>{IP Address}:{port}/getConfig/</code> (as of now it's port 5000)</p>
+<pre><code>{
+    &quot;backend_type&quot;: &quot;etcd&quot;,
+    &quot;control_plane_ports&quot;: [100, 200, 300]
+}
+</code></pre>
+<h2 id="cluster-manager">Cluster Manager</h2>
+<p>The Cluster Manager API provides endpoints for deploying, managing, and monitoring tasks across worker nodes.</p>
+<h3 id="deploy-task">Deploy Task</h3>
+<p>Deploys a new task to a worker node.</p>
+<ul>
+<li><strong>URL:</strong> <code>/api/tasks/{task_name}/deploy</code></li>
+<li><strong>Method:</strong> <code>POST</code></li>
+<li><strong>Request Body:</strong>
+  <code>json
+  {
+    "image_url": "docker.io/myimage:latest",
+    "number_of_replicas": 1,
+    "expected_usage": {
+      "cpu": 1.0,
+      "memory": 512,
+      "disk": 1024
+    }
+  }</code></li>
+</ul>
+<h3 id="start-task">Start Task</h3>
+<p>Starts a task on a worker node.</p>
+<ul>
+<li><strong>URL:</strong> <code>/api/tasks/{task_name}/start</code></li>
+<li><strong>Method:</strong> <code>POST</code></li>
+</ul>
+<h3 id="stop-task">Stop Task</h3>
+<p>Stops a task on a worker node.</p>
+<ul>
+<li><strong>URL:</strong> <code>/api/tasks/{task_name}/stop</code></li>
+<li><strong>Method:</strong> <code>POST</code></li>
+</ul>
+<h3 id="list-worker-tasks">List Worker Tasks</h3>
+<p>Lists all tasks running on a worker node.</p>
+<ul>
+<li><strong>URL:</strong> <code>/api/workers/{worker_name}/tasks</code></li>
+<li><strong>Method:</strong> <code>GET</code></li>
+</ul>
+<h3 id="get-task-workers">Get Task Workers</h3>
+<p>Lists all worker nodes running a task.</p>
+<ul>
+<li><strong>URL:</strong> <code>/api/tasks/{task_name}/workers</code></li>
+<li><strong>Method:</strong> <code>GET</code></li>
+</ul>
+<h3 id="list-workers">List Workers</h3>
+<p>Lists all worker nodes in the cluster.</p>
+<ul>
+<li><strong>URL:</strong> <code>/api/workers</code></li>
+<li><strong>Method:</strong> <code>GET</code></li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

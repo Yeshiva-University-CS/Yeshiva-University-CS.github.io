@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">storage-node</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">storagenode</a> / <a href="index.html">gc</a> / <span>ActiveReadTracker.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">210 lines · 7.9 KB · <a href="ActiveReadTracker.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.storagenode.gc;
+
+import java.util.Map;
+import java.util.OptionalLong;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+/**
+ * Tracks in-flight GET requests grouped by partition.
+ *
+ * &lt;p&gt;Each call to {@link #begin(int, long)} records that a client is currently
+ * reading version {@code seqNum} of an object in {@code partition}. The returned
+ * handle must be closed when the read completes so the entry is removed.
+ *
+ * &lt;p&gt;{@link #minActiveSeq(int)} returns the lowest sequence number currently
+ * being read in that partition, used by the gossip-based GC watermark.
+ *
+ * &lt;h2&gt;TTL leases&lt;/h2&gt;
+ * Every active handle is timestamped at creation. A background pruner sweeps
+ * the set and forcibly evicts any handle older than {@code maxLeaseMs},
+ * decrementing the per-partition reference count. This prevents permanent
+ * pinning of the watermark if a caller forgets to close the handle (e.g. a
+ * server-side bug that bypasses try-with-resources, or a client socket that
+ * never breaks cleanly). After force-eviction, subsequent {@code close()} calls
+ * on the same handle are no-ops, so cleanup that does eventually arrive can
+ * still run without double-decrementing.
+ *
+ * &lt;p&gt;For best results the network layer should also tie {@code close()} to
+ * socket-disconnect detection — the {@code handleGet} response path wraps the
+ * stream in try-with-resources so an {@code IOException} from a dropped client
+ * connection unwinds the handle promptly without waiting for the TTL.
+ */
+public class ActiveReadTracker {
+
+    private static final Logger logger = LogManager.getLogger(ActiveReadTracker.class);
+
+    private final ConcurrentMap&lt;Integer, PartitionState&gt; byPartition = new ConcurrentHashMap&lt;&gt;();
+    private final ConcurrentMap&lt;Long, HandleEntry&gt; liveHandles = new ConcurrentHashMap&lt;&gt;();
+    private final AtomicLong nextHandleId = new AtomicLong();
+    private final LongSupplier clock;
+    private final long maxLeaseMs;
+    private final long pruneIntervalMs;
+    private ScheduledExecutorService scheduler;
+    private boolean running = false;
+
+    private record HandleEntry(int partition, long seqNum, long startedAtMs) {}
+
+    private static final class PartitionState {
+        // seqNum -&gt; reference count
+        final TreeMap&lt;Long, Integer&gt; counts = new TreeMap&lt;&gt;();
+    }
+
+    /**
+     * No-pruner constructor (infinite lease). Useful for unit tests that drive
+     * begin/close explicitly and do not want a background thread.
+     */
+    public ActiveReadTracker() {
+        this(System::currentTimeMillis, Long.MAX_VALUE, 0L);
+    }
+
+    /**
+     * @param clock              source of &quot;now&quot; used for lease bookkeeping
+     * @param maxLeaseMs         maximum acceptable duration a handle may remain
+     *                           open before being forcibly evicted; pass
+     *                           {@link Long#MAX_VALUE} to disable
+     * @param pruneIntervalMs    how often the background pruner runs; 0 disables
+     *                           the scheduler (tests may still call {@link #prune()})
+     */
+    public ActiveReadTracker(LongSupplier clock, long maxLeaseMs, long pruneIntervalMs) {
+        this.clock = clock;
+        this.maxLeaseMs = maxLeaseMs;
+        this.pruneIntervalMs = pruneIntervalMs;
+    }
+
+    public synchronized void start() {
+        if (running) return;
+        if (pruneIntervalMs &lt;= 0 || maxLeaseMs == Long.MAX_VALUE) return;
+        scheduler = Executors.newSingleThreadScheduledExecutor(
+                Thread.ofVirtual().name(&quot;active-read-pruner-&quot;).factory());
+        scheduler.scheduleAtFixedRate(this::pruneQuiet,
+                pruneIntervalMs, pruneIntervalMs, TimeUnit.MILLISECONDS);
+        running = true;
+    }
+
+    public synchronized void stop() {
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+            try {
+                scheduler.awaitTermination(2, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            scheduler = null;
+        }
+        running = false;
+    }
+
+    public Handle begin(int partition, long seqNum) {
+        long id = nextHandleId.incrementAndGet();
+        long now = clock.getAsLong();
+        liveHandles.put(id, new HandleEntry(partition, seqNum, now));
+        increment(partition, seqNum);
+        return new Handle(id);
+    }
+
+    private void increment(int partition, long seqNum) {
+        PartitionState state = byPartition.computeIfAbsent(partition, k -&gt; new PartitionState());
+        synchronized (state) {
+            state.counts.merge(seqNum, 1, Integer::sum);
+        }
+    }
+
+    private void decrement(int partition, long seqNum) {
+        PartitionState state = byPartition.get(partition);
+        if (state == null) return;
+        synchronized (state) {
+            Integer count = state.counts.get(seqNum);
+            if (count == null) return;
+            if (count &lt;= 1) {
+                state.counts.remove(seqNum);
+            } else {
+                state.counts.put(seqNum, count - 1);
+            }
+        }
+    }
+
+    /**
+     * Lowest sequence number with at least one active GET in this partition,
+     * or empty if no GET is active.
+     */
+    public OptionalLong minActiveSeq(int partition) {
+        PartitionState state = byPartition.get(partition);
+        if (state == null) return OptionalLong.empty();
+        synchronized (state) {
+            if (state.counts.isEmpty()) return OptionalLong.empty();
+            return OptionalLong.of(state.counts.firstKey());
+        }
+    }
+
+    /**
+     * Evict every handle whose lease has exceeded {@code maxLeaseMs}. Returns
+     * the number of handles forcibly closed. Safe to call concurrently with
+     * {@link #begin(int, long)} and {@link Handle#close()}.
+     *
+     * &lt;p&gt;Concurrency: a racing {@code Handle.close()} may remove the same
+     * entry. We use the conditional {@code remove(id, entry)} so only the
+     * thread that actually evicts the entry decrements the refcount —
+     * guaranteeing exactly-once decrement per handle even if multiple handles
+     * share the same {@code (partition, seqNum)}.
+     */
+    public int prune() {
+        if (maxLeaseMs == Long.MAX_VALUE) return 0;
+        long cutoff = clock.getAsLong() - maxLeaseMs;
+        int evicted = 0;
+        for (Map.Entry&lt;Long, HandleEntry&gt; e : liveHandles.entrySet()) {
+            HandleEntry entry = e.getValue();
+            if (entry.startedAtMs() &lt;= cutoff
+                    &amp;&amp; liveHandles.remove(e.getKey(), entry)) {
+                decrement(entry.partition(), entry.seqNum());
+                evicted++;
+            }
+        }
+        if (evicted &gt; 0) {
+            logger.warn(&quot;Pruned {} expired GET lease(s) older than {}ms&quot;, evicted, maxLeaseMs);
+        }
+        return evicted;
+    }
+
+    private void pruneQuiet() {
+        try {
+            prune();
+        } catch (Exception e) {
+            logger.warn(&quot;Active-read pruning sweep failed: {}&quot;, e.getMessage(), e);
+        }
+    }
+
+    /** Snapshot the number of live handles. Test/observability helper. */
+    public int liveHandleCount() {
+        return liveHandles.size();
+    }
+
+    public final class Handle implements AutoCloseable {
+        private final long id;
+
+        Handle(long id) {
+            this.id = id;
+        }
+
+        /**
+         * Releases the lease. Idempotent: if a background pruner has already
+         * force-closed this handle, the call is a no-op (no double decrement).
+         */
+        @Override
+        public void close() {
+            HandleEntry e = liveHandles.remove(id);
+            if (e != null) {
+                decrement(e.partition(), e.seqNum());
+            }
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

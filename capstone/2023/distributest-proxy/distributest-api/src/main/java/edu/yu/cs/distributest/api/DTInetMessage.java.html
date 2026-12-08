@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>distributest-proxy · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/distributest-proxy from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="distributest-proxy · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/distributest-proxy from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../../index.html">distributest-proxy</a> / <a href="../../../../../../../../index.html">distributest-api</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">cs</a> / <a href="../index.html">distributest</a> / <a href="index.html">api</a> / <span>DTInetMessage.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/distributest-proxy</code>, commit <code>1377a54b2d6f</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">93 lines · 2.8 KB · <a href="DTInetMessage.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.cs.distributest.api;
+
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.Objects;
+
+public class DTInetMessage implements DTMessage{
+    private final Destination destination;
+    private final State state;
+    private final byte[] clientPayload;
+
+    public DTInetMessage(Destination destination, State state, byte[] clientPayload) {
+        this.destination = destination;
+        this.state = state;
+        this.clientPayload = clientPayload;
+    }
+
+    public DTInetMessage(byte[] networkPayload) {
+        ByteBuffer buffer = ByteBuffer.wrap(networkPayload);
+
+        int dstLength = buffer.getInt();
+        byte[] dstBytes = new byte[dstLength];
+        buffer.get(dstBytes);
+
+        int stateLength = buffer.getInt();
+        byte[] stateBytes = new byte[stateLength];
+        buffer.get(stateBytes);
+
+        int clientPayloadLength = buffer.getInt();
+        this.clientPayload = new byte[clientPayloadLength];
+        buffer.get(this.clientPayload);
+
+        this.destination = new InetDestination(dstBytes);
+        this.state = new ZkState(stateBytes);
+    }
+
+    public Destination getDestination() {
+        return destination;
+    }
+
+    public State getState() {
+        return state;
+    }
+
+    public byte[] getClientPayload() {
+        return clientPayload;
+    }
+
+    public byte[] getNetworkPayload(){
+        byte[] dstBytes = destination.getPayload();
+        byte[] stateBytes = state.getPayload();
+
+        int totalLength = 4 + dstBytes.length +
+                4 + stateBytes.length +
+                4 + clientPayload.length;
+
+        ByteBuffer buffer = ByteBuffer.allocate(totalLength + 4);
+        buffer.putInt(totalLength);
+        buffer.putInt(dstBytes.length);
+        buffer.put(dstBytes);
+        buffer.putInt(stateBytes.length);
+        buffer.put(stateBytes);
+        buffer.putInt(clientPayload.length);
+        buffer.put(clientPayload);
+        return buffer.array();
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        DTInetMessage message = (DTInetMessage) o;
+        return Objects.equals(getDestination(), message.getDestination()) &amp;&amp;
+                Objects.equals(getState(), message.getState()) &amp;&amp;
+                Arrays.equals(getClientPayload(), message.getClientPayload());
+    }
+
+    @Override
+    public int hashCode() {
+        int result = Objects.hash(getDestination(), getState());
+        result = 31 * result + Arrays.hashCode(getClientPayload());
+        return result;
+    }
+
+    @Override
+    public String toString() {
+        return &quot;\nMessage{&quot; +
+                &quot;\n\tDest IP: &quot; + destination +
+                &quot;\n\tState: &quot; + state +
+                &quot;\n\tPayload: &quot; + Arrays.toString(clientPayload) +
+                &quot;\n}&quot;;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

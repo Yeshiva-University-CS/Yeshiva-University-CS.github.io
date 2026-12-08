@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Video-Streaming</a> / <span>api.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="api.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="user-api-guide">User API Guide</h1>
+<p>This document describes the system from a user's perspective: which APIs are available and which configuration settings must be supplied before use.</p>
+<p>Supported use cases and delivery scope are defined in <a href="../../Video-Streaming/docs/scope.md.html">docs/scope.md</a>.</p>
+<h2 id="default-service-addresses">Default Service Addresses</h2>
+<p>In the default local setup, the services are exposed at:</p>
+<ul>
+<li>Upload service: <code>http://localhost:8080</code></li>
+<li>Status service: <code>http://localhost:8081</code></li>
+<li>Processing service: <code>http://localhost:8082</code></li>
+<li>Streaming service: <code>http://localhost:8083</code></li>
+<li>MinIO API: <code>http://localhost:9000</code></li>
+<li>MinIO console: <code>http://localhost:9001</code></li>
+<li>RabbitMQ management UI: <code>http://localhost:15672</code></li>
+</ul>
+<p>These are the default local Docker Compose addresses. In Kubernetes, the same application ports are exposed through <code>Service</code> resources; see <a href="installation.md.html">docs/installation.md</a> for the current deployment notes.</p>
+<h2 id="required-user-configuration">Required User Configuration</h2>
+<p>Before starting the system, copy the example environment file:</p>
+<pre><code class="language-bash">cp .env.example .env
+</code></pre>
+<p>The following settings are expected to be configured by the user.</p>
+<h3 id="object-storage">Object Storage</h3>
+<ul>
+<li><code>MINIO_ENDPOINT</code>: internal endpoint used by services to reach object storage</li>
+<li><code>MINIO_PUBLIC_ENDPOINT</code>: browser-reachable endpoint used in presigned playback URLs</li>
+<li><code>MINIO_ACCESS_KEY</code>: MinIO access key</li>
+<li><code>MINIO_SECRET_KEY</code>: MinIO secret key</li>
+<li><code>MINIO_BUCKET_NAME</code>: bucket used to store uploaded and processed media</li>
+<li><code>MINIO_REGION</code>: object storage region string</li>
+</ul>
+<h3 id="postgresql">PostgreSQL</h3>
+<ul>
+<li><code>POSTGRES_USER</code>: database bootstrap username for the Postgres container</li>
+<li><code>POSTGRES_PASSWORD</code>: database bootstrap password for the Postgres container</li>
+<li><code>POSTGRES_DB</code>: database name for the Postgres container</li>
+<li><code>PG_URL</code>: JDBC connection string used by the application</li>
+<li><code>PG_USER</code>: application database username</li>
+<li><code>PG_PASSWORD</code>: application database password</li>
+<li><code>PG_DB</code>: application database name</li>
+</ul>
+<h3 id="rabbitmq">RabbitMQ</h3>
+<ul>
+<li><code>RABBITMQ_HOST</code>: RabbitMQ hostname</li>
+<li><code>RABBITMQ_PORT</code>: RabbitMQ port, usually <code>5672</code></li>
+<li><code>RABBITMQ_USER</code>: RabbitMQ username</li>
+<li><code>RABBITMQ_PASS</code>: RabbitMQ password</li>
+<li><code>RABBITMQ_VHOST</code>: RabbitMQ virtual host</li>
+<li><code>RABBITMQ_EXCHANGE</code>: topic exchange used for upload and status events</li>
+<li><code>RABBITMQ_RETRY_INITIAL_DELAY_MS</code>: initial RabbitMQ startup retry delay used by the Java services</li>
+<li><code>RABBITMQ_RETRY_MAX_DELAY_MS</code>: maximum RabbitMQ startup retry delay used by the Java services</li>
+<li><code>RABBITMQ_RETRY_MAX_ATTEMPTS</code>: maximum RabbitMQ startup retry attempts, where <code>0</code> means unlimited</li>
+</ul>
+<h3 id="queue-bindings">Queue Bindings</h3>
+<ul>
+<li><code>RABBITMQ_STATUS_QUEUE</code>: queue used for upload/status event consumption</li>
+<li><code>RABBITMQ_STATUS_BINDING</code>: routing key pattern for status events</li>
+<li><code>RABBITMQ_STATUS_QUEUE_PROCESSING</code>: status queue used by processing-service</li>
+<li><code>RABBITMQ_FAILURE_BINDING</code>: routing key used for terminal failure events</li>
+<li><code>RABBITMQ_TASK_QUEUE</code>: queue used for distributed transcode work items</li>
+<li><code>RABBITMQ_TASK_BINDING</code>: routing key used for transcode tasks</li>
+</ul>
+<h3 id="service-behavior">Service Behavior</h3>
+<ul>
+<li><code>STATUS_PORT</code>: status service port used to build WebSocket URLs</li>
+<li><code>PROCESSING_PORT</code>: processing service HTTP port</li>
+<li><code>STREAMING_PORT</code>: streaming service HTTP port</li>
+<li><code>WORKER_POOL_SIZE</code>: number of processing workers</li>
+<li><code>THREADS_PER_WORKER</code>: FFmpeg thread count per worker</li>
+<li><code>FFMPEG_PRESET</code>: FFmpeg encoding preset</li>
+<li><code>CHUNK_DURATION_SECONDS</code>: upload chunk duration</li>
+<li><code>MACHINE_ID</code>: identifier recorded in DB and failure events</li>
+<li><code>STORAGE_RETRY_INITIAL_DELAY_MILLIS</code>: initial upload-service backoff delay when MinIO is unavailable</li>
+<li><code>STORAGE_RETRY_MAX_DELAY_MILLIS</code>: maximum upload-service backoff delay when MinIO is unavailable</li>
+</ul>
+<h3 id="failure-detection">Failure Detection</h3>
+<ul>
+<li><code>WATCH_CONTAINER_NAME_PREFIX</code>: container/service names watched by <code>node-watcher</code></li>
+<li><code>FAILURE_REASON</code>: failure reason emitted on terminal failure</li>
+<li><code>UPDATE_DB_STATUS</code>: whether <code>node-watcher</code> updates DB status on failure</li>
+<li><code>PYTHONUNBUFFERED</code>: enables unbuffered watcher logs</li>
+<li><code>DEBUG_EVENTS</code>: enables debug event logging in the watcher</li>
+<li><code>DEDUP_WINDOW_SECONDS</code>: duplicate-event suppression window</li>
+</ul>
+<h2 id="typical-user-flow">Typical User Flow</h2>
+<ol>
+<li>Install and start the system as described in <a href="../../Video-Streaming/docs/installation.md.html">docs/installation.md</a>.</li>
+<li>Open the upload UI at <code>http://localhost:8080</code>.</li>
+<li>Upload a video file and provide a display name.</li>
+<li>Watch progress updates through the status WebSocket.</li>
+<li>Once processing finishes, open the ready-video list and start playback.</li>
+</ol>
+<h2 id="api-reference">API Reference</h2>
+<h2 id="1-upload-api">1. Upload API</h2>
+<h3 id="post-upload"><code>POST /upload</code></h3>
+<p>Uploads a video and starts segmentation plus downstream processing.</p>
+<p>Behavior notes:
+- the upload is accepted after the source file is spooled locally
+- if MinIO is unavailable, the upload-service retries storage operations in the background instead of immediately failing the upload
+- the initial response includes client-facing storage retry state so the UI can display when MinIO is being retried</p>
+<p>Request:
+- Method: <code>POST</code>
+- Content type: <code>multipart/form-data</code>
+- Form fields:
+  - <code>file</code>: video file
+  - <code>name</code>: user-facing video title</p>
+<p>Success response:
+- Status: <code>202 Accepted</code>
+- Body:</p>
+<pre><code class="language-json">{
+  &quot;videoId&quot;: &quot;123e4567-e89b-12d3-a456-426614174000&quot;,
+  &quot;uploadStatusUrl&quot;: &quot;ws://localhost:8081/upload-status?jobId=123e4567-e89b-12d3-a456-426614174000&quot;,
+  &quot;status&quot;: &quot;WAITING_FOR_STORAGE&quot;,
+  &quot;retryingMinioConnection&quot;: true,
+  &quot;statusMessage&quot;: &quot;Retrying MinIO connection&quot;
+}
+</code></pre>
+<p>Possible errors:
+- <code>400 Bad Request</code>: missing file or name
+- <code>500 Internal Server Error</code>: local upload initialization failure before the upload can be accepted</p>
+<p>Example:</p>
+<pre><code class="language-bash">curl -X POST http://localhost:8080/upload \
+  -F &quot;file=@/path/to/video.mp4&quot; \
+  -F &quot;name=Demo Video&quot;
+</code></pre>
+<h2 id="2-status-api">2. Status API</h2>
+<h3 id="get-upload-statusjobidvideoid"><code>GET /upload-status?jobId={videoId}</code></h3>
+<p>Opens a WebSocket that streams upload and transcoding progress for a single video.</p>
+<p>Behavior:
+- the connection begins with a DB-backed snapshot
+- live status events are then forwarded from RabbitMQ</p>
+<p>Event types:
+- <code>progress</code>: snapshot of uploaded source segments
+- <code>task</code>: live upload chunk progress
+- <code>meta</code>: total segment count for the upload
+- <code>storage_status</code>: source upload is waiting for MinIO or has resumed after storage recovery
+- <code>transcode_progress</code>: per-profile transcode state changes
+- <code>failed</code>: terminal failure notification</p>
+<p>Representative <code>storage_status</code> event:</p>
+<pre><code class="language-json">{
+  &quot;jobId&quot;: &quot;123e4567-e89b-12d3-a456-426614174000&quot;,
+  &quot;state&quot;: &quot;WAITING&quot;,
+  &quot;reason&quot;: &quot;Failed to upload object: 123e4567-e89b-12d3-a456-426614174000/chunks/output0.ts&quot;,
+  &quot;type&quot;: &quot;storage_status&quot;
+}
+</code></pre>
+<p>Representative <code>transcode_progress</code> event:</p>
+<pre><code class="language-json">{
+  &quot;jobId&quot;: &quot;123e4567-e89b-12d3-a456-426614174000&quot;,
+  &quot;profile&quot;: &quot;high&quot;,
+  &quot;segmentNumber&quot;: 7,
+  &quot;state&quot;: &quot;UPLOADING&quot;,
+  &quot;doneSegments&quot;: 5,
+  &quot;totalSegments&quot;: 12,
+  &quot;type&quot;: &quot;transcode_progress&quot;
+}
+</code></pre>
+<h3 id="get-upload-infovideoid"><code>GET /upload-info/{videoId}</code></h3>
+<p>Returns a DB-backed progress snapshot for the upload/status UI.</p>
+<p>Success response:
+- Status: <code>200 OK</code></p>
+<pre><code class="language-json">{
+  &quot;videoId&quot;: &quot;123e4567-e89b-12d3-a456-426614174000&quot;,
+  &quot;videoName&quot;: &quot;Demo Video&quot;,
+  &quot;status&quot;: &quot;WAITING_FOR_STORAGE&quot;,
+  &quot;retryingMinioConnection&quot;: true,
+  &quot;statusMessage&quot;: &quot;Retrying MinIO connection&quot;,
+  &quot;totalSegments&quot;: 12,
+  &quot;machineId&quot;: &quot;node-a&quot;,
+  &quot;containerId&quot;: &quot;abc123&quot;,
+  &quot;uploadedSegments&quot;: 7,
+  &quot;transcode&quot;: {
+    &quot;lowDone&quot;: 5,
+    &quot;mediumDone&quot;: 4,
+    &quot;highDone&quot;: 4
+  }
+}
+</code></pre>
+<p>Possible errors:
+- <code>404 Not Found</code>: unknown video ID
+- <code>500 Internal Server Error</code>: upload info store unavailable</p>
+<p>Status values relevant to storage outages:
+- <code>PROCESSING</code>: upload is actively segmenting and/or uploading to MinIO
+- <code>WAITING_FOR_STORAGE</code>: upload is accepted, but source metadata or chunk upload is waiting for MinIO to recover
+- <code>COMPLETED</code>: upload, chunk upload, and downstream handoff completed successfully
+- <code>FAILED</code>: terminal failure not covered by storage retry</p>
+<h3 id="get-health"><code>GET /health</code></h3>
+<p>Upload-service liveness endpoint.</p>
+<p>Representative response:</p>
+<pre><code class="language-json">{
+  &quot;status&quot;: &quot;ok&quot;,
+  &quot;storageReady&quot;: false
+}
+</code></pre>
+<h3 id="get-ready"><code>GET /ready</code></h3>
+<p>Upload-service readiness endpoint.</p>
+<p>Behavior:
+- returns <code>200 OK</code> when MinIO is reachable and the upload-service is ready to persist objects
+- returns <code>503 Service Unavailable</code> while MinIO is unavailable and the upload-service is retrying storage readiness</p>
+<h2 id="3-streaming-api">3. Streaming API</h2>
+<h3 id="get-streamready"><code>GET /stream/ready</code></h3>
+<p>Returns videos that are ready for playback.</p>
+<p>Success response:
+- Status: <code>200 OK</code></p>
+<pre><code class="language-json">[
+  { &quot;videoId&quot;: &quot;uuid-1&quot;, &quot;videoName&quot;: &quot;Intro to Streaming&quot; },
+  { &quot;videoId&quot;: &quot;uuid-2&quot;, &quot;videoName&quot;: &quot;Advanced Encoding&quot; }
+]
+</code></pre>
+<h3 id="get-streamvideoidmanifest"><code>GET /stream/{videoId}/manifest</code></h3>
+<p>Returns the master HLS manifest for a video that is in <code>READY</code> state.</p>
+<p>Success response:
+- Status: <code>200 OK</code>
+- Content-Type: <code>application/vnd.apple.mpegurl</code></p>
+<p>Possible errors:
+- <code>404 Not Found</code>: unknown video
+- <code>409 Conflict</code>: video exists but is not ready</p>
+<h3 id="get-streamvideoidvariantprofileplaylistm3u8"><code>GET /stream/{videoId}/variant/{profile}/playlist.m3u8</code></h3>
+<p>Returns the HLS variant playlist for one bitrate profile.</p>
+<p>Behavior:
+- the streaming service rewrites segment URLs into presigned MinIO URLs
+- segment bytes are fetched directly by the browser from object storage</p>
+<p>Possible errors:
+- <code>400 Bad Request</code>: invalid profile
+- <code>404 Not Found</code>: unknown video or missing variant playlist</p>
+<h2 id="4-processing-api">4. Processing API</h2>
+<p>These endpoints are primarily operational, but they are still externally exposed.</p>
+<h3 id="get-health_1"><code>GET /health</code></h3>
+<p>Returns a simple liveness response.</p>
+<pre><code class="language-json">{ &quot;status&quot;: &quot;ok&quot; }
+</code></pre>
+<h3 id="get-workers"><code>GET /workers</code></h3>
+<p>Returns a snapshot of the processing worker pool.</p>
+<pre><code class="language-json">{
+  &quot;queued&quot;: 12,
+  &quot;workers&quot;: [
+    { &quot;id&quot;: &quot;worker-0&quot;, &quot;status&quot;: &quot;BUSY&quot; },
+    { &quot;id&quot;: &quot;worker-1&quot;, &quot;status&quot;: &quot;IDLE&quot; }
+  ]
+}
+</code></pre>
+<p>Worker status values:
+- <code>IDLE</code>
+- <code>BUSY</code>
+- <code>OFFLINE</code></p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

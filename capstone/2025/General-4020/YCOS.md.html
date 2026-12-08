@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/General-4020 from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/General-4020 from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">General-4020</a> / <span>YCOS.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/General-4020</code>, commit <code>4937a2dde3ff</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="YCOS.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="custom-container-orchestration-system"><strong>Custom Container Orchestration System</strong></h1>
+<h2 id="project-overview"><strong>Project Overview</strong></h2>
+<p>This capstone project focuses on <strong>distributed system challenges</strong>, emphasizing <strong>high availability, fault tolerance, workload distribution</strong>, and <strong>observability</strong>. The goal is to build a <strong>container orchestration system</strong> that enables users to:
+- <strong>Deploy and manage containerized web services</strong> across multiple worker nodes.
+- <strong>Dynamically distribute deployments and workloads</strong> while ensuring resilience to node failures.
+- <strong>Recover from failures</strong> by automatically rescheduling services.
+- <strong>Provide observability</strong> through <strong>logging</strong> and <strong>system monitoring</strong>.
+- <strong>Allow users to interact programmatically with the system</strong> either via a CLI or a web-based API.
+<br/><br/></p>
+<hr>
+<h2 id="system-components-responsibilities"><strong>📌 System Components &amp; Responsibilities</strong></h2>
+<p>The project is divided into <strong>two teams</strong>:
+1. <strong>Cluster Core Team</strong> – Responsible for <strong>cluster control, scheduling, and node observability</strong>.
+2. <strong>Execution Team</strong> – Responsible for <strong>container execution, networking, and container observability</strong>.
+<br/><br/></p>
+<hr>
+<h2 id="1-cluster-management"><strong>📌 1. Cluster Management</strong></h2>
+<p><strong>Purpose:</strong> Maintain cluster state, track worker nodes, and ensure high availability.<br>
+<strong>Team:</strong> Cluster Core Team</p>
+<p><strong>Responsibilities:</strong>
+- Design and maintain the <strong>Cluster Manager</strong>.
+- Implement <strong>node registration and heartbeat tracking</strong>.
+- Ensure <strong>concurrent Cluster Manager instances operate without conflicts</strong>.</p>
+<h3 id="milestone-1-node-registration-health-monitoring"><strong>📌 Milestone 1: Node Registration &amp; Health Monitoring</strong></h3>
+<ul>
+<li>Worker nodes register with the <strong>Cluster Manager</strong> upon startup.</li>
+<li>The <strong>Cluster Manager</strong> maintains a <strong>registry of active nodes</strong>.</li>
+<li>Nodes send <strong>heartbeat signals</strong> to indicate availability.</li>
+<li>If a node fails to respond within a threshold, it is marked as <strong>unavailable</strong>.</li>
+</ul>
+<h3 id="milestone-2-high-availability-stateless-operation"><strong>📌 Milestone 2: High Availability &amp; Stateless Operation</strong></h3>
+<ul>
+<li>Ensure <strong>multiple instances of the Cluster Manager can operate concurrently</strong> without conflict.</li>
+<li>Design the system to avoid <strong>single points of failure</strong> in cluster management.</li>
+<li>If a Cluster Manager instance fails, the system must <strong>continue operating without disruption</strong>.
+<br/><br/>   </li>
+</ul>
+<hr>
+<h2 id="2-workload-scheduling"><strong>📌 2. Workload Scheduling</strong></h2>
+<p><strong>Purpose:</strong> Assign workloads to worker nodes and handle rescheduling decisions.<br>
+<strong>Team:</strong> Cluster Core Team</p>
+<p><strong>Responsibilities:</strong>
+- Implement <strong>CLI or Web API</strong> for deployment and container management requests.
+- Implement a <strong>Scheduler</strong> to assign services to nodes.
+- Implement <strong>load-aware scheduling</strong> that dynamically reschedules services by determining when they need to be moved, restarted, or stopped.</p>
+<h3 id="milestone-1-service-deployment-scheduling"><strong>📌 Milestone 1: Service Deployment &amp; Scheduling</strong></h3>
+<ul>
+<li>Users request service deployment (e.g., "Deploy container with 3 replicas") via <strong>CLI or Web API</strong>.</li>
+<li>The <strong>Scheduler</strong> assigns services to worker nodes based on availability.</li>
+<li><strong>Containers are preloaded onto the assigned nodes</strong> but <strong>not yet started</strong>.</li>
+<li>Users issue a <code>start</code> command via <strong>CLI or Web API</strong> to launch services, and relevant nodes are notified.</li>
+<li>Users issue a <code>stop</code> command via <strong>CLI or Web API</strong> to stop services, and relevant nodes are notified.</li>
+</ul>
+<h3 id="milestone-2-load-awareness-failure-recovery-rescheduling"><strong>📌 Milestone 2: Load Awareness, Failure Recovery &amp; Rescheduling</strong></h3>
+<ul>
+<li><strong>Detect failed nodes and reschedule workloads</strong> to available nodes.</li>
+<li><strong>Monitor node load</strong> to proactively balance workloads.</li>
+<li><strong>Decide which containers to stop, start, or migrate</strong> based on system state.</li>
+<li>Implement <strong>data consistency mechanisms</strong> to prevent conflicting scheduling decisions in a distributed setup.
+<br/><br/>   </li>
+</ul>
+<hr>
+<h2 id="3-service-execution-container-management"><strong>📌 3. Service Execution &amp; Container Management</strong></h2>
+<p><strong>Purpose:</strong> Act on the instructions provided by the Scheduler.<br>
+<strong>Team:</strong> Execution Team</p>
+<p><strong>Responsibilities:</strong>
+- Implement the <strong>start and stop mechanisms</strong> for services.
+- Execute <strong>scheduled workloads</strong> using <strong>containerd</strong>.
+- Carry out <strong>rescheduling decisions</strong> as directed by the Scheduler.</p>
+<h3 id="milestone-1-service-execution"><strong>📌 Milestone 1: Service Execution</strong></h3>
+<ul>
+<li><strong>Start and stop containers</strong> on worker nodes based on Scheduler decisions.</li>
+<li><strong>Configure container runtimes</strong> according to deployment configurations.</li>
+<li><strong>Send container status updates</strong> to be displayed on the Web dashboard.</li>
+</ul>
+<h3 id="milestone-2-container-usage-updates"><strong>📌 Milestone 2: Container usage updates</strong></h3>
+<ul>
+<li>Send <strong>real-time container usage updates</strong> to be displayed on the Web dashboard.
+<br/><br/></li>
+</ul>
+<hr>
+<h2 id="4-request-routing-service-communication"><strong>📌 4. Request Routing &amp; Service Communication</strong></h2>
+<p><strong>Purpose:</strong> Route incoming client traffic to the proper services, and ensure seamless communication of the results back to the client.<br>
+<strong>Team:</strong> Execution Team</p>
+<p><strong>Responsibilities:</strong>
+- Implement <strong>dynamic request routing</strong> to running service instances.
+- Implement <strong>failure-aware request handling</strong>.</p>
+<h3 id="milestone-1-reliable-request-routing"><strong>📌 Milestone 1: Reliable Request Routing</strong></h3>
+<ul>
+<li>Incoming requests are dynamically <strong>routed to active service instances</strong>.</li>
+<li>The system ensures that <strong>failed services do not receive traffic</strong>.</li>
+<li>Enable <strong>real-time service discovery</strong> for newly added replicas and services.</li>
+</ul>
+<h3 id="milestone-2-adaptive-routing-fault-tolerance"><strong>📌 Milestone 2: Adaptive Routing &amp; Fault Tolerance</strong></h3>
+<ul>
+<li>Optimize <strong>fault detection</strong> mechanisms to ensure <strong>resilient message routing</strong>, handling network and node failures to <strong>prevent request loss</strong>.
+<br/><br/></li>
+</ul>
+<hr>
+<h2 id="5-observability-web-dashboard"><strong>📌 5. Observability &amp; Web Dashboard</strong></h2>
+<p><strong>Purpose:</strong> Provide real-time monitoring of worker nodes, container statuses, and resource usage.<br>
+<strong>Team:</strong> Cluster Core Team</p>
+<p><strong>Responsibilities:</strong>
+- Develop the <strong>browser-based dashboard</strong> for cluster visualization.
+- Implement <strong>real-time updates</strong>.
+- Integrate <strong>resource tracking</strong> for nodes and containers.</p>
+<h3 id="milestone-1-node-container-visualization"><strong>📌 Milestone 1: Node &amp; Container Visualization</strong></h3>
+<ul>
+<li>Display <strong>worker nodes</strong>, their health status, and assigned deployments.</li>
+<li>Show <strong>running containers</strong> and their current status (Running, Stopped, Failed).</li>
+<li>Display updated <strong>CPU/memory usage</strong> on a node level (manual refresh).</li>
+</ul>
+<h3 id="milestone-2-real-time-metrics-logs"><strong>📌 Milestone 2: Real-Time Metrics &amp; Logs</strong></h3>
+<ul>
+<li>Integrate <strong>real-time container resource usage</strong> (CPU, memory, network I/O).</li>
+<li>Integrate with the <strong>log system</strong> to allow per-container log views.
+<br/><br/></li>
+</ul>
+<hr>
+<h2 id="6-log-capture-and-access"><strong>📌 (6. Log Capture and Access)</strong></h2>
+<p><strong>Purpose:</strong> Capture logs, enable remote log tailing, and store logs for future analysis.<br>
+<strong>Team:</strong> Execution Team</p>
+<p><strong>Responsibilities:</strong>
+- Implement <strong>log collection from all containers</strong>.
+- Provide <strong>real-time log tailing functionality</strong> via the Web dashboard.
+- Store <strong>historical logs</strong> for later retrieval and analysis.</p>
+<h3 id="milestone-1-log-streaming-remote-access"><strong>📌 Milestone 1: Log Streaming &amp; Remote Access</strong></h3>
+<ul>
+<li>Capture <strong>stdout</strong> and <strong>stderr</strong> logs from all containers.</li>
+<li>Ensure logs remain accessible even if a container is stopped or crashes.</li>
+<li>Store logs in a <strong>searchable system</strong> for long-term access.</li>
+</ul>
+<h3 id="milestone-2-persistent-logging-analysis"><strong>📌 Milestone 2: Persistent Logging &amp; Analysis</strong></h3>
+<ul>
+<li>Enable <strong>real-time log tailing</strong>, accessible remotely via the Web dashboard.
+<br/><br/></li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">DistributedSecretsVault</a> / <a href="../../../../../../../../index.html">src</a> / <a href="../../../../../../../index.html">main</a> / <a href="../../../../../../index.html">java</a> / <a href="../../../../../index.html">edu</a> / <a href="../../../../index.html">yu</a> / <a href="../../../index.html">capstone</a> / <a href="../../index.html">DistributedSecretsVault</a> / <a href="../index.html">service</a> / <a href="index.html">internal</a> / <span>InternalRepairService.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">196 lines · 8.2 KB · <a href="InternalRepairService.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.DistributedSecretsVault.service.internal;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import edu.yu.capstone.DistributedSecretsVault.config.ClusterConfig;
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretKey;
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretPart;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.CommitMessage;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.RepairPrepareRequest;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.SecretPartMessage;
+import edu.yu.capstone.DistributedSecretsVault.service.communication.CommitPublisher;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.NodeClient.PeerResponse;
+import edu.yu.capstone.DistributedSecretsVault.service.secret.SecretSharingService;
+
+/**
+ * Orchestrates the read-repair protocol to restore full shard redundancy.
+ * &lt;p&gt;
+ * Read-repair is triggered automatically during a read when the number of
+ * available shards is near (or at) the reconstruction threshold. The service
+ * re-splits the plaintext into fresh Shamir shards and distributes them to
+ * nodes that are missing the latest version, using the same two-phase
+ * commit protocol as POST/PUT.
+ * &lt;p&gt;
+ * The repair is &quot;best-effort&quot;: if quorum cannot be reached or the Kafka
+ * commit fails, the repair is silently skipped without affecting the read.
+ *
+ * @see RepairPrepareHandler
+ * @see RepairCommitHandler
+ */
+@Service
+public class InternalRepairService {
+    private static final Logger log = LoggerFactory.getLogger(InternalRepairService.class);
+
+    private final NodeClient nodeClient;
+    private final SecretSharingService secretSharingService;
+    private final PendingActionsBuffer pendingActionsBuffer;
+    private final CommitPublisher commitPublisher;
+    private final ClusterConfig clusterConfig;
+    private final String nodeId;
+
+    public InternalRepairService(NodeClient nodeClient,
+            SecretSharingService secretSharingService,
+            PendingActionsBuffer pendingActionsBuffer,
+            CommitPublisher commitPublisher,
+            ClusterConfig clusterConfig) {
+        this.nodeClient = nodeClient;
+        this.secretSharingService = secretSharingService;
+        this.pendingActionsBuffer = pendingActionsBuffer;
+        this.commitPublisher = commitPublisher;
+        this.clusterConfig = clusterConfig;
+
+        String envNodeId = System.getenv(&quot;NODE_NAME&quot;);
+        if (envNodeId == null || envNodeId.isBlank()) {
+            envNodeId = System.getProperty(&quot;NODE_NAME&quot;);
+        }
+        this.nodeId = (envNodeId != null &amp;&amp; !envNodeId.isBlank())
+                ? envNodeId : &quot;local-node&quot;;
+    }
+
+    /**
+     * Determines whether a read-repair should be triggered after a successful read.
+     * &lt;p&gt;
+     * Returns {@code true} when:
+     * &lt;ul&gt;
+     *   &lt;li&gt;Repair is enabled in configuration&lt;/li&gt;
+     *   &lt;li&gt;There are live nodes missing the shard&lt;/li&gt;
+     *   &lt;li&gt;Available shards are within the configured buffer above the threshold&lt;/li&gt;
+     * &lt;/ul&gt;
+     *
+     * @param availableParts     number of shards successfully collected
+     * @param liveRepairTargets  number of live nodes that were missing the shard
+     * @return {@code true} if repair should be attempted
+     */
+    public boolean shouldRepairLatestRead(int availableParts, int liveRepairTargets) {
+        if (clusterConfig == null || !clusterConfig.isRepairEnabled()) {
+            return false;
+        }
+        if (liveRepairTargets &lt;= 0) {
+            return false;
+        }
+        int totalParts = resolveTotalParts();
+        int threshold = resolveThreshold(totalParts);
+        if (totalParts &lt;= threshold || availableParts &lt; threshold) {
+            return false;
+        }
+        int buffer = Math.max(clusterConfig.getRepairTriggerBuffer(), 0);
+        return availableParts &lt;= threshold + buffer;
+    }
+
+    /**
+     * Executes a read-repair for the specified secret version.
+     * &lt;p&gt;
+     * Re-splits the value into Shamir shards and distributes them to all nodes
+     * using the two-phase commit protocol. If quorum is not reached or the
+     * Kafka commit fails, the repair is silently abandoned.
+     *
+     * @param key     the composite secret key
+     * @param version the version number to repair
+     * @param value   the reconstructed plaintext value to re-shard
+     * @throws IllegalArgumentException if key or value is null
+     */
+    public void repairLatestVersion(SecretKey key, long version, String value) {
+        if (key == null || value == null) {
+            throw new IllegalArgumentException(&quot;Secret key and value are required for repair&quot;);
+        }
+
+        UUID operationId = UUID.randomUUID();
+        List&lt;SecretPart&gt; parts = createParts(key, value, version);
+        SecretPart localPart = parts.get(0);
+        List&lt;SecretPart&gt; peerParts = parts.subList(1, parts.size());
+        List&lt;String&gt; peerUrls = nodeClient.resolvePeerUrls();
+
+        log.info(&quot;Starting read repair: operationId={}, key={}, version={}&quot;, operationId, key, version);
+        pendingActionsBuffer.bufferAction(operationId, key, ActionType.REPAIR, localPart);
+
+        int peerAcks = broadcastPrepare(peerUrls, peerParts, operationId);
+        int totalAcks = peerAcks + 1;
+        int requiredAcks = computeRequiredAcks();
+        if (totalAcks &lt; requiredAcks) {
+            pendingActionsBuffer.discard(operationId);
+            log.warn(&quot;Read repair skipped because quorum was not reached: operationId={}, totalAcks={}, requiredAcks={}&quot;,
+                    operationId, totalAcks, requiredAcks);
+            return;
+        }
+
+        try {
+            commitPublisher.broadcastCommit(new CommitMessage(operationId, key, ActionType.REPAIR));
+            log.info(&quot;Read repair commit submitted to Kafka: operationId={}, version={}&quot;, operationId, version);
+        } catch (RuntimeException e) {
+            pendingActionsBuffer.discard(operationId);
+            log.warn(&quot;Read repair skipped because commit publish failed: operationId={}, reason={}&quot;,
+                    operationId, e.getMessage());
+        }
+    }
+
+    private int broadcastPrepare(List&lt;String&gt; peerUrls, List&lt;SecretPart&gt; peerParts, UUID operationId) {
+        int acks = 0;
+        int count = Math.min(peerUrls.size(), peerParts.size());
+        for (int i = 0; i &lt; count; i++) {
+            SecretPart part = peerParts.get(i);
+            SecretPartMessage message = new SecretPartMessage(
+                    part.getKey(),
+                    part.getVersion(),
+                    part.getShard(),
+                    System.currentTimeMillis(),
+                    part.getPartIndex());
+            RepairPrepareRequest request = new RepairPrepareRequest(nodeId, operationId, message);
+            PeerResponse response = nodeClient.sendRepairPrepare(peerUrls.get(i), request);
+            if (response.acknowledged()) {
+                acks++;
+            } else {
+                log.debug(&quot;Repair prepare was not acknowledged by peer={}, status={}, error={}&quot;,
+                        response.peerUrl(), response.statusCode(), response.errorMessage());
+            }
+        }
+        return acks;
+    }
+
+    private List&lt;SecretPart&gt; createParts(SecretKey key, String value, long version) {
+        int totalParts = resolveTotalParts();
+        int threshold = resolveThreshold(totalParts);
+        return secretSharingService.split(key, value, threshold, totalParts).stream()
+                .peek(part -&gt; part.setVersion(version))
+                .sorted(Comparator.comparingInt(SecretPart::getPartIndex))
+                .toList();
+    }
+
+    private int computeRequiredAcks() {
+        int required = clusterConfig == null ? 0 : clusterConfig.getQuorumM();
+        return Math.max(required, 1);
+    }
+
+    private int resolveTotalParts() {
+        if (clusterConfig == null || clusterConfig.getTotalNodes() &lt;= 0) {
+            return 1;
+        }
+        return clusterConfig.getTotalNodes();
+    }
+
+    private int resolveThreshold(int totalParts) {
+        int threshold = clusterConfig == null ? 0 : clusterConfig.getThresholdK();
+        if (threshold &lt;= 0) {
+            threshold = 1;
+        }
+        if (threshold &gt; totalParts) {
+            threshold = totalParts;
+        }
+        return threshold;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

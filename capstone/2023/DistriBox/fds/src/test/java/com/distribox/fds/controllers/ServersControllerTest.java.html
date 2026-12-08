@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistriBox · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistriBox · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../index.html">DistriBox</a> / <a href="../../../../../../../index.html">fds</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">distribox</a> / <a href="../index.html">fds</a> / <a href="index.html">controllers</a> / <span>ServersControllerTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/yolshin/DistriBox" target="_blank" rel="noopener">yolshin/DistriBox</a>, commit <code>45ca88343c25</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">142 lines · 5.0 KB · <a href="ServersControllerTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distribox.fds.controllers;
+
+import com.distribox.fds.SharedTests;
+import com.distribox.fds.entities.File;
+import com.distribox.fds.entities.Server;
+import com.distribox.fds.entities.User;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.context.annotation.PropertySource;
+import org.springframework.http.ResponseEntity;
+
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@PropertySource(&quot;classpath:application.properties&quot;)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class ServersControllerTest extends SharedTests {
+
+	private static final Logger log = LoggerFactory.getLogger(ServersControllerTest.class);
+
+	@Autowired
+	private ServersController serversController;
+	@Autowired
+	public TestRestTemplate restTemplate;
+
+	@Value(value=&quot;${local.server.port}&quot;)
+	public int port;
+
+	@Test
+	public void contextLoads() {
+		assertNotNull(serversController);
+	}
+
+	@Test
+	public void serverListTest() {
+		ResponseEntity&lt;List&gt; response = restTemplate.getForEntity(&quot;http://localhost:&quot; + port +
+						&quot;/servers&quot;,
+				List.class);
+		List&lt;HashMap&lt;String, Object&gt;&gt; responseList = (List&lt;HashMap&lt;String, Object&gt;&gt;) response.getBody();
+		List&lt;Server&gt; serverList = serverList();
+		serverList.sort(Comparator.comparing(Server::getLastSeen).reversed());
+		List&lt;String&gt; expectedServerIds = serverList.stream().map(s -&gt; s.getId().toString()).toList();
+		List&lt;String&gt; actualServerIds = responseList.stream().map(m -&gt; (String) m.get(&quot;id&quot;)).toList();
+		assertArrayEquals(expectedServerIds.toArray(), actualServerIds.toArray());
+	}
+
+	public List&lt;File&gt; serverListFilesTransaction() {
+		User mberk = usersRepository.getReferenceById(&quot;mberk&quot;);
+		File mFile1 = new File(&quot;stuff/file1.txt&quot;, mberk);
+		File mFile2 = new File(&quot;stuff/file2.txt&quot;, mberk);
+		List&lt;File&gt; files = Arrays.asList(mFile1, mFile2);
+		Server s2 = new Server();
+		saveServers(List.of(s2));
+		List&lt;Server&gt; serverList = serverList();
+		serverList.add(s2);
+		files = saveFiles(files);
+		serverList = serverList();
+		Server s1 = serverList.get(0);
+		s1.addFile(files.get(0));
+		s2.addFile(files.get(1));
+		files = saveFiles(files);
+		serverList = saveServers(serverList);
+
+		serverList = saveServers(serverList);
+
+		filesRepository.saveAll(Arrays.asList(mFile1, mFile2));
+		filesRepository.saveAll(Arrays.asList(mFile1, mFile2));
+		serverList = saveServers(serverList);
+		files = filesRepository.saveAll(files);
+		return files;
+	}
+	public List&lt;Server&gt; saveServers(List&lt;Server&gt; servers) {
+		return serversRepository.saveAll(servers);
+	}
+	public List&lt;File&gt; saveFiles(List&lt;File&gt;fileList) {
+		return filesRepository.saveAll(fileList);
+	}
+
+
+	@Test
+	public void serverListFilesTest() {
+		List&lt;File&gt; files = serverListFilesTransaction();
+		File mFile1 = files.get(0);
+		ResponseEntity&lt;List&gt; response =
+				restTemplate.getForEntity(&quot;http://localhost:&quot; + port + &quot;/servers?filePath=&quot; + mFile1.filepath,
+						List.class);
+		List&lt;HashMap&lt;String, Object&gt;&gt; list = response.getBody();
+		System.out.println(response);
+		Set&lt;String&gt; serverIds = mFile1.getServers().stream().map(s -&gt; s.getId().toString()).collect(Collectors.toSet());
+		Set&lt;String&gt; fetchedIds = list.stream().map(m -&gt; (String) m.get(&quot;id&quot;)).collect(Collectors.toSet());
+		assertEquals(serverIds, fetchedIds);
+	}
+
+	@Test
+	public void lastSeenTest() throws InterruptedException {
+		TimeUnit.SECONDS.sleep(1);
+		List&lt;Server&gt; serverList = serversRepository.findAll();
+		Server s1 = serverList.get(0);
+		Server s2 = new Server();
+		TimeUnit.SECONDS.sleep(1);
+		Server s3 = new Server();
+		serverList.add(s2);
+		serverList.add(s3);
+
+		serverList = saveServers(serverList);
+
+
+		log.info(&quot;s1: &quot; + s1.toString());
+		log.info(&quot;s2: &quot; + s2.toString());
+		log.info(&quot;s3:&quot; + s3.toString());
+
+		serverList = serversRepository.findAll();
+		serverList.sort(Comparator.comparing(Server::getLastSeen).reversed());
+		ResponseEntity&lt;List&gt; response =
+				restTemplate.getForEntity(&quot;http://localhost:&quot; + port + &quot;/servers&quot;,
+						List.class);
+		List&lt;HashMap&lt;String, Object&gt;&gt; list = response.getBody();
+		List&lt;String&gt; actualIds = list.stream().map(m -&gt; (String) m.get(&quot;id&quot;)).toList();
+		List&lt;String&gt; expectedIds = serverList.stream().map(s -&gt; s.getId().toString()).toList();
+		assertEquals(expectedIds, actualIds);
+	}
+
+	@Test
+	public void markAsOffline() {
+		Map&lt;String, Object&gt; body = new HashMap&lt;&gt;();
+		body.put(&quot;server&quot;, &quot;s1&quot;);
+		ResponseEntity&lt;List&gt; response = restTemplate.postForEntity(&quot;http://localhost:&quot; + port + &quot;/serverDown&quot;, body,
+				List.class);
+		Optional&lt;Server&gt; actualServer = serversRepository.findById(&quot;s1&quot;);
+		assertTrue(actualServer.isEmpty());
+	}
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

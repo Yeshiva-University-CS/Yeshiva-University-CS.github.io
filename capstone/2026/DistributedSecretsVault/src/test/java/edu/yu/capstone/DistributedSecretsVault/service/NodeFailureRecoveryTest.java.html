@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">DistributedSecretsVault</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">capstone</a> / <a href="../index.html">DistributedSecretsVault</a> / <a href="index.html">service</a> / <span>NodeFailureRecoveryTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">347 lines · 16.8 KB · <a href="NodeFailureRecoveryTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.DistributedSecretsVault.service;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import java.util.List;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import edu.yu.capstone.DistributedSecretsVault.config.ClusterConfig;
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretKey;
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretPart;
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretVersion;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.CommitMessage;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.DeletePrepareRequest;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.PostPrepareRequest;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.PutPrepareRequest;
+import edu.yu.capstone.DistributedSecretsVault.exceptions.QuorumNotReachedException;
+import edu.yu.capstone.DistributedSecretsVault.exceptions.SecretNotFoundException;
+import edu.yu.capstone.DistributedSecretsVault.exceptions.ServiceUnavailableException;
+import edu.yu.capstone.DistributedSecretsVault.repository.SecretPartRepository;
+import edu.yu.capstone.DistributedSecretsVault.service.communication.CommitPublisher;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.ActionType;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.InternalDeleteService;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.InternalPostService;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.InternalPutService;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.NodeClient;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.NodeClient.PeerResponse;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.PendingActionsBuffer;
+import edu.yu.capstone.DistributedSecretsVault.service.secret.SecretSharingService;
+
+/**
+ * Tests simulating node failures during distributed operations.
+ * Verifies that the system rolls back gracefully when peers fail at
+ * different phases (prepare, commit publish) and that buffer entries
+ * are properly cleaned up.
+ */
+@ExtendWith(MockitoExtension.class)
+@Tag(&quot;unit&quot;)
+public class NodeFailureRecoveryTest {
+
+    @Mock
+    private NodeClient nodeClient;
+
+    @Mock
+    private SecretPartRepository secretPartRepository;
+
+    @Mock
+    private SecretSharingService secretSharingService;
+
+    @Mock
+    private PendingActionsBuffer pendingActionsBuffer;
+
+    @Mock
+    private CommitPublisher commitPublisher;
+
+    private ClusterConfig clusterConfig;
+
+    @BeforeEach
+    void setUp() {
+        clusterConfig = new ClusterConfig();
+        clusterConfig.setTotalNodes(3);
+        clusterConfig.setThresholdK(2);
+        clusterConfig.setQuorumM(3);
+        clusterConfig.setLockTimeoutMillis(5000L);
+        clusterConfig.setWriteTimeoutMillis(5000L);
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // POST — Node Failure Scenarios
+    // ══════════════════════════════════════════════════════════════════════
+
+    @Test
+    void testPostAllPeersFailDuringPrepare() {
+        InternalPostService postService = new InternalPostService(
+                nodeClient, secretPartRepository, secretSharingService,
+                pendingActionsBuffer, commitPublisher, clusterConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        when(secretPartRepository.exists(key)).thenReturn(false);
+        when(secretSharingService.split(eq(key), eq(&quot;value&quot;), anyInt(), anyInt()))
+                .thenReturn(parts(key));
+        when(nodeClient.resolvePeerUrls()).thenReturn(List.of(&quot;http://peer1:8080&quot;, &quot;http://peer2:8080&quot;));
+        when(nodeClient.sendPostPrepare(anyString(), any(PostPrepareRequest.class)))
+                .thenAnswer(inv -&gt; PeerResponse.failed(inv.getArgument(0), &quot;connection refused&quot;));
+
+        assertThrows(QuorumNotReachedException.class,
+                () -&gt; postService.postAcrossCluster(key, &quot;value&quot;));
+
+        verify(pendingActionsBuffer).discard(any(UUID.class));
+        verify(commitPublisher, never()).broadcastCommit(any());
+    }
+
+    @Test
+    void testPostPartialAcksBelowQuorum() {
+        // quorumM=3 → required ACKs = 3. With 1 self + 0 peers = 1 &lt; 3
+        InternalPostService postService = new InternalPostService(
+                nodeClient, secretPartRepository, secretSharingService,
+                pendingActionsBuffer, commitPublisher, clusterConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        when(secretPartRepository.exists(key)).thenReturn(false);
+        when(secretSharingService.split(eq(key), eq(&quot;value&quot;), anyInt(), anyInt()))
+                .thenReturn(parts(key));
+        when(nodeClient.resolvePeerUrls()).thenReturn(List.of(&quot;http://peer1:8080&quot;, &quot;http://peer2:8080&quot;));
+        // One peer ACKs, one fails → total = 2 (self + 1) &lt; required 3
+        when(nodeClient.sendPostPrepare(eq(&quot;http://peer1:8080&quot;), any()))
+                .thenReturn(PeerResponse.acknowledged(&quot;http://peer1:8080&quot;));
+        when(nodeClient.sendPostPrepare(eq(&quot;http://peer2:8080&quot;), any()))
+                .thenReturn(PeerResponse.failed(&quot;http://peer2:8080&quot;, &quot;timeout&quot;));
+
+        assertThrows(QuorumNotReachedException.class,
+                () -&gt; postService.postAcrossCluster(key, &quot;value&quot;));
+
+        verify(pendingActionsBuffer).discard(any(UUID.class));
+        verify(commitPublisher, never()).broadcastCommit(any());
+    }
+
+    @Test
+    void testPostPartialAcksAboveQuorum() {
+        // quorumM=2 → required = 2. With 1 self + 1 peer = 2 &gt;= 2
+        clusterConfig.setQuorumM(2);
+        InternalPostService postService = new InternalPostService(
+                nodeClient, secretPartRepository, secretSharingService,
+                pendingActionsBuffer, commitPublisher, clusterConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        when(secretPartRepository.exists(key)).thenReturn(false);
+        when(secretSharingService.split(eq(key), eq(&quot;value&quot;), anyInt(), anyInt()))
+                .thenReturn(parts(key));
+        when(nodeClient.resolvePeerUrls()).thenReturn(List.of(&quot;http://peer1:8080&quot;, &quot;http://peer2:8080&quot;));
+        when(nodeClient.sendPostPrepare(eq(&quot;http://peer1:8080&quot;), any()))
+                .thenReturn(PeerResponse.acknowledged(&quot;http://peer1:8080&quot;));
+        when(nodeClient.sendPostPrepare(eq(&quot;http://peer2:8080&quot;), any()))
+                .thenReturn(PeerResponse.failed(&quot;http://peer2:8080&quot;, &quot;timeout&quot;));
+
+        SecretVersion version = postService.postAcrossCluster(key, &quot;value&quot;);
+
+        assertEquals(1L, version.getVersion());
+        verify(commitPublisher).broadcastCommit(any(CommitMessage.class));
+        verify(pendingActionsBuffer, never()).discard(any(UUID.class));
+    }
+
+    @Test
+    void testPostCommitPublishFailure() {
+        clusterConfig.setQuorumM(1);
+        InternalPostService postService = new InternalPostService(
+                nodeClient, secretPartRepository, secretSharingService,
+                pendingActionsBuffer, commitPublisher, clusterConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        when(secretPartRepository.exists(key)).thenReturn(false);
+        when(secretSharingService.split(eq(key), eq(&quot;value&quot;), anyInt(), anyInt()))
+                .thenReturn(parts(key));
+        when(nodeClient.resolvePeerUrls()).thenReturn(List.of());
+        doThrow(new ServiceUnavailableException(&quot;Kafka down&quot;))
+                .when(commitPublisher).broadcastCommit(any(CommitMessage.class));
+
+        assertThrows(ServiceUnavailableException.class,
+                () -&gt; postService.postAcrossCluster(key, &quot;value&quot;));
+
+        verify(pendingActionsBuffer).discard(any(UUID.class));
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // PUT — Node Failure Scenarios
+    // ══════════════════════════════════════════════════════════════════════
+
+    @Test
+    void testPutPeerFailureDuringPrepare() {
+        InternalPutService putService = new InternalPutService(
+                nodeClient, secretPartRepository, secretSharingService,
+                pendingActionsBuffer, commitPublisher, clusterConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        SecretPart existing = new SecretPart(key, 1L, 1, new byte[]{1});
+        when(secretPartRepository.findLatest(key)).thenReturn(java.util.Optional.of(existing));
+        when(secretSharingService.split(eq(key), eq(&quot;updated&quot;), anyInt(), anyInt()))
+                .thenReturn(parts(key));
+        when(nodeClient.resolvePeerUrls()).thenReturn(List.of(&quot;http://peer1:8080&quot;, &quot;http://peer2:8080&quot;));
+        when(nodeClient.sendPutPrepare(anyString(), any(PutPrepareRequest.class)))
+                .thenAnswer(inv -&gt; PeerResponse.failed(inv.getArgument(0), &quot;connection refused&quot;));
+
+        assertThrows(QuorumNotReachedException.class,
+                () -&gt; putService.putAcrossCluster(key, &quot;updated&quot;));
+
+        verify(pendingActionsBuffer).discard(any(UUID.class));
+        verify(commitPublisher, never()).broadcastCommit(any());
+    }
+
+    @Test
+    void testPutSecretNotFoundBeforeNetworkCalls() {
+        InternalPutService putService = new InternalPutService(
+                nodeClient, secretPartRepository, secretSharingService,
+                pendingActionsBuffer, commitPublisher, clusterConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;no-such-secret&quot;);
+        when(secretPartRepository.findLatest(key)).thenReturn(java.util.Optional.empty());
+
+        assertThrows(SecretNotFoundException.class,
+                () -&gt; putService.putAcrossCluster(key, &quot;updated&quot;));
+
+        verify(nodeClient, never()).resolvePeerUrls();
+        verify(pendingActionsBuffer, never()).bufferAction(any(), any(), any(), any());
+    }
+
+    @Test
+    void testPutCommitPublishFailure() {
+        clusterConfig.setQuorumM(1);
+        InternalPutService putService = new InternalPutService(
+                nodeClient, secretPartRepository, secretSharingService,
+                pendingActionsBuffer, commitPublisher, clusterConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        SecretPart existing = new SecretPart(key, 1L, 1, new byte[]{1});
+        when(secretPartRepository.findLatest(key)).thenReturn(java.util.Optional.of(existing));
+        when(secretSharingService.split(eq(key), eq(&quot;updated&quot;), anyInt(), anyInt()))
+                .thenReturn(parts(key));
+        when(nodeClient.resolvePeerUrls()).thenReturn(List.of());
+        doThrow(new ServiceUnavailableException(&quot;Kafka down&quot;))
+                .when(commitPublisher).broadcastCommit(any(CommitMessage.class));
+
+        assertThrows(ServiceUnavailableException.class,
+                () -&gt; putService.putAcrossCluster(key, &quot;updated&quot;));
+
+        verify(pendingActionsBuffer).discard(any(UUID.class));
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // DELETE — Node Failure Scenarios
+    // ══════════════════════════════════════════════════════════════════════
+
+    @Test
+    void testDeleteAllPeersFailQuorumNotReached() {
+        InternalDeleteService deleteService = new InternalDeleteService(
+                nodeClient, secretPartRepository, pendingActionsBuffer,
+                commitPublisher, clusterConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        when(secretPartRepository.exists(key)).thenReturn(true);
+        when(nodeClient.resolvePeerUrls()).thenReturn(List.of(&quot;http://peer1:8080&quot;, &quot;http://peer2:8080&quot;));
+        when(nodeClient.sendDeletePrepare(anyString(), any(DeletePrepareRequest.class)))
+                .thenAnswer(inv -&gt; PeerResponse.failed(inv.getArgument(0), &quot;timeout&quot;));
+
+        assertThrows(QuorumNotReachedException.class,
+                () -&gt; deleteService.deleteAcrossCluster(key));
+
+        verify(pendingActionsBuffer).discard(any(UUID.class));
+        verify(commitPublisher, never()).broadcastCommit(any());
+    }
+
+    @Test
+    void testDeleteSufficientAcksDespiteSomeFailures() {
+        // m=3, k=2 → required = 2. Self + 1 peer = 2 &gt;= 2
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        InternalDeleteService deleteService = new InternalDeleteService(
+                nodeClient, secretPartRepository, pendingActionsBuffer,
+                commitPublisher, clusterConfig);
+
+        when(secretPartRepository.exists(key)).thenReturn(true);
+        when(nodeClient.resolvePeerUrls()).thenReturn(List.of(&quot;http://peer1:8080&quot;, &quot;http://peer2:8080&quot;));
+        when(nodeClient.sendDeletePrepare(eq(&quot;http://peer1:8080&quot;), any()))
+                .thenReturn(PeerResponse.acknowledged(&quot;http://peer1:8080&quot;));
+        when(nodeClient.sendDeletePrepare(eq(&quot;http://peer2:8080&quot;), any()))
+                .thenReturn(PeerResponse.failed(&quot;http://peer2:8080&quot;, &quot;timeout&quot;));
+
+        assertDoesNotThrow(() -&gt; deleteService.deleteAcrossCluster(key));
+
+        verify(commitPublisher).broadcastCommit(any(CommitMessage.class));
+    }
+
+    @Test
+    void testDeleteCommitPublishFailure() {
+        clusterConfig.setQuorumM(1);
+        clusterConfig.setThresholdK(1);
+        InternalDeleteService deleteService = new InternalDeleteService(
+                nodeClient, secretPartRepository, pendingActionsBuffer,
+                commitPublisher, clusterConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        when(secretPartRepository.exists(key)).thenReturn(true);
+        when(nodeClient.resolvePeerUrls()).thenReturn(List.of());
+        doThrow(new ServiceUnavailableException(&quot;Kafka down&quot;))
+                .when(commitPublisher).broadcastCommit(any(CommitMessage.class));
+
+        assertThrows(ServiceUnavailableException.class,
+                () -&gt; deleteService.deleteAcrossCluster(key));
+
+        verify(pendingActionsBuffer).discard(any(UUID.class));
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
+    // Buffer Eviction on Timeout
+    // ══════════════════════════════════════════════════════════════════════
+
+    @Test
+    void testBufferEvictionCleansUpExpiredEntries() throws InterruptedException {
+        ClusterConfig shortConfig = new ClusterConfig();
+        shortConfig.setLockTimeoutMillis(50L);
+        PendingActionsBuffer realBuffer = new PendingActionsBuffer(shortConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        UUID opId = UUID.randomUUID();
+        realBuffer.bufferAction(opId, key, ActionType.POST,
+                new SecretPart(key, 1L, 1, new byte[]{1}));
+
+        assertTrue(realBuffer.contains(opId));
+
+        Thread.sleep(100);
+        realBuffer.evictExpired();
+
+        assertFalse(realBuffer.contains(opId));
+        assertFalse(realBuffer.containsKey(key));
+    }
+
+    @Test
+    void testBufferEvictionDoesNotRemoveRecentEntries() {
+        ClusterConfig longConfig = new ClusterConfig();
+        longConfig.setLockTimeoutMillis(60_000L);
+        PendingActionsBuffer realBuffer = new PendingActionsBuffer(longConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        UUID opId = UUID.randomUUID();
+        realBuffer.bufferAction(opId, key, ActionType.DELETE);
+
+        realBuffer.evictExpired();
+
+        assertTrue(realBuffer.contains(opId));
+        assertTrue(realBuffer.containsKey(key));
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────
+
+    private List&lt;SecretPart&gt; parts(SecretKey key) {
+        return List.of(
+                new SecretPart(key, null, 1, new byte[]{1}),
+                new SecretPart(key, null, 2, new byte[]{2}),
+                new SecretPart(key, null, 3, new byte[]{3}));
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

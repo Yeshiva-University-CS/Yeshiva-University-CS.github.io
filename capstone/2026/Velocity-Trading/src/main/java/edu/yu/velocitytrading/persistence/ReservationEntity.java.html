@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">persistence</a> / <span>ReservationEntity.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">149 lines · 3.7 KB · <a href="ReservationEntity.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.persistence;
+
+import edu.yu.velocitytrading.model.Reservation;
+import edu.yu.velocitytrading.model.ReservationStatus;
+import jakarta.persistence.*;
+
+/**
+ * JPA Entity for Reservation records used by Hazelcast MapStore.
+ */
+@Entity
+@Table(name = &quot;reservations&quot;)
+public class ReservationEntity implements IdentifiableEntity&lt;String&gt; {
+
+    @Id
+    private String id;
+    private String symbol;
+    private int requestedBid;
+    private int grantedBid;
+    private int requestedAsk;
+    private int grantedAsk;
+    @Enumerated(EnumType.STRING)
+    private ReservationStatus status;
+
+    // --- Constructors ---
+
+    /**
+     * No-args constructor required by JPA.
+     */
+    public ReservationEntity() {
+    }
+
+    /**
+     * All-args constructor.
+     */
+    public ReservationEntity(String id, String symbol, int requestedBid, int grantedBid,
+                             int requestedAsk, int grantedAsk, ReservationStatus status) {
+        this.id = id;
+        this.symbol = symbol;
+        this.requestedBid = requestedBid;
+        this.grantedBid = grantedBid;
+        this.requestedAsk = requestedAsk;
+        this.grantedAsk = grantedAsk;
+        this.status = status;
+    }
+
+    // --- IdentifiableEntity Implementation ---
+
+    @Override
+    public String getId() {
+        return id;
+    }
+
+    // --- Conversion Methods ---
+
+    /**
+     * Converts this JPA entity back into the immutable Reservation record.
+     * @return A Reservation record.
+     */
+    public Reservation toRecord() {
+        return new Reservation(this.id, this.symbol,
+                this.requestedBid, this.grantedBid,
+                this.requestedAsk, this.grantedAsk,
+                this.status);
+    }
+
+    /**
+     * Static helper to create an Entity from a Record.
+     * @param reservation The reservation record.
+     * @return A new ReservationEntity.
+     */
+    public static ReservationEntity fromRecord(Reservation reservation) {
+        return new ReservationEntity(
+                reservation.id(),
+                reservation.symbol(),
+                reservation.requestedBid(),
+                reservation.grantedBid(),
+                reservation.requestedAsk(),
+                reservation.grantedAsk(),
+                reservation.status()
+        );
+    }
+
+    // --- Getters and Setters ---
+
+    public void setId(String id) {
+        this.id = id;
+    }
+
+    public String getSymbol() {
+        return symbol;
+    }
+
+    public void setSymbol(String symbol) {
+        this.symbol = symbol;
+    }
+
+    public int getRequestedBid() {
+        return requestedBid;
+    }
+
+    public void setRequestedBid(int requestedBid) {
+        this.requestedBid = requestedBid;
+    }
+
+    public int getGrantedBid() {
+        return grantedBid;
+    }
+
+    public void setGrantedBid(int grantedBid) {
+        this.grantedBid = grantedBid;
+    }
+
+    public int getRequestedAsk() {
+        return requestedAsk;
+    }
+
+    public void setRequestedAsk(int requestedAsk) {
+        this.requestedAsk = requestedAsk;
+    }
+
+    public int getGrantedAsk() {
+        return grantedAsk;
+    }
+
+    public void setGrantedAsk(int grantedAsk) {
+        this.grantedAsk = grantedAsk;
+    }
+
+    public ReservationStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(ReservationStatus status) {
+        this.status = status;
+    }
+
+    @Override
+    public String toString() {
+        return &quot;ReservationEntity{&quot; +
+                &quot;id=&quot; + id +
+                &quot;, symbol=&#x27;&quot; + symbol + &#x27;\&#x27;&#x27; +
+                &quot;, requestedBid=&quot; + requestedBid +
+                &quot;, grantedBid=&quot; + grantedBid +
+                &quot;, requestedAsk=&quot; + requestedAsk +
+                &quot;, grantedAsk=&quot; + grantedAsk +
+                &quot;, status=&quot; + status +
+                &#x27;}&#x27;;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

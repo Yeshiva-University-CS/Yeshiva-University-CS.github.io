@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">General-4020</a> / <a href="../index.html">Video Streaming Platform</a> / <a href="index.html">group-v1</a> / <span>installation.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="installation.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="installation-instructions">Installation Instructions</h1>
+<h3 id="building-the-docker-images">Building the Docker images</h3>
+<p>From the project root <em>(Full System/)</em>, the code should be packaged using the command:</p>
+<pre><code class="language-bash">mvn package
+</code></pre>
+<p>Then the docker images can be built using the following commands:</p>
+<pre><code class="language-bash"># Build the Data Router image
+docker build DataRouter -t data_router
+
+# Build the Stoage Node image
+docker build StorageNode -t storage_node
+</code></pre>
+<h3 id="running-the-docker-images">Running the docker images</h3>
+<h4 id="data-router">Data Router</h4>
+<p>Data router depends on zookeeper and postgres which you must have running before starting the data router. When running the image, expose port 5656 on the desired port.</p>
+<pre><code class="language-bash">docker run -p 5656:5656 data_router
+</code></pre>
+<h4 id="storage-node">Storage Node</h4>
+<p>Storage Node depends on zookeeper which you must have running before starting the data router. The following environment variables should be set:</p>
+<ul>
+<li>
+<p><strong>NODE_HOST</strong> The host this node is running on</p>
+</li>
+<li>
+<p><strong>NODE_PORT</strong> The port this node should run on</p>
+</li>
+<li>
+<p><strong>NODE_ID</strong> The id number of this storage node. Must be a unique number.</p>
+</li>
+</ul>
+<p>remember to expose the port you set.</p>
+<h2 id="docker-compose">Docker Compose</h2>
+<p>I have included a <code>compose.yaml</code> file which starts up multiple instances of Data router and storage node as well as Zookeeper, Postgres, and HAProxy. You can start this using  the command <code>docker compose up</code>. This file can also be used as an example for how to configure the system to meet your needs.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

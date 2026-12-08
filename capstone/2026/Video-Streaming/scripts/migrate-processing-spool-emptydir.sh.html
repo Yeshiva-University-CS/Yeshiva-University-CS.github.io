@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">scripts</a> / <span>migrate-processing-spool-emptydir.sh</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">106 lines · 3.8 KB · <a href="migrate-processing-spool-emptydir.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env bash
+# migrate-processing-spool-emptydir.sh
+#
+# One-time migration from per-replica local-path PVCs to ephemeral emptyDir
+# spool storage for vs-processing. This removes PV node affinity so
+# cordon-based autoscaling can reschedule processing pods onto any eligible
+# app node.
+#
+# Usage:
+#   ./scripts/migrate-processing-spool-emptydir.sh
+#
+# Optional environment overrides:
+#   CONTROL_PLANE=sack@192.168.8.11
+#   SSH_KEY=$HOME/.ssh/cluster_key
+#   NAMESPACE=video-streaming
+#   RELEASE_NAME=vs
+#   REMOTE_K8S_DIR=/home/sack/videostreaming/k8s
+
+set -euo pipefail
+
+ROOT_DIR=&quot;$(cd &quot;$(dirname &quot;$0&quot;)/..&quot; &amp;&amp; pwd)&quot;
+CONTROL_PLANE=&quot;${CONTROL_PLANE:-sack@192.168.8.11}&quot;
+SSH_KEY=&quot;${SSH_KEY:-${HOME}/.ssh/cluster_key}&quot;
+NAMESPACE=&quot;${NAMESPACE:-video-streaming}&quot;
+RELEASE_NAME=&quot;${RELEASE_NAME:-vs}&quot;
+REMOTE_K8S_DIR=&quot;${REMOTE_K8S_DIR:-/home/sack/videostreaming/k8s}&quot;
+STATEFULSET=&quot;${RELEASE_NAME}-processing&quot;
+AUTOSCALER=&quot;${RELEASE_NAME}-autoscaler&quot;
+RENDERED_FILE=&quot;${ROOT_DIR}/k8s/rendered.yaml&quot;
+
+require_cmd() {
+  command -v &quot;$1&quot; &gt;/dev/null 2&gt;&amp;1 || {
+    echo &quot;Missing required command: $1&quot; &gt;&amp;2
+    exit 1
+  }
+}
+
+remote_run() {
+  ssh -i &quot;$SSH_KEY&quot; &quot;$CONTROL_PLANE&quot; &quot;$1&quot;
+}
+
+remote_kubectl() {
+  remote_run &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n ${NAMESPACE} $*&quot;
+}
+
+require_cmd helm
+require_cmd ssh
+require_cmd scp
+
+echo &quot;==&gt; Rendering Helm chart with emptyDir processing spool&quot;
+SECRET_VALUES=&quot;&quot;
+if [[ -f &quot;${ROOT_DIR}/k8s/values.secret.yaml&quot; ]]; then
+  SECRET_VALUES=&quot;-f ${ROOT_DIR}/k8s/values.secret.yaml&quot;
+fi
+helm template &quot;$RELEASE_NAME&quot; &quot;${ROOT_DIR}/k8s&quot; ${SECRET_VALUES} --namespace &quot;$NAMESPACE&quot; \
+  &gt; &quot;$RENDERED_FILE&quot;
+
+echo &quot;==&gt; Syncing k8s manifests to ${CONTROL_PLANE}:${REMOTE_K8S_DIR}&quot;
+remote_run &quot;rm -rf &#x27;${REMOTE_K8S_DIR}&#x27;&quot;
+scp -i &quot;$SSH_KEY&quot; -r &quot;${ROOT_DIR}/k8s&quot; &quot;${CONTROL_PLANE}:${REMOTE_K8S_DIR}&quot;
+
+echo &quot;==&gt; Capturing current replica counts&quot;
+PROCESSING_REPLICAS=&quot;$(remote_kubectl &quot;get statefulset ${STATEFULSET} -o jsonpath=&#x27;{.spec.replicas}&#x27;&quot; 2&gt;/dev/null || echo 0)&quot;
+AUTOSCALER_REPLICAS=&quot;$(remote_kubectl &quot;get deployment ${AUTOSCALER} -o jsonpath=&#x27;{.spec.replicas}&#x27;&quot; 2&gt;/dev/null || echo 0)&quot;
+PROCESSING_REPLICAS=&quot;${PROCESSING_REPLICAS:-0}&quot;
+AUTOSCALER_REPLICAS=&quot;${AUTOSCALER_REPLICAS:-0}&quot;
+echo &quot;  ${STATEFULSET} replicas: ${PROCESSING_REPLICAS}&quot;
+echo &quot;  ${AUTOSCALER} replicas: ${AUTOSCALER_REPLICAS}&quot;
+
+echo &quot;==&gt; Pausing autoscaler so it does not recreate processing pods mid-migration&quot;
+if [[ &quot;$AUTOSCALER_REPLICAS&quot; != &quot;0&quot; ]]; then
+  remote_kubectl &quot;scale deployment/${AUTOSCALER} --replicas=0&quot;
+  remote_kubectl &quot;rollout status deployment/${AUTOSCALER} --timeout=2m&quot; || true
+fi
+
+echo &quot;==&gt; Scaling ${STATEFULSET} to 0&quot;
+if [[ &quot;$PROCESSING_REPLICAS&quot; != &quot;0&quot; ]]; then
+  remote_kubectl &quot;scale statefulset/${STATEFULSET} --replicas=0&quot;
+  remote_kubectl &quot;wait --for=delete pod -l app=${STATEFULSET} --timeout=5m&quot; || true
+fi
+
+echo &quot;==&gt; Deleting immutable old StatefulSet and node-bound processing PVCs&quot;
+remote_kubectl &quot;delete statefulset/${STATEFULSET} --ignore-not-found&quot;
+remote_kubectl &quot;delete pvc -l app=${STATEFULSET} --ignore-not-found&quot;
+
+echo &quot;==&gt; Applying new manifests&quot;
+remote_kubectl &quot;apply -k &#x27;${REMOTE_K8S_DIR}/&#x27;&quot;
+
+echo &quot;==&gt; Restoring ${STATEFULSET} replica count&quot;
+remote_kubectl &quot;scale statefulset/${STATEFULSET} --replicas=${PROCESSING_REPLICAS}&quot;
+if [[ &quot;$PROCESSING_REPLICAS&quot; != &quot;0&quot; ]]; then
+  remote_kubectl &quot;rollout status statefulset/${STATEFULSET} --timeout=10m&quot;
+fi
+
+echo &quot;==&gt; Restoring autoscaler replica count&quot;
+remote_kubectl &quot;scale deployment/${AUTOSCALER} --replicas=${AUTOSCALER_REPLICAS}&quot;
+if [[ &quot;$AUTOSCALER_REPLICAS&quot; != &quot;0&quot; ]]; then
+  remote_kubectl &quot;rollout status deployment/${AUTOSCALER} --timeout=5m&quot;
+fi
+
+echo &quot;==&gt; Verifying processing pods and remaining processing PVCs&quot;
+remote_kubectl &quot;get pods -l app=${STATEFULSET} -o wide&quot;
+remote_kubectl &quot;get pvc -l app=${STATEFULSET}&quot; || true
+
+echo
+echo &quot;Migration complete. ${STATEFULSET} now uses emptyDir for /app/processing-spool.&quot;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

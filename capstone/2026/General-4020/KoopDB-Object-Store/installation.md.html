@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">KoopDB-Object-Store</a> / <span>installation.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="installation.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="installation-and-setup">Installation and Setup</h1>
+<p>KoopDB ships two deployment flavors:</p>
+<ul>
+<li><strong>Docker Compose</strong> — single-host local stack (default for development and the <code>system-tests</code> suite).</li>
+<li><strong>Kubernetes (k3s)</strong> — multi-node cluster deployment, available in two sizings under <a href="../../Koop/k8s/index.html"><code>k8s/</code></a> and <a href="../../Koop/k8s-9/index.html"><code>k8s-9/</code></a>.</li>
+</ul>
+<p>Both orchestrate the same services (Query Processors, Storage Nodes, Etcd, Kafka, Redis), so the env-var and erasure-config sections below apply to either.</p>
+<h2 id="prerequisites">Prerequisites</h2>
+<ul>
+<li><strong>Java 21 JDK</strong> (for building the JARs)</li>
+<li><strong>Maven 3.8+</strong></li>
+<li><strong>Docker</strong> and <strong>Docker Compose</strong></li>
+<li><strong>AWS CLI</strong> (optional, for interacting with the running cluster)</li>
+</ul>
+<h2 id="building-the-project">Building the Project</h2>
+<ol>
+<li>
+<p>Clone the repository:
+    <code>bash
+    git clone https://github.com/S26-Distributed-Capstone/Koop.git
+    cd Koop</code></p>
+</li>
+<li>
+<p>Compile and package the project using Maven:
+    <code>bash
+    mvn clean package -DskipTests</code>
+    This will generate the necessary JAR files in <code>query-processor/target/</code> and <code>storage-node/target/</code>.</p>
+</li>
+</ol>
+<h2 id="running-the-cluster">Running the Cluster</h2>
+<ol>
+<li>
+<p>Start the cluster using Docker Compose:
+    <code>bash
+    docker-compose up --build</code>
+    This command will build the Docker images for the query processor and storage node services and launch:</p>
+<ul>
+<li><strong>6 Storage Nodes</strong> (replicas) on ports <code>8001-8006</code> internally mapped to <code>8080</code>.</li>
+<li><strong>3 Query Processors</strong> (replicas) on ports <code>9001-9003</code> internally mapped to <code>8080</code>.</li>
+<li><strong>Etcd Cluster</strong> (3 nodes, <code>etcd1</code>, <code>etcd2</code>, <code>etcd3</code>) for metadata management.</li>
+<li><strong>Kafka</strong> (single broker, KRaft mode, port <code>9092</code>) for per-partition commit-message ordering.</li>
+<li><strong>Redis</strong> instance for multipart upload session state.</li>
+<li><strong>etcd-seeder</strong> (one-shot) which writes the initial <code>erasure_set_configurations</code> and <code>partition_spread_configurations</code> keys into Etcd.</li>
+</ul>
+</li>
+<li>
+<p>Verify the services are running:
+    <code>bash
+    docker-compose ps</code>
+    You should see <code>storage-node-1..6</code>, <code>query-processor-1..3</code>, <code>etcd1/etcd2/etcd3</code>, <code>kafka</code>, and <code>redis-master</code> in the <code>Up</code> state (plus a short-lived <code>etcd-seeder</code> that exits after seeding).</p>
+</li>
+</ol>
+<h2 id="service-environment-variables">Service Environment Variables</h2>
+<p>If you run services outside Docker Compose, you must supply these environment variables. The lists below match what the code actually reads (<code>System.getenv</code> callsites) and what the in-tree compose / k8s manifests set.</p>
+<h3 id="storage-node">Storage Node</h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>APP_PORT</code></td>
+<td>HTTP listen port (default <code>8080</code>)</td>
+</tr>
+<tr>
+<td><code>STORAGE_DIR</code></td>
+<td>On-disk persistence directory (the k8s manifests mount <code>/storage</code>)</td>
+</tr>
+<tr>
+<td><code>ETCD_URL</code></td>
+<td>Etcd endpoint (e.g. <code>http://etcd1:2379</code>)</td>
+</tr>
+<tr>
+<td><code>KAFKA_BOOTSTRAP_SERVERS</code></td>
+<td>Kafka bootstrap servers (e.g. <code>kafka:9092</code>)</td>
+</tr>
+<tr>
+<td><code>NODE_IP</code></td>
+<td>This node's identity / advertised hostname</td>
+</tr>
+<tr>
+<td><code>LOG_LEVEL</code></td>
+<td>log4j level (optional; both manifests set <code>DEBUG</code>)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="query-processor">Query Processor</h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ETCD_URL</code></td>
+<td>Etcd endpoint</td>
+</tr>
+<tr>
+<td><code>REDIS_URL</code></td>
+<td>Redis URL for multipart session state (default <code>redis://localhost:6379</code>)</td>
+</tr>
+<tr>
+<td><code>KAFKA_BOOTSTRAP_SERVERS</code></td>
+<td>Kafka bootstrap servers</td>
+</tr>
+<tr>
+<td><code>NODE_IP</code></td>
+<td>This QP's identity for logging/metrics</td>
+</tr>
+<tr>
+<td><code>LOG_LEVEL</code></td>
+<td>log4j level (optional; both manifests set <code>DEBUG</code>)</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>The QP HTTP port is hardcoded to <code>8080</code>; <code>APP_PORT</code> and <code>STORAGE_NODE_URL</code> are still set in some compose files but no longer read by the QP and should be considered vestigial.</p>
+</blockquote>
+<h2 id="erasure-configuration">Erasure Configuration</h2>
+<p>The erasure-set parameters are seeded into Etcd at startup. Two sizings ship in-tree:</p>
+<table>
+<thead>
+<tr>
+<th>Deployment</th>
+<th>Erasure config</th>
+<th>Tolerance</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../Koop/docker-compose.yml.html"><code>docker-compose.yml</code></a> (local dev + system-tests)</td>
+<td>n=6, m=4, write_quorum=5 (1 erasure set, 6 storage-node containers)</td>
+<td>2 node failures</td>
+</tr>
+<tr>
+<td><a href="../../Koop/docker-compose-local.yml.html"><code>docker-compose-local.yml</code></a></td>
+<td>n=6, m=4, write_quorum=5</td>
+<td>2 node failures</td>
+</tr>
+<tr>
+<td><a href="../../Koop/k8s/index.html"><code>k8s/</code></a> (small k3s deployment)</td>
+<td>n=6, m=4, write_quorum=5 (2 erasure sets × 6 pods)</td>
+<td>2 node failures</td>
+</tr>
+<tr>
+<td><a href="../../Koop/docker-compose.k8s.yml.html"><code>docker-compose.k8s.yml</code></a> / <a href="../../Koop/docker-compose.k8s-local.yml.html"><code>docker-compose.k8s-local.yml</code></a></td>
+<td>n=9, m=6, write_quorum=7</td>
+<td>3 node failures</td>
+</tr>
+<tr>
+<td><a href="../../Koop/k8s-9/index.html"><code>k8s-9/</code></a> (large k3s deployment)</td>
+<td>n=9, m=6, write_quorum=7 (2 erasure sets × 9 pods)</td>
+<td>3 node failures</td>
+</tr>
+</tbody>
+</table>
+<p>The flow is identical across all of them; only the seeded numbers and the number of storage-node replicas differ. The seeded etcd keys are:</p>
+<ul>
+<li><code>erasure_set_configurations</code> — list of erasure sets, each with <code>n</code> (total shards), <code>m</code> (data shards), <code>write_quorum</code>, and the list of <code>(ip, port)</code> machines. The parity-shard count is computed as <code>k = n − m</code>.</li>
+<li><code>partition_spread_configurations</code> — mapping of partitions to erasure sets.</li>
+</ul>
+<p><strong>How to change the topology:</strong></p>
+<ul>
+<li><em>Docker Compose:</em> edit the <code>etcd-seeder</code> <code>command</code> block in the relevant <code>docker-compose*.yml</code> and restart the cluster.</li>
+<li><em>Kubernetes:</em> edit the JSON files under <a href="../../Koop/k8s/etcd-data/index.html"><code>k8s/etcd-data/</code></a> (or <a href="../../Koop/k8s-9/etcd-data/index.html"><code>k8s-9/etcd-data/</code></a>). <a href="../../Koop/k8s/deploy.sh.html"><code>deploy.sh</code></a> mounts them as the <code>etcd-seeder-config</code> ConfigMap consumed by <a href="../../Koop/k8s/05-etcd-seeder.yaml.html"><code>05-etcd-seeder.yaml</code></a>.</li>
+</ul>
+<h2 id="stopping-the-cluster">Stopping the Cluster</h2>
+<p>To stop the cluster and remove containers/networks:</p>
+<pre><code class="language-bash">docker-compose down
+</code></pre>
+<p>To remove volumes (persisted data) as well:</p>
+<pre><code class="language-bash">docker-compose down -v
+</code></pre>
+<h2 id="kubernetes-deployment">Kubernetes Deployment</h2>
+<p>The <a href="../../Koop/k8s/index.html"><code>k8s/</code></a> (6-node erasure sets) and <a href="../../Koop/k8s-9/index.html"><code>k8s-9/</code></a> (9-node erasure sets) directories contain a self-contained k3s deployment: manifests + helper scripts. Both target a remote control-plane node configured in <a href="../../Koop/k8s-9/config.sh.html"><code>config.sh</code></a> (<code>SERVER</code>, <code>DOCKERHUB_USER</code>, <code>SSH_PASS</code>) and apply everything into a <code>koopdb</code> namespace.</p>
+<h3 id="manifest-layout">Manifest layout</h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>00-namespace.yaml</code></td>
+<td>Creates the <code>koopdb</code> namespace</td>
+</tr>
+<tr>
+<td><code>01-etcd.yaml</code></td>
+<td>3-replica etcd StatefulSet (<code>etcd-headless</code> + <code>etcd</code> services)</td>
+</tr>
+<tr>
+<td><code>02-kafka.yaml</code></td>
+<td>Kafka broker (KRaft mode)</td>
+</tr>
+<tr>
+<td><code>03-redis.yaml</code></td>
+<td>Redis StatefulSet (multipart session state)</td>
+</tr>
+<tr>
+<td><code>04-storage-nodes.yaml</code></td>
+<td>Two <code>storage-node-setN</code> StatefulSets with pod anti-affinity per erasure set</td>
+</tr>
+<tr>
+<td><code>05-etcd-seeder.yaml</code></td>
+<td>One-shot Job that writes <code>erasure_set_configurations</code> + <code>partition_spread_configurations</code> from the <code>etcd-seeder-config</code> ConfigMap</td>
+</tr>
+<tr>
+<td><code>06-query-processor.yaml</code></td>
+<td>3-replica QP Deployment + <code>ClusterIP</code> Service</td>
+</tr>
+<tr>
+<td><code>07-nginx.yaml</code></td>
+<td>2-replica nginx fronting the QP service, exposed as <code>NodePort</code> on <code>30080</code></td>
+</tr>
+</tbody>
+</table>
+<p>Nodes are pinned with the <code>koopdb/role</code> label: <code>cp</code> for control-plane (etcd, seeder) and <code>worker</code> for data-plane (storage nodes, QPs, nginx, kafka, redis). <a href="../../Koop/k8s-9/label-nodes.sh.html"><code>label-nodes.sh</code></a> holds the IP-to-role mapping for the target cluster.</p>
+<h3 id="scripts">Scripts</h3>
+<table>
+<thead>
+<tr>
+<th>Script</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../Koop/k8s-9/build.sh.html"><code>build.sh</code></a></td>
+<td>Builds <code>${DOCKERHUB_USER}/query-processor:latest</code> and <code>${DOCKERHUB_USER}/storage-node:latest</code> and pushes both to Docker Hub</td>
+</tr>
+<tr>
+<td><a href="../../Koop/k8s-9/label-nodes.sh.html"><code>label-nodes.sh</code></a></td>
+<td>Labels k3s nodes <code>koopdb/role=cp|worker</code></td>
+</tr>
+<tr>
+<td><a href="../../Koop/k8s-9/deploy.sh.html"><code>deploy.sh</code></a></td>
+<td>SCPs the manifests, generates the <code>etcd-seeder-config</code> ConfigMap from <code>etcd-data/*.json</code>, patches the image references, and <code>kubectl apply</code>s the manifests in sorted order</td>
+</tr>
+<tr>
+<td><a href="../../Koop/k8s-9/status.sh.html"><code>status.sh</code></a></td>
+<td>Lists pods / services / StatefulSets / Deployments in the namespace</td>
+</tr>
+<tr>
+<td><a href="../../Koop/k8s-9/logs.sh.html"><code>logs.sh</code></a>, <a href="../../Koop/k8s-9/all_logs.sh.html"><code>all_logs.sh</code></a></td>
+<td>Tail pod logs</td>
+</tr>
+<tr>
+<td><a href="../../Koop/k8s-9/teardown.sh.html"><code>teardown.sh</code></a></td>
+<td><code>kubectl delete namespace koopdb</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="typical-workflow">Typical workflow</h3>
+<pre><code class="language-bash"># From the repo root, against the cluster configured in k8s-9/config.sh
+k8s-9/build.sh         # build + push images
+k8s-9/label-nodes.sh   # one-time per fresh k3s cluster
+k8s-9/deploy.sh        # apply manifests
+k8s-9/status.sh        # check pods are Ready
+</code></pre>
+<h3 id="accessing-the-cluster">Accessing the cluster</h3>
+<p>The nginx ingress exposes the QPs on <code>NodePort 30080</code>:</p>
+<pre><code class="language-bash">curl http://&lt;any-node-ip&gt;:30080/health
+aws --endpoint-url=http://&lt;any-node-ip&gt;:30080 s3 ls
+</code></pre>
+<h2 id="accessing-the-api">Accessing the API</h2>
+<p>The Query Processors expose an S3-compatible API on ports <code>9001</code>, <code>9002</code>, and <code>9003</code>. You can point any S3 client to these endpoints.</p>
+<p><strong>Example Health Check:</strong></p>
+<pre><code class="language-bash">curl http://localhost:9001/health
+# Response: &quot;API Gateway is healthy!&quot;
+</code></pre>
+<p><strong>AWS CLI Configuration:</strong>
+To use the AWS CLI with KoopDB, configure a profile or pass endpoints explicitly:</p>
+<pre><code class="language-bash">aws --endpoint-url=http://localhost:9001 s3 mb s3://my-bucket
+aws --endpoint-url=http://localhost:9001 s3 cp test-file.txt s3://my-bucket/
+aws --endpoint-url=http://localhost:9001 s3 ls s3://my-bucket/
+</code></pre>
+<p>Note: Authentication is currently disabled, so any credentials will suffice.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

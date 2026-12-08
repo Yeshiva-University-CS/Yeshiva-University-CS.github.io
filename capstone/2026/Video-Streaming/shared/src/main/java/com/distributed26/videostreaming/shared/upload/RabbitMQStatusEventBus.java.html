@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">shared</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">shared</a> / <a href="index.html">upload</a> / <span>RabbitMQStatusEventBus.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">214 lines · 9.2 KB · <a href="RabbitMQStatusEventBus.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.shared.upload;
+
+import com.distributed26.videostreaming.shared.upload.events.JobEvent;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rabbitmq.client.BuiltinExchangeType;
+import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.Connection;
+import com.rabbitmq.client.ConnectionFactory;
+import com.rabbitmq.client.DeliverCallback;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import com.distributed26.videostreaming.shared.upload.events.UploadFailedEvent;
+import com.distributed26.videostreaming.shared.upload.events.NodeStatusEvent;
+
+/**
+ * RabbitMQ-backed bus for status/progress events. This is the queue path used
+ * by the UI, status service, and processing manifest coordination.
+ */
+public class RabbitMQStatusEventBus implements StatusEventBus {
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final Logger LOGGER = LogManager.getLogger(RabbitMQStatusEventBus.class);
+
+    private final Connection connection;
+    private final Channel channel;
+    private final String exchange;
+    private final String consumerQueueName;
+    private final String failureQueueName;
+    private final Map&lt;String, List&lt;JobEventListener&gt;&gt; listenersByJobId = new ConcurrentHashMap&lt;&gt;();
+    private final List&lt;JobEventListener&gt; globalListeners = new CopyOnWriteArrayList&lt;&gt;();
+
+    public static RabbitMQStatusEventBus fromEnv() {
+        return new RabbitMQStatusEventBus(RabbitMQBusConfig.fromEnv(), shouldConsumeStatusEvents());
+    }
+
+    public RabbitMQStatusEventBus(RabbitMQBusConfig config, boolean consumeStatus) {
+        this.exchange = Objects.requireNonNull(config.exchange(), &quot;exchange is null&quot;);
+        RabbitMQResources resources = RabbitMQRetrySupport.retry(
+                &quot;initialize RabbitMQ status event bus&quot;,
+                () -&gt; {
+                    ConnectionFactory factory = config.createConnectionFactory();
+                    Connection connection = factory.newConnection(&quot;upload-status-event-bus&quot;);
+                    try {
+                        Channel channel = connection.createChannel();
+                        channel.exchangeDeclare(this.exchange, BuiltinExchangeType.TOPIC, true);
+                        return new RabbitMQResources(connection, channel);
+                    } catch (IOException | RuntimeException e) {
+                        try {
+                            connection.close();
+                        } catch (Exception closeError) {
+                            LOGGER.warn(&quot;Failed to close RabbitMQ connection after status bus init error&quot;, closeError);
+                        }
+                        throw e;
+                    }
+                }
+        );
+        this.connection = resources.connection();
+        this.channel = resources.channel();
+
+        try {
+            if (consumeStatus) {
+                this.consumerQueueName = declareConsumerQueue(config);
+                channel.queueBind(this.consumerQueueName, this.exchange, config.statusBinding());
+                channel.queueBind(this.consumerQueueName, this.exchange, &quot;upload.cluster.*&quot;);
+                startConsumer(this.consumerQueueName);
+                this.failureQueueName = declareFailureQueue(config);
+                if (this.failureQueueName != null) {
+                    channel.queueBind(this.failureQueueName, this.exchange, config.failureBinding());
+                    startConsumer(this.failureQueueName);
+                }
+            } else {
+                this.consumerQueueName = null;
+                this.failureQueueName = null;
+                LOGGER.info(&quot;Status event consumer disabled for {}&quot;, this.exchange);
+            }
+        } catch (IOException e) {
+            throw new RuntimeException(&quot;Failed to initialize RabbitMQStatusEventBus&quot;, e);
+        }
+    }
+
+    @Override
+    public void publish(JobEvent event) {
+        Objects.requireNonNull(event, &quot;event is null&quot;);
+        try {
+            byte[] body = OBJECT_MAPPER.writeValueAsBytes(event);
+            if (event instanceof NodeStatusEvent) {
+                String routingKey = &quot;upload.cluster.node_status&quot;;
+                LOGGER.debug(&quot;Publishing cluster node status event&quot;);
+                channel.basicPublish(exchange, routingKey, null, body);
+            } else {
+                String routingKey = &quot;upload.status.&quot; + event.getJobId();
+                LOGGER.debug(&quot;Publishing status event jobId={} type={}&quot;,
+                        event.getJobId(), RabbitMQStatusEventCodec.describeEventType(event));
+                channel.basicPublish(exchange, routingKey, null, body);
+                if (event instanceof UploadFailedEvent) {
+                    channel.basicPublish(exchange, &quot;upload.failure&quot;, null, body);
+                }
+            }
+        } catch (IOException e) {
+            throw new RuntimeException(&quot;Failed to publish status event&quot;, e);
+        }
+    }
+
+    @Override
+    public void subscribe(String jobId, JobEventListener listener) {
+        Objects.requireNonNull(jobId, &quot;jobId is null&quot;);
+        Objects.requireNonNull(listener, &quot;listener is null&quot;);
+        listenersByJobId.computeIfAbsent(jobId, key -&gt; new CopyOnWriteArrayList&lt;&gt;()).add(listener);
+    }
+
+    @Override
+    public void unsubscribe(String jobId, JobEventListener listener) {
+        Objects.requireNonNull(jobId, &quot;jobId is null&quot;);
+        Objects.requireNonNull(listener, &quot;listener is null&quot;);
+        List&lt;JobEventListener&gt; listeners = listenersByJobId.get(jobId);
+        if (listeners == null) {
+            return;
+        }
+        listeners.remove(listener);
+        if (listeners.isEmpty()) {
+            listenersByJobId.remove(jobId, listeners);
+        }
+    }
+
+    @Override
+    public void subscribeAll(JobEventListener listener) {
+        Objects.requireNonNull(listener, &quot;listener is null&quot;);
+        globalListeners.add(listener);
+    }
+
+    private void startConsumer(String queueName) throws IOException {
+        DeliverCallback callback = (consumerTag, delivery) -&gt; {
+            String json = new String(delivery.getBody(), StandardCharsets.UTF_8);
+            try {
+                JsonNode node = OBJECT_MAPPER.readTree(json);
+                String jobId = node.path(&quot;jobId&quot;).asText(null);
+                if (jobId == null || jobId.isBlank()) {
+                    return;
+                }
+                JobEvent event = RabbitMQStatusEventCodec.toEvent(node);
+                LOGGER.debug(&quot;Dispatching status event jobId={} type={}&quot;,
+                        jobId, RabbitMQStatusEventCodec.describeEventType(event));
+                for (JobEventListener global : globalListeners) {
+                    global.onEvent(event);
+                }
+                List&lt;JobEventListener&gt; listeners = listenersByJobId.get(jobId);
+                if (listeners == null) {
+                    return;
+                }
+                for (JobEventListener listener : listeners) {
+                    listener.onEvent(event);
+                }
+            } catch (Exception e) {
+                LOGGER.warn(&quot;Failed to consume status event payload={}&quot;, json, e);
+            }
+        };
+        channel.basicConsume(queueName, true, callback, consumerTag -&gt; {});
+    }
+
+    private String declareConsumerQueue(RabbitMQBusConfig config) throws IOException {
+        if (shouldUseReplicaStatusQueue()) {
+            String queueName = channel.queueDeclare(&quot;&quot;, false, true, true, null).getQueue();
+            LOGGER.info(&quot;Declared replica-local status queue={} exchange={}&quot;, queueName, exchange);
+            return queueName;
+        }
+        channel.queueDeclare(config.statusQueue(), true, false, false,
+                Map.of(&quot;x-queue-type&quot;, &quot;quorum&quot;));
+        return config.statusQueue();
+    }
+
+    private String declareFailureQueue(RabbitMQBusConfig config) throws IOException {
+        if (!shouldUseReplicaFailureQueue()) {
+            return null;
+        }
+        String queueName = channel.queueDeclare(&quot;&quot;, false, true, true, null).getQueue();
+        LOGGER.info(&quot;Declared replica-local failure queue={} exchange={}&quot;, queueName, exchange);
+        return queueName;
+    }
+
+    private static boolean shouldConsumeStatusEvents() {
+        String mode = System.getenv(&quot;SERVICE_MODE&quot;);
+        return &quot;status&quot;.equalsIgnoreCase(mode)
+                || &quot;processing&quot;.equalsIgnoreCase(mode)
+                || &quot;upload&quot;.equalsIgnoreCase(mode);
+    }
+
+    private static boolean shouldUseReplicaStatusQueue() {
+        String mode = System.getenv(&quot;SERVICE_MODE&quot;);
+        return &quot;status&quot;.equalsIgnoreCase(mode)
+                || &quot;upload&quot;.equalsIgnoreCase(mode);
+    }
+
+    private static boolean shouldUseReplicaFailureQueue() {
+        String mode = System.getenv(&quot;SERVICE_MODE&quot;);
+        return &quot;processing&quot;.equalsIgnoreCase(mode);
+    }
+
+    @Override
+    public void close() throws Exception {
+        if (channel != null &amp;&amp; channel.isOpen()) {
+            channel.close();
+        }
+        if (connection != null &amp;&amp; connection.isOpen()) {
+            connection.close();
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

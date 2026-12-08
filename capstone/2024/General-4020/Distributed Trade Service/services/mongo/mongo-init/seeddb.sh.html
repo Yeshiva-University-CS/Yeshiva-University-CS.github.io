@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../index.html">
+                    <img src="../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../index.html">2024 archive</a> / <a href="../../../../index.html">General-4020</a> / <a href="../../../index.html">Distributed Trade Service</a> / <a href="../../index.html">services</a> / <a href="../index.html">mongo</a> / <a href="index.html">mongo-init</a> / <span>seeddb.sh</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">53 lines · 2.0 KB · <a href="seeddb.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/bin/bash
+# MongoDB credentials and connection parameters
+MONGO_HOST=&quot;localhost&quot;  # Set to your MongoDB host address
+MONGO_PORT=&quot;27017&quot;      # Set to your MongoDB port
+USERNAME=&quot;isigutt&quot;
+PASSWORD=&quot;REDACTED&quot;
+AUTH_DB=&quot;admin&quot;
+
+# MongoDB databases and collection
+DATABASE_COMMAND=&quot;CommandDB&quot;
+DATABASE_QUERY=&quot;QueryDB&quot;
+COLLECTION=&quot;stockInventory&quot;
+STAGE_COLLECTION=&quot;stageStockInventory&quot;
+CSV_FILE_PATH=&quot;/docker-entrypoint-initdb.d/stockInventory.csv&quot;
+
+# MongoDB command to create or modify collection with validation
+VALIDATION_RULE=&#x27;{
+   validator: {
+      $jsonSchema: {
+         bsonType: &quot;object&quot;,
+         required: [&quot;quantity&quot;],
+         properties: {
+            quantity: {
+               bsonType: &quot;int&quot;,
+               minimum: 0,
+               description: &quot;must be an integer and cannot be negative&quot;
+            }
+         }
+      }
+   }
+}&#x27;
+
+# Function to setup collection with validation
+setup_collection_validation() {
+    db=$1
+    echo &quot;Setting up validation for $db.$COLLECTION...&quot;
+    mongosh --host $MONGO_HOST --port $MONGO_PORT -u $USERNAME -p $PASSWORD --authenticationDatabase $AUTH_DB --eval &quot;db = db.getSiblingDB(&#x27;$db&#x27;); db.createCollection(&#x27;$COLLECTION&#x27;, $VALIDATION_RULE);&quot; || mongo --host $MONGO_HOST --port $MONGO_PORT -u $USERNAME -p $PASSWORD --authenticationDatabase $AUTH_DB --eval &quot;db = db.getSiblingDB(&#x27;$db&#x27;); db.runCommand({collMod: &#x27;$COLLECTION&#x27;, $VALIDATION_RULE});&quot;
+}
+
+
+# Set up validation rules for both databases
+setup_collection_validation $DATABASE_COMMAND
+setup_collection_validation $DATABASE_QUERY
+
+# Import stock inventory data from CSV file to CommandDB
+mongoimport --username=$USERNAME --password=$PASSWORD --authenticationDatabase=$AUTH_DB --db=$DATABASE_COMMAND --collection=$COLLECTION --type=csv --file=$CSV_FILE_PATH --headerline
+
+# Import stock inventory data from CSV file to QueryDB
+mongoimport --username=$USERNAME --password=$PASSWORD --authenticationDatabase=$AUTH_DB --db=$DATABASE_QUERY --collection=$COLLECTION --type=csv --file=$CSV_FILE_PATH --headerline
+
+
+
+echo &quot;Data import completed.&quot;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../main.js"></script>
+</body>
+
+</html>

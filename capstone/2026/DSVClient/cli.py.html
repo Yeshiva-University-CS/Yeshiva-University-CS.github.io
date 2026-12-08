@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DSVClient · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DSVClient from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DSVClient · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DSVClient from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2026 archive</a> / <a href="index.html">DSVClient</a> / <span>cli.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DSVClient" target="_blank" rel="noopener">S26-Distributed-Capstone/DSVClient</a>, commit <code>e68f9189914a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">496 lines · 14.9 KB · <a href="cli.py">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;Distributed Secrets Vault command-line client.
+
+Examples::
+
+    dsvc ping
+    dsvc login my-user
+    dsvc create my-secret value
+    dsvc get my-secret
+    dsvc get my-secret --all
+    dsvc get my-secret --version 2
+    dsvc env secrets.env
+    dsvc --script commands.txt
+&quot;&quot;&quot;
+
+import argparse
+import json
+import sys
+from typing import Optional
+
+from client import Client, ClientException
+from config import is_configured, is_logged_in, load_config, save_config
+
+COMMAND_USAGE: dict[str, str] = {
+    &quot;help&quot;: &quot;help, -h, --help&quot;,
+    &quot;ping&quot;: &quot;ping&quot;,
+    &quot;login&quot;: &quot;login &lt;username&gt;&quot;,
+    &quot;logout&quot;: &quot;logout&quot;,
+    &quot;create&quot;: &quot;create &lt;secretName&gt; &lt;secretValue&gt;&quot;,
+    &quot;get&quot;: &quot;get &lt;secretName&gt; [--version &lt;versionNumber&gt; | --all]&quot;,
+    &quot;update&quot;: &quot;update &lt;secretName&gt; &lt;updatedValue&gt;&quot;,
+    &quot;delete&quot;: &quot;delete &lt;secretName&gt;&quot;,
+    &quot;env&quot;: &quot;env &lt;envFile&gt;&quot;,
+}
+
+COMMAND_ARGC: dict[str, int] = {
+    &quot;help&quot;: 1,
+    &quot;ping&quot;: 1,
+    &quot;login&quot;: 2,
+    &quot;logout&quot;: 1,
+    &quot;create&quot;: 3,
+    &quot;get&quot;: -1,  # Variable arguments: 2, 3 (--all), or 4 (--version &lt;version&gt;)
+    &quot;update&quot;: 3,
+    &quot;delete&quot;: 2,
+    &quot;env&quot;: 2,
+}
+
+COMMAND_DESCRIPTIONS: dict[str, tuple[str, str]] = {
+    &quot;help&quot;: (&quot;Show this help message and exit.&quot;, &quot;dsvc help&quot;),
+    &quot;ping&quot;: (&quot;Check server connectivity.&quot;, &quot;dsvc ping&quot;),
+    &quot;login&quot;: (&quot;Store the username and start a session.&quot;, &quot;dsvc login my-user&quot;),
+    &quot;logout&quot;: (&quot;Clear the stored username and end the session.&quot;, &quot;dsvc logout&quot;),
+    &quot;create&quot;: (&quot;Create a secret.&quot;, &quot;dsvc create db-password hunter2&quot;),
+    &quot;get&quot;: (
+        &quot;Retrieve a secret value (current version by default).&quot;,
+        &quot;dsvc get db-password&quot;,
+    ),
+    &quot;update&quot;: (&quot;Update an existing secret value.&quot;, &quot;dsvc update db-password new-value&quot;),
+    &quot;delete&quot;: (&quot;Delete a secret.&quot;, &quot;dsvc delete db-password&quot;),
+    &quot;env&quot;: (&quot;Process a .env file of secret operations.&quot;, &quot;dsvc env secrets.env&quot;),
+}
+
+NO_LOGIN_REQUIRED = {&quot;help&quot;, &quot;login&quot;, &quot;logout&quot;, &quot;ping&quot;}
+NO_SERVER_REQUIRED = {&quot;help&quot;, &quot;login&quot;, &quot;logout&quot;}
+
+
+# ---------------------------------------------------------------------------
+# Command runners
+# ---------------------------------------------------------------------------
+
+
+def _run_ping(client: Client) -&gt; None:
+    response = client.ping()
+    _print_http_response(response)
+
+
+def _run_create(client: Client, args: list[str], username: str) -&gt; None:
+    response = client.create_secret(args[1], args[2], username)
+    _print_http_response(response)
+
+
+def _parse_get_options(args: list[str]) -&gt; tuple[str, Optional[str]]:
+    &quot;&quot;&quot;Parse get command options.
+
+    Returns: (secret_name, option_value)
+    - option_value is None for current version
+    - option_value is &quot;all&quot; for all versions
+    - option_value is the version number for a specific version
+    &quot;&quot;&quot;
+    secret_name = args[1]
+
+    if len(args) == 2:
+        # get &lt;secretName&gt;
+        return secret_name, None
+    elif len(args) == 3 and args[2] == &quot;--all&quot;:
+        # get &lt;secretName&gt; --all
+        return secret_name, &quot;all&quot;
+    elif len(args) == 4 and args[2] == &quot;--version&quot;:
+        # get &lt;secretName&gt; --version &lt;versionNumber&gt;
+        return secret_name, args[3]
+    else:
+        return &quot;&quot;, None  # Invalid
+
+
+def _run_get(client: Client, args: list[str], username: str) -&gt; None:
+    secret_name, option_value = _parse_get_options(args)
+
+    if secret_name is None:
+        _print_invalid_parameters(&quot;get&quot;, COMMAND_USAGE[&quot;get&quot;])
+        return
+
+    try:
+        if option_value is None:
+            # Get current version
+            response = client.get_secret(secret_name, username)
+        elif option_value == &quot;all&quot;:
+            # Get all versions
+            response = client.get_all_secret_versions(secret_name, username)
+        else:
+            # Get specific version
+            response = client.get_secret_version(secret_name, option_value, username)
+
+        _print_http_response(response)
+    except ClientException as exc:
+        _print_request_failure(exc)
+
+
+def _run_update(client: Client, args: list[str], username: str) -&gt; None:
+    response = client.update_secret(args[1], args[2], username)
+    _print_http_response(response)
+
+
+def _run_delete(client: Client, args: list[str], username: str) -&gt; None:
+    try:
+        client.delete_secret(args[1], username)
+        print(&quot;Delete succeeded (HTTP 204 No Content).&quot;)
+    except ClientException as exc:
+        _print_delete_failure(exc)
+
+
+def _run_env(client: Client, args: list[str], username: str) -&gt; None:
+    try:
+        with open(args[1], &quot;r&quot;, encoding=&quot;utf-8&quot;) as fh:
+            env_file_content = fh.read()
+    except OSError as exc:
+        print(f&quot;Error reading .env file: {exc}&quot;, file=sys.stderr)
+        return
+
+    response = client.process_env_file(env_file_content, username)
+    _print_http_response(response)
+
+
+def _run_login(config: dict, args: list[str]) -&gt; dict:
+    if is_logged_in(config):
+        current_user = str(config.get(&quot;username&quot;, &quot;&quot;)).strip()
+        print(f&quot;Already logged in as &#x27;{current_user}&#x27;.&quot;)
+        print(&quot;Please run &#x27;dsvc logout&#x27; before logging in again.&quot;)
+        return config
+
+    username = args[1].strip()
+    if not username:
+        print(&quot;Username cannot be empty.&quot;)
+        return config
+
+    config[&quot;username&quot;] = username
+    save_config(config)
+    print(f&quot;Logged in as &#x27;{username}&#x27;.&quot;)
+    return config
+
+
+def _run_logout(config: dict) -&gt; dict:
+    if not str(config.get(&quot;username&quot;, &quot;&quot;)).strip():
+        print(&quot;You are already logged out.&quot;)
+        return config
+
+    config[&quot;username&quot;] = &quot;&quot;
+    save_config(config)
+    print(&quot;Logged out.&quot;)
+    return config
+
+
+def _requires_login(operation: str) -&gt; bool:
+    return operation not in NO_LOGIN_REQUIRED
+
+
+def _validate_command_arguments(args: list[str]) -&gt; bool:
+    if not args:
+        return False
+    command = args[0].lower()
+    expected_count = COMMAND_ARGC.get(command)
+    if expected_count is None:
+        return True
+    # Special handling for &quot;get&quot; which has variable arguments
+    if expected_count == -1:  # Variable arguments
+        if command == &quot;get&quot;:
+            # get can have 2, 3 (--all), or 4 (--version &lt;version&gt;) arguments
+            if len(args) == 2:
+                return True  # get &lt;secretName&gt;
+            elif len(args) == 3 and args[2] == &quot;--all&quot;:
+                return True  # get &lt;secretName&gt; --all
+            elif len(args) == 4 and args[2] == &quot;--version&quot;:
+                return True  # get &lt;secretName&gt; --version &lt;versionNumber&gt;
+            else:
+                _print_invalid_parameters(command, COMMAND_USAGE[command])
+                return False
+        return True
+    if len(args) == expected_count:
+        return True
+    _print_invalid_parameters(command, COMMAND_USAGE[command])
+    return False
+
+
+def _print_missing_server_configuration() -&gt; None:
+    print(&quot;Server URL is not configured.&quot;)
+    print(
+        &quot;Set &#x27;base_url&#x27; in ~/.dsv_client/config.json or run the installer setup again.&quot;
+    )
+
+
+def _run_command(client: Optional[Client], config: dict, args: list[str]) -&gt; dict:
+    if not args:
+        return config
+    operation = args[0].lower()
+
+    if operation == &quot;help&quot;:
+        if not _validate_command_arguments(args):
+            return config
+        _print_usage()
+        return config
+
+    if operation == &quot;login&quot;:
+        if not _validate_command_arguments(args):
+            return config
+        return _run_login(config, args)
+    if operation == &quot;logout&quot;:
+        if not _validate_command_arguments(args):
+            return config
+        return _run_logout(config)
+
+    if not _validate_command_arguments(args):
+        return config
+
+    if _requires_login(operation) and not is_logged_in(config):
+        print(&quot;Please log in first: dsvc login &lt;username&gt;&quot;)
+        return config
+
+    username = str(config.get(&quot;username&quot;, &quot;&quot;)).strip()
+
+    if client is None:
+        print(&quot;Internal error: client is required for this command.&quot;)
+        return config
+
+    try:
+        match operation:
+            case &quot;ping&quot;:
+                _run_ping(client)
+            case &quot;create&quot;:
+                _run_create(client, args, username)
+            case &quot;get&quot;:
+                _run_get(client, args, username)
+            case &quot;update&quot;:
+                _run_update(client, args, username)
+            case &quot;delete&quot;:
+                _run_delete(client, args, username)
+            case &quot;env&quot;:
+                _run_env(client, args, username)
+            case _:
+                print(f&quot;Unknown command: {args[0]}&quot;)
+                print(&quot;Type &#x27;help&#x27; to print commands.&quot;)
+    except ClientException as exc:
+        _print_request_failure(exc)
+    return config
+
+
+# ---------------------------------------------------------------------------
+# Formatting helpers
+# ---------------------------------------------------------------------------
+
+
+def _print_usage() -&gt; None:
+    print(&quot;DSV Client usage&quot;)
+    print()
+    print(&quot;Run one command at a time:&quot;)
+    print(&quot;  dsvc &lt;command&gt; [arguments]&quot;)
+    print()
+    print(&quot;Commands:&quot;)
+    for command in (
+        &quot;help&quot;,
+        &quot;ping&quot;,
+        &quot;login&quot;,
+        &quot;logout&quot;,
+        &quot;create&quot;,
+        &quot;get&quot;,
+        &quot;update&quot;,
+        &quot;delete&quot;,
+        &quot;env&quot;,
+    ):
+        description, example = COMMAND_DESCRIPTIONS[command]
+        print(f&quot;  {COMMAND_USAGE[command]}&quot;)
+        print(f&quot;      {description}&quot;)
+        print(f&quot;      Example: {example}&quot;)
+        # Add additional examples for get command options
+        if command == &quot;get&quot;:
+            print(f&quot;      Get all versions: dsvc get db-password --all&quot;)
+            print(f&quot;      Get specific version: dsvc get db-password --version 2&quot;)
+        print()
+    print(&quot;Batch mode:&quot;)
+    print(&quot;  dsvc --script &lt;file&gt;&quot;)
+    print(&quot;      Run commands from a file, one command per line.&quot;)
+    print(&quot;      Lines starting with &#x27;#&#x27; and empty lines are ignored.&quot;)
+    print()
+    print(&quot;Authentication:&quot;)
+    print(&quot;  - Run &#x27;dsvc login &lt;username&gt;&#x27; before running API commands.&quot;)
+    print(&quot;  - The username is stored in ~/.dsv_client/config.json.&quot;)
+
+
+def _print_invalid_parameters(command: str, expected_usage: str) -&gt; None:
+    print(f&quot;Invalid parameters for &#x27;{command}&#x27;.&quot;)
+    print(f&quot;Expected: {expected_usage}&quot;)
+
+
+def _print_request_failure(exc: ClientException) -&gt; None:
+    if exc.response_body and exc.response_body.strip():
+        _print_http_response(exc.response_body)
+        return
+    print(str(exc))
+
+
+def _print_delete_failure(exc: ClientException) -&gt; None:
+    if exc.status_code &gt; 0:
+        reason = f&quot; {exc.reason}&quot; if exc.reason else &quot;&quot;
+        print(f&quot;Delete failed (HTTP {exc.status_code}{reason}).&quot;)
+        if exc.response_body and exc.response_body.strip():
+            _print_http_response(exc.response_body)
+        return
+
+    print(&quot;Delete failed (request error).&quot;)
+    print(str(exc))
+
+
+def _print_http_response(body: str) -&gt; None:
+    if body and body.strip():
+        print(_extract_response_message(body))
+    else:
+        print(&quot;(no response body)&quot;)
+
+
+def _extract_response_message(body: str) -&gt; str:
+    &quot;&quot;&quot;Return a user-friendly message extracted from a response body.&quot;&quot;&quot;
+    text = body.strip()
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return text
+
+    if isinstance(payload, str):
+        return payload
+
+    if isinstance(payload, dict):
+        if &quot;message&quot; in payload:
+            value = payload.get(&quot;message&quot;)
+            return str(value) if value is not None else &quot;&quot;
+
+        if len(payload) == 1:
+            value = next(iter(payload.values()))
+            if isinstance(value, (str, int, float, bool)) or value is None:
+                return &quot;&quot; if value is None else str(value)
+
+    return text
+
+
+# ---------------------------------------------------------------------------
+# Line parser (handles quoted tokens)
+# ---------------------------------------------------------------------------
+
+
+def _parse_line(line: str) -&gt; list[str]:
+    &quot;&quot;&quot;Split *line* into tokens, respecting single- and double-quoted strings.&quot;&quot;&quot;
+    tokens: list[str] = []
+    current: list[str] = []
+    in_quotes = False
+    quote_char: Optional[str] = None
+
+    for ch in line:
+        if ch in (&#x27;&quot;&#x27;, &quot;&#x27;&quot;) and not in_quotes:
+            in_quotes = True
+            quote_char = ch
+        elif ch == quote_char and in_quotes:
+            in_quotes = False
+            quote_char = None
+        elif ch.isspace() and not in_quotes:
+            if current:
+                tokens.append(&quot;&quot;.join(current))
+                current = []
+        else:
+            current.append(ch)
+
+    if current:
+        tokens.append(&quot;&quot;.join(current))
+
+    return tokens
+
+
+# ---------------------------------------------------------------------------
+# Execution mode
+# ---------------------------------------------------------------------------
+
+
+def _run_script(script_file: str) -&gt; None:
+    &quot;&quot;&quot;Execute commands from *script_file*, one per line.&quot;&quot;&quot;
+    try:
+        with open(script_file, &quot;r&quot;, encoding=&quot;utf-8&quot;) as fh:
+            lines = fh.readlines()
+    except OSError as exc:
+        print(f&quot;Error reading script file: {exc}&quot;, file=sys.stderr)
+        sys.exit(1)
+
+    config = load_config()
+    client: Optional[Client] = None
+
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line or line.startswith(&quot;#&quot;):
+            continue
+
+        args = _parse_line(line)
+        if not args:
+            continue
+
+        operation = args[0].lower()
+        active_client: Optional[Client] = None
+        if operation not in NO_SERVER_REQUIRED:
+            if not is_configured(config):
+                _print_missing_server_configuration()
+                continue
+            if client is None:
+                client = Client(config)
+            active_client = client
+
+        config = _run_command(active_client, config, args)
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+
+def main() -&gt; None:
+    # Check for help command or empty arguments early
+    if len(sys.argv) == 1 or (
+        len(sys.argv) == 2 and sys.argv[1] in (&quot;-h&quot;, &quot;--help&quot;, &quot;help&quot;)
+    ):
+        _print_usage()
+        return
+
+    parser = argparse.ArgumentParser(
+        prog=&quot;dsvc&quot;, description=&quot;Distributed Secrets Vault CLI Client&quot;, add_help=False
+    )
+    parser.add_argument(
+        &quot;--script&quot;,
+        metavar=&quot;FILE&quot;,
+        help=&quot;path to a script file with commands to execute (one per line)&quot;,
+    )
+    parser.add_argument(
+        &quot;command&quot;,
+        nargs=argparse.REMAINDER,
+        help=&quot;command to execute (help, login, logout, ping, create, get, update, delete, env)&quot;,
+    )
+    parsed = parser.parse_args()
+
+    if parsed.script and parsed.command:
+        parser.error(&quot;command arguments cannot be used together with --script&quot;)
+
+    if parsed.script:
+        _run_script(parsed.script)
+        return
+
+    if not parsed.command:
+        parser.print_help()
+        print()
+        _print_usage()
+        return
+
+    config = load_config()
+    client: Optional[Client] = None
+    operation = parsed.command[0].lower()
+    if operation not in NO_SERVER_REQUIRED:
+        if not is_configured(config):
+            _print_missing_server_configuration()
+            return
+        client = Client(config)
+    _run_command(client, config, parsed.command)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

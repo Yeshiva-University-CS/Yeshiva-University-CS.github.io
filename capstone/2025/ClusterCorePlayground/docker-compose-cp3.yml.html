@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">ClusterCorePlayground</a> / <span>docker-compose-cp3.yml</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">144 lines · 3.7 KB · <a href="docker-compose-cp3.yml">View raw file</a></p>
+            <pre class="code-view"><code>version: &#x27;3.9&#x27;
+
+services:
+  etcd:
+    image: bitnami/etcd:latest
+    container_name: etcd
+    environment:
+      - ALLOW_NONE_AUTHENTICATION=yes
+      - ETCD_NAME=cp3
+      # Advertise both the node IP and VIP for client connections
+      - ETCD_ADVERTISE_CLIENT_URLS=http://192.168.8.103:2379,http://192.168.8.200:2379
+      - ETCD_LISTEN_CLIENT_URLS=http://0.0.0.0:2379
+      # Use individual node IPs for peer URLs to ensure uniqueness
+      - ETCD_INITIAL_ADVERTISE_PEER_URLS=http://192.168.8.103:2380
+      - ETCD_LISTEN_PEER_URLS=http://0.0.0.0:2380
+      # Use individual node IPs in the initial cluster configuration
+      - ETCD_INITIAL_CLUSTER=cp1=http://192.168.8.101:2380,cp2=http://192.168.8.102:2380,cp3=http://192.168.8.103:2380
+      - ETCD_INITIAL_CLUSTER_STATE=new
+      - ETCD_INITIAL_CLUSTER_TOKEN=REDACTED
+    ports:
+      - &quot;2379:2379&quot;
+      - &quot;2380:2380&quot;
+    volumes:
+      - etcd-data:/bitnami/etcd
+    networks:
+      - app-network
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    restart: always
+    ports:
+      - &quot;5672:5672&quot;  # RabbitMQ default port
+      - &quot;15672:15672&quot;  # RabbitMQ management UI
+    networks:
+      - app-network
+
+  api-gateway:
+    image: alinzer1/clustercore:latest
+    container_name: api-gateway
+    hostname: ${HOSTNAME}
+    depends_on:
+      - etcd
+      - rabbitmq
+      - config-service
+    ports:
+      - 8001:80
+    environment:
+      # - RABBITMQ_HOST=rabbitmq
+      - CP_IP=192.168.8.200
+      - HOST=0.0.0.0
+      - PORT=80
+    networks:
+      - app-network
+    pull_policy: always
+    command: [&quot;python&quot;, &quot;api_gateway/api_gateway.py&quot;]
+
+  config-service:
+    image: alinzer1/clustercore:latest
+    container_name: config-service
+    environment:
+      - HOST=0.0.0.0
+      - PORT=80
+    ports:
+      - 8002:80
+    networks:
+      - app-network
+    pull_policy: always
+    command: [&quot;python&quot;, &quot;configuration_service/configuration_service.py&quot;]
+
+  cp-heartbeat:
+    image: alinzer1/clustercore:latest
+    container_name: cp-heartbeat
+    depends_on:
+      - etcd
+    environment:
+      - HOST=0.0.0.0
+      - PORT=80
+      - CP_IP=192.168.8.200
+      - STORAGE=etcd
+    ports:
+      - 8003:80
+    networks:
+      - app-network
+    pull_policy: always
+    command: [&quot;python&quot;, &quot;heartbeat_system/cluster_manager_heartbeat.py&quot;, &quot;--storage&quot;, &quot;etcd&quot;]
+
+  haproxy:
+    image: haproxy:latest
+    container_name: haproxy
+    restart: unless-stopped
+    ports:
+      - &quot;80:80&quot;
+      - &quot;8404:8404&quot;  # For stats page
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks:
+      - app-network
+    depends_on:
+      - api-gateway
+      - config-service
+      - cp-heartbeat
+      - dashboard
+
+  dashboard:
+    image: alinzer1/clustercore:latest
+    container_name: dashboard
+    depends_on:
+      - etcd
+      - rabbitmq  # Added dependency on rabbitmq
+    environment:
+      - ETCD_HOST=192.168.8.200
+      - ETCD_PORT=2379
+      - HOST=0.0.0.0
+      - PORT=8501
+      - RABBITMQ_HOST=rabbitmq  # RabbitMQ hostname (container name)
+      - QUEUE_NAME=message_queue  # Queue name as used in your MetricsDataManager
+    ports:
+      - 8501:8501
+    networks:
+      - app-network
+    pull_policy: always
+    command: [&quot;streamlit&quot;, &quot;run&quot;, &quot;dashboard/dashboard.py&quot;, &quot;--server.port=8501&quot;, &quot;--server.address=0.0.0.0&quot;, &quot;--server.baseUrlPath=/dashboard&quot;] 
+
+  keepalived:
+    image: osixia/keepalived:2.0.20
+    container_name: keepalived
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_BROADCAST
+      - NET_RAW
+    volumes:
+      - ./keepalived/cp3/keepalived.conf:/usr/local/etc/keepalived/keepalived.conf:ro
+    environment:
+      - KEEPALIVED_INTERFACE=enp0s31f6
+      - KEEPALIVED_CONFIG_FILE=/keepalived.conf
+
+volumes:
+  etcd-data:
+
+networks:
+  app-network:
+    driver: bridge
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

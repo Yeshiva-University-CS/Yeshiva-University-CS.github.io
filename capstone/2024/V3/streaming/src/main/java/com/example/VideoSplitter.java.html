@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V3 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V3 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../index.html">
+                    <img src="../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../index.html">V3</a> / <a href="../../../../../index.html">streaming</a> / <a href="../../../../index.html">src</a> / <a href="../../../index.html">main</a> / <a href="../../index.html">java</a> / <a href="../index.html">com</a> / <a href="index.html">example</a> / <span>VideoSplitter.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V3</code>, commit <code>0c206260bc18</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">118 lines · 5.1 KB · <a href="VideoSplitter.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.example;
+
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
+import java.io.IOException;
+
+import com.github.kokorin.jaffree.ffmpeg.FFmpeg;
+import com.github.kokorin.jaffree.ffmpeg.FFmpegResult;
+import com.github.kokorin.jaffree.ffmpeg.UrlInput;
+import com.github.kokorin.jaffree.ffmpeg.UrlOutput;
+
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+
+public class VideoSplitter {
+    public void partitionVideo(File video, int partitionDuration) {
+        Path videoPath = video.toPath();
+
+        // Extracting file extension manually
+        String fileName = videoPath.getFileName().toString();
+        String extension = &quot;&quot;;
+        int i = fileName.lastIndexOf(&#x27;.&#x27;);
+        if (i &gt; 0) {
+            extension = fileName.substring(i + 1);
+        }
+        String keyFrameExpression = &quot;expr:gte(t,n_forced*&quot; + partitionDuration + &quot;)&quot;;
+        // Use the current working directory if getParent() is null
+        Path outputDir = videoPath.getParent() != null ? videoPath.getParent() : Paths.get(&quot;&quot;);
+        String outputPattern = outputDir.resolve(&quot;segment_%03d.&quot; + extension).toString();
+
+        // Specify the path for the manifest file
+        String manifestFileName = &quot;manifest.m3u8&quot;; // Example for an HLS playlist
+        Path manifestFilePath = outputDir.resolve(manifestFileName);
+
+        FFmpegResult result = FFmpeg.atPath()
+                .addInput(UrlInput.fromPath(videoPath))
+                .addOutput(UrlOutput.toPath(Paths.get(outputPattern))
+                        .addArguments(&quot;-f&quot;, &quot;segment&quot;)
+                        .addArguments(&quot;-segment_time&quot;, String.valueOf(partitionDuration))
+                        .addArguments(&quot;-reset_timestamps&quot;, &quot;1&quot;) // Reset timestamps to start from 0 for each segment
+                        .addArguments(&quot;-c&quot;, &quot;copy&quot;)) // Copy codecs to prevent re-encoding issues
+                        .addArguments(&quot;-force_key_frames&quot;, keyFrameExpression)
+                        .addArguments(&quot;-segment_list&quot;, manifestFilePath.toString())
+                        .addArguments(&quot;-segment_list_type&quot;, &quot;m3u8&quot;)// Example, for HLS format
+                .execute();
+    }
+
+       public void updateManifest(String inputManifestFile, String newFilePath, String folderPath) {
+        try (BufferedReader reader = new BufferedReader(new FileReader(inputManifestFile));
+             BufferedWriter writer = new BufferedWriter(new FileWriter(folderPath + newFilePath + &quot;.m3u8&quot;))) {
+
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith(&quot;segment&quot;)) {
+                    // Extract segment file name
+                    String[] parts = line.split(&quot;,&quot;);
+                    String segmentFileName = parts[0].trim();
+                    String withoutext = segmentFileName.substring(0, segmentFileName.indexOf(&quot;.&quot;));
+                    // Replace segment file name with new file path and change extension to .hls
+                    String newLine = newFilePath +&quot;/&quot; + withoutext + &quot;.ts&quot;;
+                    writer.write(newLine);
+                    writer.newLine();
+                } else {
+                    // Copy non-segment lines as is
+                    writer.write(line);
+                    writer.newLine();
+                }
+            }
+        } catch (IOException e) {
+            // TODO Auto-generated catch block
+            e.printStackTrace();
+        }
+    }
+
+    public  void generateMasterManifest(String outputDirectory) {
+        String outputPath = outputDirectory + &quot;master_playlist.m3u8&quot;;
+        try {
+            FileWriter writer = new FileWriter(outputPath);
+
+            // Write the header
+            writer.write(&quot;#EXTM3U\n&quot;);
+            writer.write(&quot;#EXT-X-VERSION:3\n&quot;);
+            writer.write(&quot;#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=854x480\n&quot;);
+            writer.write(&quot;480p.m3u8\n&quot;);
+            writer.write(&quot;#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720\n&quot;);
+            writer.write(&quot;720p.m3u8\n&quot;);
+            writer.write(&quot;#EXT-X-STREAM-INF:BANDWIDTH=2800000,RESOLUTION=1920x1080\n&quot;);
+            writer.write(&quot;1080p.m3u8\n&quot;);
+
+            writer.close();
+            System.out.println(&quot;Master HLS manifest file generated successfully.&quot;);
+        } catch (IOException e) {
+            System.err.println(&quot;Error writing to file: &quot; + e.getMessage());
+        }
+    }
+    
+    public static void main(String[] args) {
+        VideoSplitter transcoder = new VideoSplitter();
+        String folderPath = &quot;streaming/src/main/resources/example hls files/warehouse13/&quot;;
+        String filePath = folderPath + &quot;Warehouse.13.S03E02.720p.HDTV.x264.ts&quot;;
+        
+        transcoder.partitionVideo(new File(filePath), 6);
+        transcoder.generateMasterManifest(folderPath);
+        List&lt;String&gt; resolutions  = new ArrayList&lt;&gt;();
+        resolutions.add(&quot;480p&quot;);
+        resolutions.add(&quot;720p&quot;);
+        resolutions.add(&quot;1080p&quot;);
+        for (String resolution : resolutions) {
+            transcoder.updateManifest(folderPath+&quot;manifest.m3u8&quot;, resolution, folderPath);
+        }
+    }
+
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,15 @@
+-- To run the kafka docker compose
+docker-compose up -d
+
+-- To run command in a docker container prefix command with:
+docker exec <container name>
+
+-- CREATE TOPIC
+kafka-topics --create --topic <topic name> --bootstrap-server localhost:9092
+
+
+-- LISTEN TO MESSAGES
+kafka-console-consumer --topic MarketValueTopic --from-beginning --bootstrap-server localhost:9092
+
+-- Create MESSAGES
+ kafka-console-producer --topic PriceTopic --bootstrap-server localhost:9092 --property "parse.key=true" --property "key.separator=:"

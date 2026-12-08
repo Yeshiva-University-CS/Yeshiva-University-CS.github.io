@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">KoopDB-Object-Store</a> / <span>scope.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="scope.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="project-scope">Project Scope</h1>
+<h2 id="in-scope">In Scope</h2>
+<p>The KoopDB project focuses on building a <strong>distributed, fault-tolerant object storage system</strong> compatible with a subset of the Amazon S3 API. The primary goals are to demonstrate advanced distributed systems concepts such as erasure coding, consensus-based metadata management, and high availability.</p>
+<h3 id="core-features">Core Features</h3>
+<ul>
+<li><strong>S3 Compatibility:</strong> Support for standard S3 tools (like AWS CLI and SDKs) for fundamental operations.</li>
+<li><strong>Distributed Architecture:</strong> A horizontally scaled cluster of Query Processors (stateless gateways) and Storage Nodes, with no single coordinator on the data path.</li>
+<li><strong>Fault Tolerance:</strong> Data is sharded using <strong>Reed-Solomon erasure coding</strong>, allowing the system to survive node failures without data loss.</li>
+<li><strong>Metadata Management:</strong> Centralized, consistent metadata storage using <strong>Etcd</strong> to manage partition maps.</li>
+<li><strong>Multipart Uploads:</strong> Support for uploading large objects in parts, reassembled upon completion.</li>
+</ul>
+<h3 id="supported-operations">Supported Operations</h3>
+<ul>
+<li><strong>Buckets:</strong> Create, Delete, List, Head, List Buckets.</li>
+<li><strong>Objects:</strong> Put, Get, Head, Delete.</li>
+<li><strong>Multipart:</strong> Initiate, Upload Part, Complete, Abort.</li>
+</ul>
+<h2 id="out-of-scope">Out of Scope</h2>
+<p>While KoopDB mimics S3, it is not a full replacement. The following features are explicitly out of scope for this version:</p>
+<ul>
+<li><strong>Repartitioning/moving data</strong>: While repartitioning and moving data around is essential for scalability, we are not doing this here due to project complexity. The data model supports it in principle — partitions are virtual and the partition→erasure-set mapping is held in Etcd — but the runtime path for dynamic reconfiguration (data movement, live re-routing on watch events) is not implemented.</li>
+<li><strong>Authentication/Authorization:</strong> No IAM, ACLs, or signed URL validation (access is open/anonymous).</li>
+<li><strong>Advanced S3 Features:</strong> Object Versioning, Lifecycle Policies, Server-Side Encryption, Object Tagging, BitTorrent support.</li>
+<li><strong>HTTPS/TLS:</strong> Traffic is currently HTTP-only.</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

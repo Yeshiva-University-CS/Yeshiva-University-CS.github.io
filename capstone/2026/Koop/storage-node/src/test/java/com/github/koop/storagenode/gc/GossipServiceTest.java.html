@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">storage-node</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">storagenode</a> / <a href="index.html">gc</a> / <span>GossipServiceTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">107 lines · 3.7 KB · <a href="GossipServiceTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.storagenode.gc;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.util.Set;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.github.koop.common.pubsub.MemoryPubSub;
+import com.github.koop.common.pubsub.PubSubClient;
+import com.github.koop.storagenode.db.Database;
+import com.github.koop.storagenode.db.RocksDbStorageStrategy;
+
+/**
+ * Verifies that two GossipService instances sharing a PubSub bus converge on a
+ * global watermark equal to the minimum of their local minimums.
+ */
+public class GossipServiceTest {
+
+    private static final int PARTITION = 3;
+
+    @TempDir
+    Path dirA;
+    @TempDir
+    Path dirB;
+
+    private RocksDbStorageStrategy stratA;
+    private RocksDbStorageStrategy stratB;
+    private Database dbA;
+    private Database dbB;
+    private PubSubClient bus;
+    private GossipService gossipA;
+    private GossipService gossipB;
+    private PartitionWatermarks wmA;
+    private PartitionWatermarks wmB;
+
+    @BeforeEach
+    public void setup() throws Exception {
+        stratA = new RocksDbStorageStrategy(dirA.resolve(&quot;db&quot;).toAbsolutePath().toString());
+        stratB = new RocksDbStorageStrategy(dirB.resolve(&quot;db&quot;).toAbsolutePath().toString());
+        dbA = new Database(stratA);
+        dbB = new Database(stratB);
+
+        bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+
+        wmA = new PartitionWatermarks();
+        wmB = new PartitionWatermarks();
+        ActiveReadTracker readsA = new ActiveReadTracker();
+        ActiveReadTracker readsB = new ActiveReadTracker();
+
+        gossipA = new GossipService(&quot;A&quot;, dbA, readsA, wmA, bus,
+                ignored -&gt; Set.of(PARTITION), 60_000L);
+        gossipB = new GossipService(&quot;B&quot;, dbB, readsB, wmB, bus,
+                ignored -&gt; Set.of(PARTITION), 60_000L);
+    }
+
+    @AfterEach
+    public void teardown() throws Exception {
+        dbA.close();
+        dbB.close();
+        bus.close();
+    }
+
+    @Test
+    public void gossipConvergesToMinOfPeers() throws Exception {
+        // A has progressed to seq=100, B is still at 30.
+        dbA.putItem(&quot;bkt/x&quot;, PARTITION, 100L, &quot;rA&quot;, 0L);
+        dbB.putItem(&quot;bkt/y&quot;, PARTITION, 30L, &quot;rB&quot;, 0L);
+
+        // Both nodes need to be subscribed to the shared cluster topic before either
+        // broadcasts payloads the other should see. MemoryPubSub only delivers to
+        // existing subscribers, so we tick twice: round 1 sets up subscriptions,
+        // round 2 exchanges payloads each side will actually receive.
+        gossipA.tick();
+        gossipB.tick();
+        gossipA.tick();
+        gossipB.tick();
+
+        assertTrue(wmA.watermarkFor(PARTITION, 60_000L).isPresent());
+        assertEquals(30L, wmA.watermarkFor(PARTITION, 60_000L).getAsLong());
+        assertTrue(wmB.watermarkFor(PARTITION, 60_000L).isPresent());
+        assertEquals(30L, wmB.watermarkFor(PARTITION, 60_000L).getAsLong());
+    }
+
+    @Test
+    public void activeReadLowersLocalMinimum() throws Exception {
+        dbA.putItem(&quot;bkt/z&quot;, PARTITION, 100L, &quot;rA&quot;, 0L);
+
+        ActiveReadTracker readsA = new ActiveReadTracker();
+        PartitionWatermarks wmA2 = new PartitionWatermarks();
+        GossipService gA = new GossipService(&quot;A2&quot;, dbA, readsA, wmA2, bus,
+                ignored -&gt; Set.of(PARTITION), 60_000L);
+
+        try (var ignored = readsA.begin(PARTITION, 42L)) {
+            gA.tick();
+        }
+
+        // Even though A&#x27;s partition seq is 100, the active read pins min to 42.
+        assertEquals(42L, wmA2.watermarkFor(PARTITION, 60_000L).getAsLong());
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>dashboard · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="dashboard · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../index.html">
+                    <img src="../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../index.html">2025 archive</a> / <a href="../../../../repo-files.html">dashboard</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">components</a> / <a href="../index.html">form</a> / <a href="index.html">form-elements</a> / <span>DropZone.tsx</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/dashboard</code>, commit <code>5cc9b9ade3e8</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">76 lines · 3.5 KB · <a href="DropZone.tsx">View raw file</a></p>
+            <pre class="code-view"><code>import ComponentCard from &quot;../../common/ComponentCard&quot;;
+import { useDropzone } from &quot;react-dropzone&quot;;
+// import Dropzone from &quot;react-dropzone&quot;;
+
+const DropzoneComponent: React.FC = () =&gt; {
+  const onDrop = (acceptedFiles: File[]) =&gt; {
+    console.log(&quot;Files dropped:&quot;, acceptedFiles);
+    // Handle file uploads here
+  };
+
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    onDrop,
+    accept: {
+      &quot;image/png&quot;: [],
+      &quot;image/jpeg&quot;: [],
+      &quot;image/webp&quot;: [],
+      &quot;image/svg+xml&quot;: [],
+    },
+  });
+  return (
+    &lt;ComponentCard title=&quot;Dropzone&quot;&gt;
+      &lt;div className=&quot;transition border border-gray-300 border-dashed cursor-pointer dark:hover:border-brand-500 dark:border-gray-700 rounded-xl hover:border-brand-500&quot;&gt;
+        &lt;form
+          {...getRootProps()}
+          className={`dropzone rounded-xl   border-dashed border-gray-300 p-7 lg:p-10
+        ${
+          isDragActive
+            ? &quot;border-brand-500 bg-gray-100 dark:bg-gray-800&quot;
+            : &quot;border-gray-300 bg-gray-50 dark:border-gray-700 dark:bg-gray-900&quot;
+        }
+      `}
+          id=&quot;demo-upload&quot;
+        &gt;
+          {/* Hidden Input */}
+          &lt;input {...getInputProps()} /&gt;
+
+          &lt;div className=&quot;dz-message flex flex-col items-center m-0!&quot;&gt;
+            {/* Icon Container */}
+            &lt;div className=&quot;mb-[22px] flex justify-center&quot;&gt;
+              &lt;div className=&quot;flex h-[68px] w-[68px]  items-center justify-center rounded-full bg-gray-200 text-gray-700 dark:bg-gray-800 dark:text-gray-400&quot;&gt;
+                &lt;svg
+                  className=&quot;fill-current&quot;
+                  width=&quot;29&quot;
+                  height=&quot;28&quot;
+                  viewBox=&quot;0 0 29 28&quot;
+                  xmlns=&quot;http://www.w3.org/2000/svg&quot;
+                &gt;
+                  &lt;path
+                    fillRule=&quot;evenodd&quot;
+                    clipRule=&quot;evenodd&quot;
+                    d=&quot;M14.5019 3.91699C14.2852 3.91699 14.0899 4.00891 13.953 4.15589L8.57363 9.53186C8.28065 9.82466 8.2805 10.2995 8.5733 10.5925C8.8661 10.8855 9.34097 10.8857 9.63396 10.5929L13.7519 6.47752V18.667C13.7519 19.0812 14.0877 19.417 14.5019 19.417C14.9161 19.417 15.2519 19.0812 15.2519 18.667V6.48234L19.3653 10.5929C19.6583 10.8857 20.1332 10.8855 20.426 10.5925C20.7188 10.2995 20.7186 9.82463 20.4256 9.53184L15.0838 4.19378C14.9463 4.02488 14.7367 3.91699 14.5019 3.91699ZM5.91626 18.667C5.91626 18.2528 5.58047 17.917 5.16626 17.917C4.75205 17.917 4.41626 18.2528 4.41626 18.667V21.8337C4.41626 23.0763 5.42362 24.0837 6.66626 24.0837H22.3339C23.5766 24.0837 24.5839 23.0763 24.5839 21.8337V18.667C24.5839 18.2528 24.2482 17.917 23.8339 17.917C23.4197 17.917 23.0839 18.2528 23.0839 18.667V21.8337C23.0839 22.2479 22.7482 22.5837 22.3339 22.5837H6.66626C6.25205 22.5837 5.91626 22.2479 5.91626 21.8337V18.667Z&quot;
+                  /&gt;
+                &lt;/svg&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+
+            {/* Text Content */}
+            &lt;h4 className=&quot;mb-3 font-semibold text-gray-800 text-theme-xl dark:text-white/90&quot;&gt;
+              {isDragActive ? &quot;Drop Files Here&quot; : &quot;Drag &amp; Drop Files Here&quot;}
+            &lt;/h4&gt;
+
+            &lt;span className=&quot; text-center mb-5 block w-full max-w-[290px] text-sm text-gray-700 dark:text-gray-400&quot;&gt;
+              Drag and drop your PNG, JPG, WebP, SVG images here or browse
+            &lt;/span&gt;
+
+            &lt;span className=&quot;font-medium underline text-theme-sm text-brand-500&quot;&gt;
+              Browse File
+            &lt;/span&gt;
+          &lt;/div&gt;
+        &lt;/form&gt;
+      &lt;/div&gt;
+    &lt;/ComponentCard&gt;
+  );
+};
+
+export default DropzoneComponent;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">marketmaker</a> / <span>TestDashboardServer.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">163 lines · 5.3 KB · <a href="TestDashboardServer.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.marketmaker;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import edu.yu.velocitytrading.model.ExposureState;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class TestDashboardServer {
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final int MAX_EVENTS = 300;
+
+    private final HttpServer server;
+    private final ExecutorService executor;
+    private final List&lt;DashboardEvent&gt; events = new ArrayList&lt;&gt;();
+
+    private String overallStatus = &quot;IDLE&quot;;
+    private String currentStep = &quot;Not started&quot;;
+    private String message = &quot;Waiting...&quot;;
+    private Integer bidUsage = 0;
+    private Integer askUsage = 0;
+    private Integer totalCapacity = 100;
+    private Integer activeReservations = 0;
+
+    private TestDashboardServer(HttpServer server, ExecutorService executor) {
+        this.server = server;
+        this.executor = executor;
+    }
+
+    public static TestDashboardServer start(int port) throws IOException {
+        HttpServer httpServer = HttpServer.create(new InetSocketAddress(&quot;localhost&quot;, port), 0);
+        ExecutorService executor = Executors.newCachedThreadPool();
+        TestDashboardServer dashboard = new TestDashboardServer(httpServer, executor);
+
+        httpServer.createContext(&quot;/&quot;, dashboard::handleRoot);
+        httpServer.createContext(&quot;/state&quot;, dashboard::handleState);
+        httpServer.setExecutor(executor);
+        httpServer.start();
+
+        return dashboard;
+    }
+
+    public synchronized void stop() {
+        server.stop(0);
+        executor.shutdownNow();
+    }
+
+    public synchronized void mark(String step, String status, String msg, ExposureState exposure) {
+        this.currentStep = step;
+        this.overallStatus = status;
+        this.message = msg;
+
+        if (exposure != null) {
+            this.bidUsage = exposure.bidUsage();
+            this.askUsage = exposure.askUsage();
+            this.totalCapacity = exposure.totalCapacity();
+            this.activeReservations = exposure.activeReservations();
+        }
+
+        events.add(new DashboardEvent(
+                Instant.now().toString(),
+                step,
+                status,
+                msg,
+                this.bidUsage,
+                this.askUsage,
+                this.totalCapacity,
+                this.activeReservations));
+
+        if (events.size() &gt; MAX_EVENTS) {
+            events.remove(0);
+        }
+    }
+
+    private void handleRoot(HttpExchange exchange) throws IOException {
+        if (!&quot;GET&quot;.equalsIgnoreCase(exchange.getRequestMethod())) {
+            exchange.sendResponseHeaders(405, -1);
+            return;
+        }
+
+        byte[] body = loadDashboardHtml();
+        exchange.getResponseHeaders().add(&quot;Content-Type&quot;, &quot;text/html; charset=utf-8&quot;);
+        exchange.sendResponseHeaders(200, body.length);
+
+        try (OutputStream os = exchange.getResponseBody()) {
+            os.write(body);
+        }
+    }
+
+    private synchronized void handleState(HttpExchange exchange) throws IOException {
+        if (!&quot;GET&quot;.equalsIgnoreCase(exchange.getRequestMethod())) {
+            exchange.sendResponseHeaders(405, -1);
+            return;
+        }
+
+        DashboardState state = new DashboardState(
+                overallStatus,
+                currentStep,
+                message,
+                bidUsage,
+                askUsage,
+                totalCapacity,
+                totalCapacity - bidUsage,
+                totalCapacity - askUsage,
+                (totalCapacity * 2) - bidUsage - askUsage,
+                activeReservations,
+                new ArrayList&lt;&gt;(events));
+
+        byte[] json = MAPPER.writeValueAsBytes(state);
+        exchange.getResponseHeaders().add(&quot;Content-Type&quot;, &quot;application/json; charset=utf-8&quot;);
+        exchange.sendResponseHeaders(200, json.length);
+
+        try (OutputStream os = exchange.getResponseBody()) {
+            os.write(json);
+        }
+    }
+
+    private byte[] loadDashboardHtml() throws IOException {
+        try (InputStream is = TestDashboardServer.class.getResourceAsStream(&quot;/dashboard.html&quot;)) {
+            if (is == null) {
+                String fallback = &quot;&lt;html&gt;&lt;body&gt;&lt;h1&gt;dashboard.html not found&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;&quot;;
+                return fallback.getBytes(StandardCharsets.UTF_8);
+            }
+            return is.readAllBytes();
+        }
+    }
+
+    public record DashboardEvent(
+            String timestamp,
+            String step,
+            String status,
+            String message,
+            Integer bidUsage,
+            Integer askUsage,
+            Integer totalCapacity,
+            Integer activeReservations) {
+    }
+
+    public record DashboardState(
+            String overallStatus,
+            String currentStep,
+            String message,
+            Integer bidUsage,
+            Integer askUsage,
+            Integer totalCapacity,
+            Integer bidAvailable,
+            Integer askAvailable,
+            Integer totalReservationAvailable,
+            Integer activeReservations,
+            List&lt;DashboardEvent&gt; events) {
+    }
+}
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

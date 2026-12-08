@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">DistributedSecretsVault</a> / <a href="../../../../../../../../index.html">src</a> / <a href="../../../../../../../index.html">test</a> / <a href="../../../../../../index.html">java</a> / <a href="../../../../../index.html">edu</a> / <a href="../../../../index.html">yu</a> / <a href="../../../index.html">capstone</a> / <a href="../../index.html">DistributedSecretsVault</a> / <a href="../index.html">service</a> / <a href="index.html">communication</a> / <span>CommitPubSubIntegrationTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">169 lines · 7.5 KB · <a href="CommitPubSubIntegrationTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.DistributedSecretsVault.service.communication;
+
+import edu.yu.capstone.DistributedSecretsVault.config.KafkaConfig;
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretKey;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.CommitMessage;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.ActionType;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.serializer.JacksonJsonDeserializer;
+import org.springframework.kafka.support.serializer.JacksonJsonSerializer;
+import org.springframework.kafka.test.EmbeddedKafkaBroker;
+import org.springframework.kafka.test.EmbeddedKafkaKraftBroker;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Verifies that a commit broadcast is visible to multiple DSV-style consumers.
+ * &lt;p&gt;
+ * In production each node uses its own {@code spring.kafka.consumer.group-id}
+ * (via
+ * {@code NODE_NAME}), so every node consumes the full topic — unlike a shared
+ * group where
+ * only one consumer would read each partition.
+ */
+public class CommitPubSubIntegrationTest {
+
+    private static final int NODE_COUNT = 3;
+    private static final Duration POLL = Duration.ofMillis(200);
+    private static final Duration ASSIGN_TIMEOUT = Duration.ofSeconds(15);
+    private static final Duration RECEIVE_TIMEOUT = Duration.ofSeconds(30);
+
+    private static EmbeddedKafkaBroker broker;
+
+    @BeforeAll
+    static void startKafka() {
+        broker = new EmbeddedKafkaKraftBroker(1, 1, KafkaConfig.COMMIT_TOPIC);
+        broker.afterPropertiesSet();
+    }
+
+    @AfterAll
+    static void stopKafka() {
+        if (broker != null) {
+            broker.destroy();
+        }
+    }
+
+    @Test
+    void broadcastCommit_reachesThreeIndependentNodes() throws Exception {
+        String bootstrap = broker.getBrokersAsString();
+
+        CommitMessage message = new CommitMessage(
+                UUID.randomUUID(),
+                new SecretKey(&quot;user1&quot;, &quot;secret-123&quot;),
+                ActionType.POST);
+
+        KafkaTemplate&lt;String, Object&gt; kafkaTemplate = new KafkaTemplate&lt;&gt;(producerFactory(bootstrap));
+        CommitPublisher publisher = new CommitPublisher(kafkaTemplate);
+
+        CyclicBarrier allNodesSubscribed = new CyclicBarrier(NODE_COUNT + 1);
+
+        ExecutorService executor = Executors.newFixedThreadPool(NODE_COUNT);
+        List&lt;Future&lt;CommitMessage&gt;&gt; futures = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; NODE_COUNT; i++) {
+            final String groupId = &quot;dsv-coordination-group-node-&quot; + i;
+            futures.add(executor.submit(
+                    receiveCommitOnNode(bootstrap, groupId, message.getOperationId(), allNodesSubscribed)));
+        }
+
+        // Block until each node consumer has joined the group and been assigned
+        // partitions
+        allNodesSubscribed.await(ASSIGN_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+
+        publisher.broadcastCommit(message);
+        kafkaTemplate.flush();
+
+        List&lt;CommitMessage&gt; received = new ArrayList&lt;&gt;();
+        for (Future&lt;CommitMessage&gt; future : futures) {
+            received.add(future.get(RECEIVE_TIMEOUT.toSeconds(), TimeUnit.SECONDS));
+        }
+        executor.shutdownNow();
+        executor.awaitTermination(5, TimeUnit.SECONDS);
+
+        for (CommitMessage got : received) {
+            assertNotNull(got);
+            assertEquals(message.getOperationId(), got.getOperationId());
+            assertEquals(message.getSecretKey(), got.getSecretKey());
+            assertEquals(message.getActionType(), got.getActionType());
+        }
+    }
+
+    private static Callable&lt;CommitMessage&gt; receiveCommitOnNode(
+            String bootstrap,
+            String groupId,
+            UUID expectedOperationId,
+            CyclicBarrier allNodesSubscribed) {
+        return () -&gt; {
+            try (KafkaConsumer&lt;String, CommitMessage&gt; consumer = new KafkaConsumer&lt;&gt;(
+                    consumerProps(bootstrap, groupId))) {
+                consumer.subscribe(List.of(KafkaConfig.COMMIT_TOPIC));
+                long assignDeadline = System.nanoTime() + ASSIGN_TIMEOUT.toNanos();
+                while (consumer.assignment().isEmpty()) {
+                    assertTrue(System.nanoTime() &lt; assignDeadline,
+                            &quot;consumer &quot; + groupId + &quot; did not get partition assignment&quot;);
+                    consumer.poll(POLL);
+                }
+                allNodesSubscribed.await(ASSIGN_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+
+                long receiveDeadline = System.nanoTime() + RECEIVE_TIMEOUT.toNanos();
+                while (System.nanoTime() &lt; receiveDeadline) {
+                    ConsumerRecords&lt;String, CommitMessage&gt; records = consumer.poll(POLL);
+                    for (ConsumerRecord&lt;String, CommitMessage&gt; record : records) {
+                        CommitMessage value = record.value();
+                        if (value != null &amp;&amp; expectedOperationId.equals(value.getOperationId())) {
+                            return value;
+                        }
+                    }
+                }
+                throw new AssertionError(&quot;node &quot; + groupId + &quot; did not receive commit for &quot; + expectedOperationId);
+            }
+        };
+    }
+
+    private static Map&lt;String, Object&gt; consumerProps(String bootstrap, String groupId) {
+        Map&lt;String, Object&gt; props = new HashMap&lt;&gt;();
+        props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrap);
+        props.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
+        props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+        props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JacksonJsonDeserializer.class);
+        props.put(JacksonJsonDeserializer.TRUSTED_PACKAGES, &quot;*&quot;);
+        props.put(JacksonJsonDeserializer.VALUE_DEFAULT_TYPE, CommitMessage.class.getName());
+        props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, &quot;earliest&quot;);
+        props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+        return props;
+    }
+
+    private static DefaultKafkaProducerFactory&lt;String, Object&gt; producerFactory(String bootstrap) {
+        Map&lt;String, Object&gt; props = new HashMap&lt;&gt;();
+        props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrap);
+        props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JacksonJsonSerializer.class);
+        props.put(ProducerConfig.ACKS_CONFIG, &quot;all&quot;);
+        return new DefaultKafkaProducerFactory&lt;&gt;(props);
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

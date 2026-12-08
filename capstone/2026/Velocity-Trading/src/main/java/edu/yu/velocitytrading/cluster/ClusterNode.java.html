@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">cluster</a> / <span>ClusterNode.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">246 lines · 9.6 KB · <a href="ClusterNode.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.cluster;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import org.apache.curator.framework.CuratorFramework;
+import org.apache.curator.framework.recipes.cache.CuratorCache;
+import org.apache.curator.framework.recipes.leader.LeaderLatch;
+import org.apache.curator.framework.recipes.nodes.PersistentNode;
+import org.apache.zookeeper.CreateMode;
+import org.apache.zookeeper.KeeperException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Cluster membership and identity for a single market-maker JVM.
+ *
+ * On startup this bean:
+ * &lt;ol&gt;
+ *   &lt;li&gt;Ensures the base znodes exist.&lt;/li&gt;
+ *   &lt;li&gt;Creates an ephemeral-sequential znode under {@code /marketmaker/members/};
+ *       its short name (e.g. {@code n-0000000004}) is the node&#x27;s id for the
+ *       life of the JVM.&lt;/li&gt;
+ *   &lt;li&gt;Joins a Curator {@link LeaderLatch} so exactly one node is leader at
+ *       any time.&lt;/li&gt;
+ *   &lt;li&gt;Starts a {@link CuratorCache} over {@code /marketmaker/members} for
+ *       other components (notably the Coordinator) to listen on.&lt;/li&gt;
+ * &lt;/ol&gt;
+ *
+ * Liveness comes from ZK&#x27;s ephemeral nodes — no separate heartbeat. When
+ * this JVM dies, ZK reaps the member znode and latch entry on session timeout.
+ */
+@Component
+@Profile(&quot;market-maker-node&quot;)
+public class ClusterNode {
+
+    private static final Logger log = LoggerFactory.getLogger(ClusterNode.class);
+
+    private final CuratorFramework curator;
+    private final ZkPaths paths;
+    private final ClusterProperties props;
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    private volatile String nodeId;
+    private volatile String memberZnodePath;
+    private LeaderLatch leaderLatch;
+    private CuratorCache membersCache;
+    private PersistentNode persistentMember;
+
+    public ClusterNode(CuratorFramework curator, ZkPaths paths, ClusterProperties props) {
+        this.curator = curator;
+        this.paths = paths;
+        this.props = props;
+    }
+
+    /**
+     * Registers membership and starts the leader latch. Runs at bean
+     * construction time so that other beans (notably the Coordinator) can
+     * safely read {@link #getLeaderLatch()} and {@link #getMembersCache()}
+     * from their own {@code ApplicationRunner.run()} methods without racing
+     * an arbitrary Spring-driven initialization order.
+     *
+     * @throws Exception if any ZK operation fails
+     */
+    @PostConstruct
+    public void init() throws Exception {
+        ensurePath(paths.base());
+        ensurePath(paths.members());
+        ensurePath(paths.assignments());
+
+        byte[] memberData = mapper.writeValueAsBytes(Map.of(
+                &quot;host&quot;, props.getAdvertiseHost(),
+                &quot;forwardPort&quot;, props.getForwardPort()));
+
+        String configuredId = props.getNodeId();
+        if (configuredId != null &amp;&amp; !configuredId.isBlank()) {
+            // Stable id: deterministic znode path that Curator&#x27;s PersistentNode
+            // recreates after every ZK reconnect. Without this, a session loss
+            // (or a ZK pod restart) silently strips this node from
+            // /marketmaker/members and the next rebalance excludes it.
+            this.nodeId = configuredId.trim();
+            this.memberZnodePath = paths.members() + &quot;/&quot; + nodeId;
+            this.persistentMember = new PersistentNode(
+                    curator, CreateMode.EPHEMERAL, /*useProtection*/ false,
+                    memberZnodePath, memberData);
+            this.persistentMember.start();
+            if (!this.persistentMember.waitForInitialCreate(30, TimeUnit.SECONDS)) {
+                throw new ClusterException(&quot;timed out registering member znode at &quot; + memberZnodePath);
+            }
+            log.info(&quot;registered cluster member id={} at {} (persistent)&quot;, nodeId, memberZnodePath);
+        } else {
+            // Legacy fallback: ephemeral-sequential, used by unit tests against
+            // a TestingServer that don&#x27;t set cluster.node-id. Loses re-registration
+            // on session reset, but those tests don&#x27;t exercise reconnect.
+            this.memberZnodePath = curator.create()
+                    .creatingParentsIfNeeded()
+                    .withMode(CreateMode.EPHEMERAL_SEQUENTIAL)
+                    .forPath(paths.memberNodePrefix(), memberData);
+            this.nodeId = memberZnodePath.substring(memberZnodePath.lastIndexOf(&#x27;/&#x27;) + 1);
+            log.info(&quot;registered cluster member id={} at {} (ephemeral-sequential)&quot;, nodeId, memberZnodePath);
+        }
+
+        this.membersCache = CuratorCache.build(curator, paths.members());
+        this.membersCache.start();
+
+        this.leaderLatch = new LeaderLatch(curator, paths.election(), nodeId);
+        this.leaderLatch.start();
+        log.info(&quot;leader latch started for nodeId={}&quot;, nodeId);
+    }
+
+    /**
+     * @return this JVM&#x27;s cluster id (the ephemeral-sequential suffix)
+     * @throws IllegalStateException if called before {@link #init()}
+     */
+    public String getNodeId() {
+        if (nodeId == null) {
+            throw new IllegalStateException(&quot;cluster node not yet registered&quot;);
+        }
+        return nodeId;
+    }
+
+    /** @return {@code true} if this JVM holds the leader latch. */
+    public boolean isLeader() {
+        return leaderLatch != null &amp;&amp; leaderLatch.hasLeadership();
+    }
+
+    /**
+     * @return the Curator {@link LeaderLatch} so callers can attach listeners
+     *         or query participants. Non-null after {@link #init()}.
+     */
+    public LeaderLatch getLeaderLatch() {
+        return leaderLatch;
+    }
+
+    /**
+     * @return the {@link CuratorCache} over {@code /marketmaker/members}; the
+     *         Coordinator attaches a listener here to detect membership churn.
+     *         Non-null after {@link #init()}.
+     */
+    public CuratorCache getMembersCache() {
+        return membersCache;
+    }
+
+    /**
+     * Read live members directly from ZK (bypassing the cache). Used by the
+     * Coordinator at rebalance time for an authoritative snapshot.
+     *
+     * @return live member ids, sorted
+     * @throws ClusterException if ZK cannot be queried
+     */
+    public Set&lt;String&gt; getLiveMembers() {
+        Set&lt;String&gt; ids = new TreeSet&lt;&gt;();
+        try {
+            List&lt;String&gt; children = curator.getChildren().forPath(paths.members());
+            ids.addAll(children);
+        } catch (KeeperException.NoNodeException e) {
+            return ids;
+        } catch (Exception e) {
+            throw new ClusterException(&quot;failed to list members&quot;, e);
+        }
+        return ids;
+    }
+
+    /**
+     * Look up the forwarding endpoint that peer {@code nodeId} advertised in
+     * its member znode. Returns empty if the node is gone or its payload is
+     * unreadable (e.g. legacy empty payload).
+     */
+    public Optional&lt;ForwardEndpoint&gt; forwardEndpointOf(String nodeId) {
+        try {
+            byte[] data = curator.getData().forPath(paths.members() + &quot;/&quot; + nodeId);
+            if (data == null || data.length == 0) return Optional.empty();
+            JsonNode json = mapper.readTree(data);
+            JsonNode host = json.get(&quot;host&quot;);
+            JsonNode port = json.get(&quot;forwardPort&quot;);
+            if (host == null || port == null) return Optional.empty();
+            return Optional.of(new ForwardEndpoint(host.asText(), port.asInt()));
+        } catch (KeeperException.NoNodeException e) {
+            return Optional.empty();
+        } catch (Exception e) {
+            log.warn(&quot;failed to read forward endpoint for {}: {}&quot;, nodeId, e.toString());
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Idempotently create a persistent znode (and parents). Tolerates races
+     * with concurrent creators.
+     */
+    private void ensurePath(String path) throws Exception {
+        if (curator.checkExists().forPath(path) == null) {
+            try {
+                curator.create().creatingParentsIfNeeded().withMode(CreateMode.PERSISTENT).forPath(path);
+            } catch (KeeperException.NodeExistsException ignored) {
+                // another node beat us to it
+            }
+        }
+    }
+
+    /**
+     * Shutdown hook: close the latch and members cache, then proactively
+     * delete our member znode so peers see us leave immediately instead of
+     * waiting for session timeout.
+     */
+    @PreDestroy
+    public void shutdown() {
+        log.info(&quot;cluster node shutting down&quot;);
+        try {
+            if (leaderLatch != null) {
+                leaderLatch.close(LeaderLatch.CloseMode.NOTIFY_LEADER);
+            }
+        } catch (Exception e) {
+            log.warn(&quot;error closing leader latch&quot;, e);
+        }
+        try {
+            if (membersCache != null) {
+                membersCache.close();
+            }
+        } catch (Exception e) {
+            log.warn(&quot;error closing members cache&quot;, e);
+        }
+        // PersistentNode closes its own ephemeral on shutdown. For the legacy
+        // path we still delete explicitly so peers see us leave immediately.
+        if (persistentMember != null) {
+            try {
+                persistentMember.close();
+            } catch (Exception e) {
+                log.debug(&quot;error closing persistent member node&quot;, e);
+            }
+        } else {
+            try {
+                if (memberZnodePath != null &amp;&amp; curator.getZookeeperClient().isConnected()) {
+                    curator.delete().guaranteed().forPath(memberZnodePath);
+                }
+            } catch (Exception e) {
+                log.debug(&quot;member znode delete on shutdown failed (likely already gone)&quot;, e);
+            }
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

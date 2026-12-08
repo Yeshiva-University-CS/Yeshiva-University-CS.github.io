@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">ClusterCorePlayground</a> / <a href="index.html">models</a> / <span>node_metric.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">168 lines · 6.6 KB · <a href="node_metric.py">View raw file</a></p>
+            <pre class="code-view"><code>from typing import Dict, List, Optional
+import time
+from enum import Enum
+from pydantic import BaseModel
+
+from .resources import Resources
+from .service_instance import Status
+from .service_metric import ServiceMetricV2
+
+class NodeStatus(Enum):
+    HEALTHY = &#x27;HEALTHY&#x27;
+    DISCONNECTED = &#x27;DISCONNECTED&#x27;
+
+class NodeMetricV2(BaseModel):
+    &quot;&quot;&quot;Node metric that tracks resources and services on a node&quot;&quot;&quot;
+    node_id: str
+    status: NodeStatus
+    total_specs: Resources
+    resource_usage: Resources
+    heartbeat_timestamp: int  # Unix timestamp (milliseconds)
+    # Changed from List to Dict with unique_id as key
+    services: Dict[str, ServiceMetricV2] = {}
+    
+    @property
+    def get_node_id(self) -&gt; str:
+        return self.node_id
+    
+    @property
+    def get_status(self) -&gt; NodeStatus:
+        return self.status
+    
+    @property
+    def get_specs(self) -&gt; Resources:
+        return self.total_specs
+    
+    @property
+    def get_total_specs(self) -&gt; Resources:
+        return self.total_specs
+    
+    @property
+    def get_resource_usage(self) -&gt; Resources:
+        return self.resource_usage
+    
+    @property
+    def get_heartbeat_timestamp(self) -&gt; int:
+        return self.heartbeat_timestamp
+    
+    @property
+    def get_services(self) -&gt; Dict[str, ServiceMetricV2]:
+        return self.services
+    
+    def cpu_usage_percent(self) -&gt; float:
+        &quot;&quot;&quot;Calculate CPU usage as percentage of total capacity&quot;&quot;&quot;
+        capacity = self.total_specs.get_cpu
+        usage = self.resource_usage.get_cpu
+        return (usage / capacity * 100) if capacity &gt; 0 else 0
+    
+    def ram_usage_percent(self) -&gt; float:
+        &quot;&quot;&quot;Calculate RAM usage as percentage of total capacity&quot;&quot;&quot;
+        capacity = self.total_specs.get_ram
+        usage = self.resource_usage.get_ram
+        return (usage / capacity * 100) if capacity &gt; 0 else 0
+    
+    def disk_usage_percent(self) -&gt; float:
+        &quot;&quot;&quot;Calculate disk usage as percentage of total capacity&quot;&quot;&quot;
+        capacity = self.total_specs.get_disk
+        usage = self.resource_usage.get_disk
+        return (usage / capacity * 100) if capacity &gt; 0 else 0
+    
+    def add_service(self, service: ServiceMetricV2):
+        &quot;&quot;&quot;Add a service to this node&quot;&quot;&quot;
+        self.services[service.unique_id] = service
+    
+    def get_service(self, service_id: str) -&gt; Optional[ServiceMetricV2]:
+        &quot;&quot;&quot;Get a service by ID&quot;&quot;&quot;
+        return self.services.get(service_id)
+    
+    def remove_service(self, service_id: str):
+        &quot;&quot;&quot;Remove a service from this node&quot;&quot;&quot;
+        if service_id in self.services:
+            del self.services[service_id]
+    
+    def update_heartbeat(self):
+        &quot;&quot;&quot;Update the heartbeat timestamp to current time&quot;&quot;&quot;
+        self.heartbeat_timestamp = int(time.time() * 1000)
+    
+    def get_stopped_service_ids(self) -&gt; set[str]:
+        &quot;&quot;&quot;
+        Get a list of service IDs that have a status of &#x27;STOPPED&#x27;
+        
+        Returns:
+            List[str]: List of service IDs with STOPPED status
+        &quot;&quot;&quot;
+        stopped_services = set()
+        for service_id, service in self.services.items():
+            if service.status == Status.STOPPED:
+                stopped_services.add(service_id)
+        return stopped_services
+    
+    def to_json_dict(self) -&gt; dict:
+        &quot;&quot;&quot;Convert to JSON dictionary&quot;&quot;&quot;
+        return {
+            &quot;node_id&quot;: self.node_id,
+            &quot;status&quot;: self.status.value,
+            &quot;specs&quot;: self.total_specs.to_json_dict(),
+            &quot;resource_usage&quot;: self.resource_usage.to_json_dict(),
+            &quot;heartbeat_timestamp&quot;: self.heartbeat_timestamp,
+            &quot;cpu_usage_percent&quot;: self.cpu_usage_percent(),
+            &quot;ram_usage_percent&quot;: self.ram_usage_percent(),
+            &quot;disk_usage_percent&quot;: self.disk_usage_percent(),
+            &quot;services&quot;: {service_id: service.to_json_dict() for service_id, service in self.services.items()}
+        }
+    
+    def print_details(self):
+        &quot;&quot;&quot;Print detailed information about the node&quot;&quot;&quot;
+        print(f&quot;=== Node: {self.node_id} ===&quot;)
+        print(f&quot;Status: {self.status.value}&quot;)
+        print(f&quot;Resource Utilization:&quot;)
+        print(f&quot;  CPU: {self.resource_usage.get_cpu} / {self.total_specs.get_cpu} ({self.cpu_usage_percent():.1f}%)&quot;)
+        print(f&quot;  RAM: {self.resource_usage.get_ram} / {self.total_specs.get_ram} ({self.ram_usage_percent():.1f}%)&quot;)
+        print(f&quot;  Disk: {self.resource_usage.get_disk} / {self.total_specs.get_disk} ({self.disk_usage_percent():.1f}%)&quot;)
+        print(f&quot;Last Heartbeat: {self.heartbeat_timestamp}&quot;)
+        
+        # Print service summary
+        print(f&quot;Services ({len(self.services)}):&quot;)
+        for service_id, service in self.services.items():
+            print(f&quot;  {service_id}: {service.status.value}, &quot;
+                f&quot;CPU: {service.cpu_usage_percent():.1f}%, RAM: {service.ram_usage_percent():.1f}%&quot;)
+        
+    @classmethod
+    def from_dict(cls, data: dict):
+        &quot;&quot;&quot;Create instance from dictionary&quot;&quot;&quot;
+        # Copy the data to avoid modifying the original
+        node_data = data.copy()
+        
+        # Convert nested dictionaries to their proper objects
+        if &quot;specs&quot; in node_data and isinstance(node_data[&quot;specs&quot;], dict):
+            node_data[&quot;total_specs&quot;] = Resources.from_dict(node_data[&quot;specs&quot;])
+            # Remove the original &quot;specs&quot; key to avoid conflicts
+            del node_data[&quot;specs&quot;]
+            
+        if &quot;resource_usage&quot; in node_data and isinstance(node_data[&quot;resource_usage&quot;], dict):
+            node_data[&quot;resource_usage&quot;] = Resources.from_dict(node_data[&quot;resource_usage&quot;])
+            
+        # Convert status string to enum if needed
+        if &quot;status&quot; in node_data and isinstance(node_data[&quot;status&quot;], str):
+            # Handle HEALTHY and DISCONNECTED status values
+            if node_data[&quot;status&quot;].upper() == &quot;HEALTHY&quot;:
+                node_data[&quot;status&quot;] = NodeStatus.HEALTHY
+            else:
+                node_data[&quot;status&quot;] = NodeStatus.DISCONNECTED
+            
+        # Convert services list or dict
+        services_dict = {}
+        if &quot;services&quot; in node_data:
+            if isinstance(node_data[&quot;services&quot;], list):
+                # Convert list to dictionary
+                for service_data in node_data[&quot;services&quot;]:
+                    service = ServiceMetricV2.from_dict(service_data)
+                    services_dict[service.unique_id] = service
+            elif isinstance(node_data[&quot;services&quot;], dict):
+                # Convert dict values
+                for service_id, service_data in node_data[&quot;services&quot;].items():
+                    services_dict[service_id] = ServiceMetricV2.from_dict(service_data)
+        
+        node_data[&quot;services&quot;] = services_dict
+            
+        return cls.model_validate(node_data)</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

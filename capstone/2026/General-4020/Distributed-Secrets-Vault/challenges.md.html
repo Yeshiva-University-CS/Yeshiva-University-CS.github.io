@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Distributed-Secrets-Vault</a> / <span>challenges.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="challenges.md">View raw file</a></p>
+            <article class="markdown-body">
+<h2 id="distributed-systems-challenges">Distributed Systems Challenges</h2>
+<ol>
+<li>
+<p><strong>Shard Creation and Distribution</strong><br>
+   Secrets are split with Shamir’s Secret Sharing, one shard is retained locally, and <code>n-1</code> shards are sent to peers. Plaintext is never durably stored. Each node persists only its assigned encrypted shard, which limits blast radius if a single node is compromised.</p>
+</li>
+<li>
+<p><strong>Quorum-Based Reconstruction</strong><br>
+   Reads collect at least <code>k</code> shards and reconstruct only in memory. If fewer than <code>k</code> shards are available, the read fails deterministically instead of returning partial or stale data.</p>
+</li>
+<li>
+<p><strong>Read Repair Under Degraded Replication</strong><br>
+   Latest-version reads also measure how many shards were actually available. If a GET can reconstruct the value but only has <code>k</code> or <code>k + repairTriggerBuffer</code> shards, the coordinating node performs best-effort read repair before returning. Repair re-splits the reconstructed plaintext in memory and redistributes shards for the same version through the existing prepare + Kafka commit path. It does not create a new version, and it does not apply to explicit historical reads.</p>
+</li>
+<li>
+<p><strong>Create vs Update Under Concurrency</strong><br>
+   Create requires non-existent key; update requires existing key. Both use the same Kafka-based two-phase write flow. This keeps write ordering consistent while preserving operation-specific preconditions.</p>
+</li>
+<li>
+<p><strong>Versioning and Time Metadata</strong><br>
+   The DSV Worker attaches request timestamp metadata. Versions are committed in per-key Kafka order. This avoids relying on a global clock source while maintaining monotonic per-key history.</p>
+</li>
+<li>
+<p><strong>History and Validity Intervals</strong><br>
+   Each version is independently stored and retrievable. <code>valid_from</code>/<code>valid_to</code> define active intervals. Intervals are updated during commits so historical reads can be served without ambiguity.</p>
+</li>
+<li>
+<p><strong>Replication of Authoritative State</strong><br>
+   Shards replicate through write quorum. Metadata converges through commit propagation and gossip. Any node can therefore answer existence/version queries from local replicated metadata.</p>
+</li>
+<li>
+<p><strong>Retries and Idempotency</strong><br>
+   Safe retries return existing committed outcomes. Duplicate create returns <code>409</code>; duplicate identical update is idempotent. This lets clients retry on timeout without risking duplicate state transitions.</p>
+</li>
+<li>
+<p><strong>Namespace Isolation</strong><br>
+   Secrets are separated into logical namespaces (<code>user:key:version</code>) allowing different groups to reuse key names. Pre-condition checks are enforced on every request path before shard access.</p>
+</li>
+<li>
+<p><strong>Deterministic Failure Semantics</strong><br>
+   Precondition failures are stable (<code>409</code> for duplicate create, <code>404</code> for missing update/retrieve/delete). Equivalent requests against equivalent cluster state produce the same status code.</p>
+</li>
+<li>
+<p><strong><code>.env</code> Batch Semantics</strong><br>
+<code>enc(NAME)</code> and <code>secret(NAME)</code> processing is all-or-nothing; failures roll back staged writes. Callers receive either a fully transformed file or a single error response.</p>
+</li>
+<li>
+<p><strong>Failure Phases for Writes</strong>  </p>
+<ul>
+<li><strong>Ordering phase failure</strong>: Kafka commit log write failed; no intent published.  </li>
+<li><strong>Writing phase failure</strong>: intent published but write quorum fails; partial writes roll back.
+Phase separation makes recovery behavior explicit and prevents ambiguous outcomes for in-flight writes.</li>
+</ul>
+</li>
+<li>
+<p><strong>Recovery and Availability</strong><br>
+    Nodes recover from durable storage, and rejoin automatically when healthy. Quorum rules determine whether reads/writes continue or fail fast during degraded periods. Read repair improves availability after partial failures by restoring shard redundancy while reads are still reconstructable.</p>
+</li>
+<li>
+<p><strong>Repair vs Concurrent Mutation</strong><br>
+    Read repair follows snapshot-style GET semantics. If a GET reconstructs a value, it may return that value even if a PUT or DELETE commits immediately afterward. Repair is version-preserving, so a concurrent PUT creates a newer version rather than being overwritten by repair. A concurrent DELETE is not rechecked before returning the already reconstructed GET result.</p>
+</li>
+</ol>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

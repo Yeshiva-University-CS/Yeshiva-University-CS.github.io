@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">exposurereservation</a> / <span>ExposureReservationAPI.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">134 lines · 5.1 KB · <a href="ExposureReservationAPI.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.exposurereservation;
+
+import edu.yu.velocitytrading.model.*;
+
+import edu.yu.velocitytrading.service.ServiceHealth;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.ResponseEntity;
+import org.springframework.messaging.handler.annotation.*;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * REST Controller for the Exposure Reservation API.
+ * Provides endpoints to reserve exposure capacity, manage fills, and release reservations.
+ */
+@RestController
+@Profile(&quot;exposure-reservation&quot;)
+public class ExposureReservationAPI {
+
+    private final ExposureReservationService service;
+
+    public ExposureReservationAPI(ExposureReservationService service) {
+        this.service = service;
+    }
+
+    /**
+     * POST /reservations
+     * Requests exposure capacity for a quote on both bid and ask sides.
+     *
+     * @param quote The quote containing symbol, bid quantity, and ask quantity.
+     * @return A ReservationResponse with granted quantities per side and status (GRANTED, PARTIAL, DENIED).
+     */
+    @PostMapping(&quot;/reservations&quot;)
+    public ResponseEntity&lt;ReservationResponse&gt; createReservation(@RequestBody Quote quote) {
+        return ResponseEntity.ok(service.createReservation(quote));
+    }
+
+    /**
+     * TCP/RSocket: request-response route {@code &quot;reservations&quot;}.
+     * Creates a reservation with the same behavior as POST /reservations.
+     */
+    @MessageMapping(&quot;reservations&quot;)
+    public ReservationResponse createReservationMessage(@Payload Quote quote) {
+        return service.createReservation(quote);
+    }
+
+    /**
+     * POST /reservations/{symbol}/apply-fill
+     * Updates an existing reservation after a partial or full fill occurs.
+     * Reduces the reserved exposure on the appropriate side by the filled amount.
+     *
+     * @param symbol The symbol key of the reservation.
+     * @param fill The fill containing quantity and side (BUY or SELL).
+     * @return A response indicating the capacity that was freed up by this fill.
+     */
+    @PostMapping(&quot;/reservations/{symbol}/apply-fill&quot;)
+    public ResponseEntity&lt;FreedCapacityResponse&gt; applyFill(@PathVariable String symbol, @RequestBody Fill fill) {
+        int freed = service.applyFill(symbol, fill.quantity(), fill.side());
+        return ResponseEntity.ok(new FreedCapacityResponse(freed));
+    }
+
+    /**
+     * TCP/RSocket: request-response route {@code &quot;reservations.{symbol}.apply-fill&quot;}.
+     * Applies a fill with the same behavior as POST /reservations/{symbol}/apply-fill.
+     */
+    @MessageMapping(&quot;reservations.{symbol}.apply-fill&quot;)
+    public FreedCapacityResponse applyFillMessage(@DestinationVariable String symbol, @Payload Fill fill) {
+        int freed = service.applyFill(symbol, fill.quantity(), fill.side());
+        return new FreedCapacityResponse(freed);
+    }
+
+    /**
+     * POST /reservations/{symbol}/release
+     * Manually releases a reservation on both sides, typically used when a quote
+     * is replaced, canceled, or expires.
+     *
+     * @param symbol The symbol key of the reservation to release.
+     * @return A response indicating the total capacity that was freed.
+     */
+    @PostMapping(&quot;/reservations/{symbol}/release&quot;)
+    public ResponseEntity&lt;FreedCapacityResponse&gt; release(@PathVariable String symbol) {
+        int freed = service.release(symbol);
+        return ResponseEntity.ok(new FreedCapacityResponse(freed));
+    }
+
+    /**
+     * TCP/RSocket: request-response route {@code &quot;reservations.{symbol}.release&quot;}.
+     * Releases a reservation with the same behavior as POST /reservations/{symbol}/release.
+     */
+    @MessageMapping(&quot;reservations.{symbol}.release&quot;)
+    public FreedCapacityResponse releaseMessage(@DestinationVariable String symbol) {
+        int freed = service.release(symbol);
+        return new FreedCapacityResponse(freed);
+    }
+
+    /**
+     * GET /exposure
+     * Retrieves the current global exposure state with bid and ask usage.
+     *
+     * @return The current exposure state including bid/ask usage, total capacity, and active reservation count.
+     */
+    @GetMapping(&quot;/exposure&quot;)
+    public ResponseEntity&lt;ExposureState&gt; getExposure() {
+        return ResponseEntity.ok(service.getExposureState());
+    }
+
+    /**
+     * TCP/RSocket: request-response route {@code &quot;exposure&quot;}.
+     * Retrieves exposure with the same behavior as GET /exposure.
+     */
+    @MessageMapping(&quot;exposure&quot;)
+    public ExposureState getExposureMessage() {
+        return service.getExposureState();
+    }
+
+    /**
+     * GET /health
+     * Health check endpoint to verify the service is running and responsive.
+     *
+     * @return A ServiceHealth object indicating the health status of the service.
+     */
+    @GetMapping(&quot;/health&quot;)
+    public ResponseEntity&lt;ServiceHealth&gt; getHealth() {
+        return ResponseEntity.ok(new ServiceHealth(true, 0, &quot;Exposure Reservation Service&quot;));
+    }
+
+    /**
+     * TCP/RSocket: request-response route {@code &quot;health&quot;}.
+     * Returns service health with the same behavior as GET /health.
+     */
+    @MessageMapping(&quot;health&quot;)
+    public ServiceHealth getHealthMessage() {
+        return new ServiceHealth(true, 0, &quot;Exposure Reservation Service&quot;);
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

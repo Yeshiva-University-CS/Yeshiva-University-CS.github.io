@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">marketmaker</a> / <span>FaultInjectionController.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">71 lines · 2.9 KB · <a href="FaultInjectionController.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.marketmaker;
+
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * Test-only REST surface for {@link FaultInjector}. Only registered when the
+ * {@code fault-injection} Spring profile is active.
+ *
+ * &lt;p&gt;Used by the error-case 10 integration tests
+ * ({@code LocalError10MMCrashDuringQuoteReplaceTest} /
+ * {@code ClusterError10MMCrashDuringQuoteReplaceTest}) for the quote-replace
+ * crash, and by {@code ClusterError5MMCrashAfterReservationTest} for the
+ * post-reservation crash. No production code path arms the injector.
+ */
+@RestController
+@RequestMapping(&quot;/test/fault-injection&quot;)
+@Profile(&quot;fault-injection&quot;)
+public class FaultInjectionController {
+
+    private final FaultInjector injector;
+
+    public FaultInjectionController(FaultInjector injector) {
+        this.injector = injector;
+    }
+
+    /**
+     * Arm the injector to crash this market-maker the next time it processes
+     * a quote replacement cycle for {@code symbol}. The crash releases the
+     * old reservation first (matching error case 10&#x27;s documented sequence)
+     * and then hard-halts the JVM via {@link Runtime#halt(int)}.
+     *
+     * &lt;p&gt;Idempotent: re-arming overwrites any prior armed symbol.
+     */
+    @PostMapping(&quot;/arm-quote-replace-crash&quot;)
+    public ResponseEntity&lt;ArmedStatus&gt; armQuoteReplaceCrash(@RequestParam(&quot;symbol&quot;) String symbol) {
+        injector.armQuoteReplaceCrash(symbol);
+        return ResponseEntity.ok(new ArmedStatus(symbol));
+    }
+
+    /** Inspect the currently armed quote-replace symbol, if any. */
+    @GetMapping(&quot;/status&quot;)
+    public ResponseEntity&lt;ArmedStatus&gt; status() {
+        return ResponseEntity.ok(new ArmedStatus(injector.currentlyArmedSymbol()));
+    }
+
+    /**
+     * Arm the injector to crash this market-maker after the next reservation
+     * grant for {@code symbol} but before the resulting quote is written to
+     * the local quote repository. Hard-halts the JVM via
+     * {@link Runtime#halt(int)} without releasing the just-granted
+     * reservation — that&#x27;s the orphan the error-case-5 test asserts on.
+     *
+     * &lt;p&gt;Idempotent: re-arming overwrites any prior armed symbol for this
+     * scenario. Independent of {@code /arm-quote-replace-crash}.
+     */
+    @PostMapping(&quot;/arm-post-reservation-crash&quot;)
+    public ResponseEntity&lt;ArmedStatus&gt; armPostReservationCrash(@RequestParam(&quot;symbol&quot;) String symbol) {
+        injector.armPostReservationCrash(symbol);
+        return ResponseEntity.ok(new ArmedStatus(symbol));
+    }
+
+    /** Inspect the currently armed post-reservation symbol, if any. */
+    @GetMapping(&quot;/post-reservation-status&quot;)
+    public ResponseEntity&lt;ArmedStatus&gt; postReservationStatus() {
+        return ResponseEntity.ok(new ArmedStatus(injector.currentlyArmedPostReservationSymbol()));
+    }
+
+    public record ArmedStatus(String armedSymbol) {}
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

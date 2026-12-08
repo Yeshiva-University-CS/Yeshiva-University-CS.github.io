@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Ubarber · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-B/Ubarber from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="Ubarber · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-B/Ubarber from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../index.html">Ubarber</a> / <a href="../../../../../../index.html">database</a> / <a href="../../../../../index.html">src</a> / <a href="../../../../index.html">main</a> / <a href="../../../index.html">java</a> / <a href="../../index.html">com</a> / <a href="../index.html">ubarber</a> / <a href="index.html">database</a> / <span>DataBaseController.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/YCCS-DS-Capstone-Group-B/Ubarber" target="_blank" rel="noopener">YCCS-DS-Capstone-Group-B/Ubarber</a>, commit <code>f6c4396d0b90</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">754 lines · 32.7 KB · <a href="DataBaseController.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.ubarber.database;
+
+import org.springframework.hateoas.CollectionModel;
+import org.springframework.hateoas.EntityModel;
+import org.springframework.hateoas.Link;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+
+import com.google.gson.Gson;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.FileHandler;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+
+
+import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.linkTo;
+import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.methodOn;
+
+@RestController
+public class DataBaseController {
+
+    private final BarberRepository barberRepository;
+    private final ClientRepository clientRepository;
+    private final AppointmentsRepository appointmentsRepository;
+    private final AppointmentSlotRepository appointmentSlotRepository;
+    private final Logger logger = Logger.getLogger(String.valueOf(DataBaseController.class));
+    private final Logger consoleLogger = Logger.getLogger(DataBaseController.class + &quot;console&quot;);
+    private final AtomicInteger logCounter = new AtomicInteger(0);
+    private final AtomicBoolean batchCatchUp = new AtomicBoolean(false);
+    private final HashMap&lt;Integer, String&gt; undoneLogs = new HashMap&lt;&gt;();
+    private final HashMap&lt;String, Integer&gt; stagedCommits = new HashMap&lt;&gt;();
+
+
+
+    public DataBaseController(BarberRepository barberRepository, ClientRepository clientRepository, AppointmentsRepository appointmentsRepository, AppointmentSlotRepository appointmentSlotRepository) {
+        this.barberRepository = barberRepository;
+        this.clientRepository = clientRepository;
+        this.appointmentsRepository = appointmentsRepository;
+        this.appointmentSlotRepository = appointmentSlotRepository;
+        FileHandler fh = null;
+        try {
+            fh = new FileHandler(&quot;h2Logs.txt&quot;, true);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+        logger.addHandler(fh);
+        SimpleFormatter formatter = new SimpleFormatter();
+        fh.setFormatter(formatter);
+        try {
+            List&lt;String&gt; logs = LogHandler.readLogFile();
+            String latestLog = logs.get(logs.size() -1);
+            String[] splitLog = latestLog.split(&quot; &quot;, 3);
+            logCounter.set(Integer.parseInt(splitLog[1]));
+        } catch (Exception e) {
+
+        }
+
+    }
+
+    /**
+     * @param newBarber
+     * @return ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt;
+     * @apiNote This method is used to create a new barber profile in the database
+     */
+    @PostMapping(&quot;/barbers&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; newBarber(@RequestBody Barber newBarber) {
+        String log =  &quot; post &quot; + &quot;/barbers &quot; + newBarber.toString();
+        EntityModel&lt;Barber&gt; entityModel;
+        if(stagedCommits.containsKey(log)) {
+            consoleLogger.info(&quot;phase 2 commit&quot;);
+            logger.info(logCounter.incrementAndGet() + log);
+            stagedCommits.remove(log);
+            entityModel = EntityModel.of(barberRepository.save(newBarber));
+        }
+        else {
+            consoleLogger.info(&quot;phase 1 commit&quot;);
+            consoleLogger.info( log);
+            stagedCommits.put(log, logCounter.get());
+            entityModel = EntityModel.of(newBarber);
+        }
+        return ResponseEntity.ok().body(entityModel);
+    }
+
+    /**
+     * @param newClient
+     * @return ResponseEntity&lt;EntityModel&lt;Client&gt;&gt;
+     * @apiNote This method is used to create a new client profile in the database
+     */
+    @PostMapping(&quot;/clients&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; newClient(@RequestBody Client newClient) {
+        String log =  &quot; post &quot; + &quot;/clients &quot; + newClient.toString();
+        EntityModel&lt;Client&gt; entityModel;
+        if(stagedCommits.containsKey(log)) {
+            consoleLogger.info(&quot;phase 2 commit&quot;);
+            logger.info(logCounter.incrementAndGet() + log);
+            stagedCommits.remove(log);
+            entityModel = EntityModel.of(clientRepository.save(newClient));
+        }
+        else {
+            consoleLogger.info(&quot;phase 1 commit&quot;);
+            consoleLogger.info( log);
+            stagedCommits.put(log, logCounter.get());
+            entityModel = EntityModel.of(newClient);
+        }
+
+        return ResponseEntity.ok().body(entityModel);
+    }
+
+    /**
+     * @param newAppointment
+     * @return ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt;
+     * @apiNote This method is used to create a new appointment in the database.
+     * An appointment is created when a client selects a barber and a time slot.
+     */
+    @PostMapping(&quot;/appointments&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; newAppointment(@RequestBody Appointment newAppointment) {
+        String log =  &quot; post &quot; + &quot;/appointments &quot; + newAppointment.toString();
+        EntityModel&lt;Appointment&gt; entityModel;
+        if(stagedCommits.containsKey(log)) {
+            consoleLogger.info(&quot;phase 2 commit&quot;);
+            logger.info(logCounter.incrementAndGet() + log);
+            stagedCommits.remove(log);
+            entityModel = EntityModel.of(appointmentsRepository.save(newAppointment));
+        }
+        else {
+            consoleLogger.info(&quot;phase 1 commit&quot;);
+            consoleLogger.info( log);
+            stagedCommits.put(log, logCounter.get() + 1);
+            entityModel = EntityModel.of(newAppointment);
+        }
+
+        return ResponseEntity.ok().body(entityModel);
+    }
+
+    /**
+     * @param newAppointmentSlot
+     * @return ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt;
+     * @apiNote This method is used to create a new appointment slot in the database.
+     * An appointment slot is created when a barber says this time slot is available for him to be booked.
+     */
+    @PostMapping(&quot;/appointmentSlots&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; newAppointmentSlot(@RequestBody AppointmentSlot newAppointmentSlot) {
+        String log = &quot; post &quot; + &quot;/appointmentSlots &quot; + newAppointmentSlot.toString();
+        EntityModel&lt;AppointmentSlot&gt; entityModel;
+        if(stagedCommits.containsKey(log)) {
+            consoleLogger.info(&quot;phase 2 commit&quot;);
+            logger.info(logCounter.incrementAndGet() + log);
+            stagedCommits.remove(log);
+            entityModel = EntityModel.of(appointmentSlotRepository.save(newAppointmentSlot));
+        }
+        else {
+            consoleLogger.info(&quot;phase 1 commit&quot;);
+            consoleLogger.info( log);
+            stagedCommits.put(log, logCounter.get() + 1);
+            entityModel = EntityModel.of(newAppointmentSlot);
+        }
+
+        return ResponseEntity.ok().body(entityModel);
+    }
+
+    /**
+     * @return ResponseEntity&lt;CollectionModel&lt;Barber&gt;&gt;
+     * @apiNote This method is used to get all the barbers in the database
+     */
+    @GetMapping(&quot;/barbers&quot;)
+    protected ResponseEntity&lt;CollectionModel&lt;Barber&gt;&gt; allBarbers() {
+        CollectionModel&lt;Barber&gt; collectionModel = CollectionModel.of(barberRepository.findAll());
+        return ResponseEntity.ok(collectionModel);
+    }
+
+    /**
+     * @return ResponseEntity&lt;CollectionModel&lt;Client&gt;&gt;
+     * @apiNote This method is used to get all the clients in the database
+     */
+    @GetMapping(&quot;/clients&quot;)
+    protected ResponseEntity&lt;CollectionModel&lt;Client&gt;&gt; allClients() {
+        CollectionModel&lt;Client&gt; collectionModel = CollectionModel.of(clientRepository.findAll());
+        return ResponseEntity.ok(collectionModel);
+    }
+    /**
+     * @return ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt;
+     * @apiNote This method is used to get all the appointments in the database
+     */
+    @GetMapping(&quot;/appointments&quot;)
+    protected ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; allAppointments() {
+        CollectionModel&lt;Appointment&gt; collectionModel = CollectionModel.of(appointmentsRepository.findAll());
+        return ResponseEntity.ok(collectionModel);
+    }
+
+    /**
+     * @return ResponceEntity&lt;EntityModel&lt;Barber&gt;&gt;
+     * This method is used to get a specific barber from the database
+     */
+    @GetMapping(&quot;/barbers/{barberId}&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; oneBarber(@PathVariable Long barberId) {
+        EntityModel&lt;Barber&gt; entityModel = EntityModel.of(barberRepository.findById(barberId).orElseThrow(() -&gt; new IllegalArgumentException(&quot;Barber not found&quot;)));
+        return ResponseEntity.ok(entityModel);
+    }
+    @GetMapping(&quot;/getAllBarbers&quot;)
+    protected ResponseEntity&lt;CollectionModel&lt;Barber&gt;&gt; getAllBarbers() {
+        CollectionModel&lt;Barber&gt; collectionModel = CollectionModel.of(barberRepository.findAll());
+        return ResponseEntity.ok(collectionModel);
+    }
+
+    @GetMapping(&quot;/getBarbersNearMe/{geoHash}&quot;)
+    protected ResponseEntity&lt;CollectionModel&lt;Barber&gt;&gt; getBarbersNearMe(@PathVariable String geoHash) {
+        List&lt;Barber&gt; barbers = barberRepository.findByGeoHashStartingWith(geoHash);
+        CollectionModel&lt;Barber&gt; collectionModel = CollectionModel.of(barbers);
+        return ResponseEntity.ok(collectionModel);
+    }
+
+
+    /**
+     * @return ResponceEntity&lt;EntityModel&lt;Client&gt;&gt;
+     * This method is used to get a specific client from the database
+     */
+    @GetMapping(&quot;/clients/{clientId}&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; oneClient(@PathVariable Long clientId) {
+        EntityModel&lt;Client&gt; entityModel = EntityModel.of(clientRepository.findById(clientId).orElseThrow(() -&gt; new IllegalArgumentException(&quot;Client not found&quot;)));
+        return ResponseEntity.ok(entityModel);
+    }
+
+    /**
+       @return ResponseEntity&lt;EntityModel&lt;oneAppointment&gt;&gt;
+       @apiNote this method is used to get one appointment based on ID
+     */
+    @GetMapping(&quot;/appointments/{appointmentId}&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; oneAppointment(@PathVariable Long appointmentId){
+        EntityModel&lt;Appointment&gt; entityModel = EntityModel.of(appointmentsRepository.findById(appointmentId).orElseThrow(() -&gt; new IllegalArgumentException(&quot;Client not appointment&quot;)));
+        return ResponseEntity.ok(entityModel);
+    }
+
+    /**
+     * @return ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt;
+     * @apiNote This method is used to get a specific appointment slot from the database
+     */
+    @GetMapping(&quot;/appointmentSlots/{appointmentSlotId}&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; oneAppointmentSlot(@PathVariable Long appointmentSlotId) {
+        EntityModel&lt;AppointmentSlot&gt; entityModel = EntityModel.of(appointmentSlotRepository.findById(appointmentSlotId).orElseThrow(() -&gt; new IllegalArgumentException(&quot;Appointment slot not found&quot;)));
+        return ResponseEntity.ok(entityModel);
+    }
+
+    /**
+     * @return ResponseEntity&lt;CollectionModel&lt;AppointmentSlot&gt;&gt;
+     * @apiNote This method is used to get all the appointment slots in the database
+     */
+    @GetMapping(&quot;/appointmentSlots&quot;)
+    protected ResponseEntity&lt;CollectionModel&lt;AppointmentSlot&gt;&gt; allAppointmentSlots() {
+        CollectionModel&lt;AppointmentSlot&gt; collectionModel = CollectionModel.of(appointmentSlotRepository.findAll());
+        return ResponseEntity.ok(collectionModel);
+    }
+
+
+    /**
+     * @return ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt;
+     * @apiNote This method is used to update a specific barber from the database
+     */
+    @PutMapping(&quot;/barbers/{barberId}&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; updateBarber(@RequestBody Barber newBarber, @PathVariable Long barberId) {
+        String log = &quot; put &quot; + &quot;/barbers/&quot; + barberId + &quot; &quot; + newBarber.toString();
+        EntityModel&lt;Barber&gt; entityModel;
+        if(stagedCommits.containsKey(log)) {
+            consoleLogger.info(&quot;phase 2 commit&quot;);
+            stagedCommits.remove(log);
+            Barber updatedBarber = barberRepository.findById(barberId)
+                    .map(barber -&gt; {
+                        barber.setFirstName(newBarber.getFirstName());
+                        barber.setLastName(newBarber.getLastName());
+                        barber.setMiddleName(newBarber.getMiddleName());
+                        barber.setId(newBarber.getId());
+                        barber.setLocation(newBarber.getLocation());
+                        return barberRepository.save(barber);
+                    })
+                    .orElseGet(() -&gt; {
+                        newBarber.setId(barberId);
+                        return barberRepository.save(newBarber);
+                    });
+            entityModel = EntityModel.of(updatedBarber);
+            Link link = linkTo(methodOn(this.getClass()).updateBarber(newBarber, barberId)).withSelfRel();
+            entityModel.add(link);
+            logger.info(logCounter.incrementAndGet() + log);
+        } else{
+            consoleLogger.info(&quot;phase 1 commit&quot;);
+            consoleLogger.info( log);
+            stagedCommits.put(log, logCounter.get() + 1);
+            entityModel = EntityModel.of(newBarber);
+        }
+        return ResponseEntity.created(entityModel.getRequiredLink(&quot;self&quot;).toUri()).body(entityModel);
+    }
+
+    /**
+     * @return ResponseEntity&lt;EntityModel&lt;Client&gt;&gt;
+     * @apiNote This method is used to update a specific client from the database
+     */
+    @PutMapping(&quot;/clients/{clientID}&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; updateClient(@RequestBody Client newClient, @PathVariable Long clientId) {
+        String log = &quot; put &quot; + &quot;/clients/&quot; + clientId + &quot; &quot; + newClient.toString();
+        EntityModel&lt;Client&gt; entityModel;
+        if(stagedCommits.containsKey(log)) {
+            consoleLogger.info(&quot;phase 2 commit&quot;);
+            stagedCommits.remove(log);
+            Client updatedClient = clientRepository.findById(clientId)
+                    .map(client -&gt; {
+                        client.setFirstName(newClient.getFirstName());
+                        client.setLastName(newClient.getLastName());
+                        client.setMiddleName(newClient.getMiddleName());
+                        client.setId(newClient.getId());
+                        client.setLocation(newClient.getLocation());
+                        return clientRepository.save(client);
+                    })
+                    .orElseGet(() -&gt; {
+                        newClient.setId(clientId);
+                        return clientRepository.save(newClient);
+                    });
+            entityModel = EntityModel.of(updatedClient);
+            logger.info(logCounter.incrementAndGet() + log);
+        } else{
+            consoleLogger.info(&quot;phase 1 commit&quot;);
+            consoleLogger.info( log);
+            stagedCommits.put(log, logCounter.get() + 1);
+            entityModel = EntityModel.of(newClient);
+        }
+        return ResponseEntity.created(entityModel.getRequiredLink(&quot;self&quot;).toUri()).body(entityModel);
+    }
+
+    /**
+     * @return ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt;
+     * @apiNote This method is used to update a specific appointment slot from the database
+     */
+    @PutMapping(&quot;/appointments/{appointmentId}&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; updateAppointment(@RequestBody Appointment newAppointment, @PathVariable Long appointmentId) {
+        String log = &quot; put &quot; + &quot;/appointments/&quot; + appointmentId + &quot; &quot; + newAppointment.toString();
+        EntityModel&lt;Appointment&gt; entityModel;
+        if(stagedCommits.containsKey(log)) {
+            consoleLogger.info(&quot;phase 2 commit&quot;);
+            stagedCommits.remove(log);
+            Appointment updatedAppointment = appointmentsRepository.findById(appointmentId)
+                    .map(appointment -&gt; {
+                        appointment.setBarberId(newAppointment.getBarberId());
+                        appointment.setClientId(newAppointment.getClientId());
+                        appointment.setAppointmentSlotId(newAppointment.getAppointmentSlotId());
+                        appointment.setAppointmentId(newAppointment.getAppointmentId());
+                        return appointmentsRepository.save(appointment);
+                    })
+                    .orElseGet(() -&gt; {
+                        newAppointment.setAppointmentId(appointmentId);
+                        return appointmentsRepository.save(newAppointment);
+                    });
+            entityModel = EntityModel.of(updatedAppointment);
+            logger.info(logCounter.incrementAndGet() + log);
+        } else{
+            consoleLogger.info(&quot;phase 1 commit&quot;);
+            consoleLogger.info( log);
+            stagedCommits.put(log, logCounter.get() + 1);
+            entityModel = EntityModel.of(newAppointment);
+        }
+        return ResponseEntity.created(entityModel.getRequiredLink(&quot;self&quot;).toUri()).body(entityModel);
+    }
+
+    /**
+     * @return ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt;
+     * @apiNote This method is used to update a specific appointment slot from the database
+     */
+
+    @PutMapping(&quot;/appointmentSlots/{appointmentSlotId}&quot;)
+//    protected ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; updateAppointmentSlot(@RequestBody AppointmentSlot newAppointmentSlot, @PathVariable Long appointmentSlotId) {
+//        AppointmentSlot updatedAppointmentSlot = appointmentSlotRepository.findById(appointmentSlotId)
+//                .map(existingAppointmentSlot -&gt; {
+//                    existingAppointmentSlot.setBarberId(newAppointmentSlot.getBarberId());
+//                    existingAppointmentSlot.setAppointmentSlotId(newAppointmentSlot.getAppointmentSlotId());
+//                    existingAppointmentSlot.setStartTime(newAppointmentSlot.getStartTime());
+//                    existingAppointmentSlot.setEndTime(newAppointmentSlot.getEndTime());
+//                    return appointmentSlotRepository.save(existingAppointmentSlot);
+//                })
+//                .orElseGet(() -&gt; {
+//                    newAppointmentSlot.setAppointmentSlotId(appointmentSlotId);
+//                    return appointmentSlotRepository.save(newAppointmentSlot);
+//                });
+//        EntityModel&lt;AppointmentSlot&gt; entityModel = EntityModel.of(updatedAppointmentSlot);
+//        logger.info(logCounter.incrementAndGet() + &quot; put &quot; + &quot;/appointmentSlots/&quot; + appointmentSlotId + &quot; &quot; + entityModel.toString());
+//        return ResponseEntity.created(entityModel.getRequiredLink(&quot;self&quot;).toUri()).body(entityModel);
+//    }
+    protected ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; updateAppointmentSlot(@PathVariable Long appointmentSlotId, @RequestBody AppointmentSlot newAppointmentSlot) {
+        String log = &quot; put &quot; + &quot;/appointmentSlots/&quot; + appointmentSlotId + &quot; &quot; + newAppointmentSlot.toString();
+        EntityModel&lt;AppointmentSlot&gt; entityModel;
+        if(stagedCommits.containsKey(log)) {
+            consoleLogger.info(&quot;phase 2 commit&quot;);
+            stagedCommits.remove(log);
+            logger.info(logCounter.incrementAndGet() + log);
+            AppointmentSlot existingAppointmentSlot = appointmentSlotRepository.findById(appointmentSlotId)
+                    .orElseThrow(() -&gt; new RuntimeException(&quot;AppointmentSlot not found with id &quot; + appointmentSlotId));
+            existingAppointmentSlot.setBarberId(newAppointmentSlot.getBarberId());
+            existingAppointmentSlot.setDate(newAppointmentSlot.getDate());
+            existingAppointmentSlot.setStartTime(newAppointmentSlot.getStartTime());
+            existingAppointmentSlot.setEndTime(newAppointmentSlot.getEndTime());
+            entityModel = EntityModel.of(appointmentSlotRepository.save(existingAppointmentSlot));
+        } else{
+            consoleLogger.info(&quot;phase 1 commit&quot;);
+            consoleLogger.info( log);
+            stagedCommits.put(log, logCounter.get() + 1);
+            entityModel = EntityModel.of(newAppointmentSlot);
+        }
+        return ResponseEntity.ok().body(entityModel);
+    }
+
+
+    /**
+     * @param barberId
+     * @return ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt;
+     * @apiNote This method is used to delete a specific barber from the database
+     */
+    @DeleteMapping(&quot;/barbers/{barberId}&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; deleteBarber(@PathVariable Long barberId) {
+        String log = &quot; delete &quot; + &quot;/barbers/&quot; + barberId;
+        if(stagedCommits.containsKey(log)){
+            consoleLogger.info(&quot;phase 2 commit&quot;);
+            stagedCommits.remove(log);
+            logger.info(logCounter.incrementAndGet() + log);
+            barberRepository.deleteById(barberId);
+        } else{
+            consoleLogger.info(&quot;phase 1 commit&quot;);
+            consoleLogger.info( log);
+            stagedCommits.put(log, logCounter.get() + 1);
+
+        }
+        return ResponseEntity.ok().build();
+    }
+
+    /**
+     * @param clientId
+     * @return ResponseEntity&lt;EntityModel&lt;Client&gt;&gt;
+     * @apiNote This method is used to delete a specific client from the database
+     */
+    @DeleteMapping(&quot;/clients/{clientId}&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; deleteClient(@PathVariable Long clientId) {
+        String log = &quot; delete &quot; + &quot;/clients/&quot; + clientId;
+        if(stagedCommits.containsKey(log)){
+            consoleLogger.info(&quot;phase 2 commit&quot;);
+            stagedCommits.remove(log);
+            logger.info(logCounter.incrementAndGet() + log);
+            clientRepository.deleteById(clientId);
+
+        } else {
+            consoleLogger.info(&quot;phase 1 commit&quot;);
+            consoleLogger.info( log);
+            stagedCommits.put(log, logCounter.get() + 1);
+        }
+        return ResponseEntity.ok().build();
+    }
+
+    /**
+     * @param appointmentId
+     * @return ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt;
+     * @apiNote This method is used to delete a specific appointment from the database
+     */
+    @DeleteMapping(&quot;/appointments/{appointmentId}&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; deleteAppointment(@PathVariable Long appointmentId) {
+        String log = &quot; delete &quot; + &quot;/appointments/&quot; + appointmentId;
+        if(stagedCommits.containsKey(log)){
+            consoleLogger.info(&quot;phase 2 commit&quot;);
+            stagedCommits.remove(log);
+            logger.info(logCounter.incrementAndGet() + log);
+            appointmentsRepository.deleteById(appointmentId);
+        } else {
+            consoleLogger.info(&quot;phase 1 commit&quot;);
+            consoleLogger.info( log);
+            stagedCommits.put(log, logCounter.get() + 1);
+        }
+        return ResponseEntity.ok().build();
+    }
+
+    /**
+     * @param appointmentSlotId
+     * @return ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt;
+     * @apiNote This method is used to delete a specific appointment slot from the database
+     */
+    @DeleteMapping(&quot;/appointmentSlots/{appointmentSlotId}&quot;)
+    protected ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; deleteAppointmentSlot(@PathVariable Long appointmentSlotId) {
+        String log = &quot; delete &quot; + &quot;/appointmentSlots/&quot; + appointmentSlotId;
+        if(stagedCommits.containsKey(log)){
+            consoleLogger.info(&quot;phase 2 commit&quot;);
+            stagedCommits.remove(log);
+            appointmentSlotRepository.deleteById(appointmentSlotId);
+            logger.info(logCounter.incrementAndGet() + log);
+        }
+        else {
+            consoleLogger.info(&quot;phase 1 commit&quot;);
+            consoleLogger.info( log);
+            stagedCommits.put(log, logCounter.get() + 1);
+        }
+        return ResponseEntity.ok().build();
+    }
+
+    /**
+     * @param barberId
+     * @return ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt;
+     * @apiNote This method is used to get all the appointments booked for a specific barber from the database
+     */
+    @GetMapping(&quot;/barbers/{barberId}/appointments&quot;)
+    protected ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; allAppointmentsByBarber(@PathVariable Long barberId) {
+        CollectionModel&lt;Appointment&gt; collectionModel = CollectionModel.of(appointmentsRepository.findByBarberId(barberId));
+
+        return ResponseEntity.ok(collectionModel);
+    }
+
+    /**
+     * @param startTime
+     * @return ResponseEntity&lt;CollectionModel&lt;AppointmentSlot&gt;&gt;
+     * @apiNote This method is used to get all the appointments available for a specific start time from the database
+     */
+    @GetMapping(&quot;/appointmentSlots/{startTime}/appointments&quot;)
+    protected ResponseEntity&lt;CollectionModel&lt;AppointmentSlot&gt;&gt; allAppointmentsByAppointmentStartTime(@PathVariable String startTime) {
+        CollectionModel&lt;AppointmentSlot&gt; collectionModel = CollectionModel.of(appointmentSlotRepository.findByStartTime(startTime));
+        return ResponseEntity.ok(collectionModel);
+    }
+
+    /**
+     * @param barberId
+     * @return ResponseEntity&lt;CollectionsModel&lt;Appointment&gt;&gt;
+     * @apiNote This method is used to get all the appointment slots for a specific barber from the database
+     */
+    @GetMapping(&quot;/barbers/{barberId}/appointmentSlots&quot;)
+    protected ResponseEntity&lt;CollectionModel&lt;AppointmentSlot&gt;&gt; allAppointmentSlotsByBarber(@PathVariable Long barberId) {
+        CollectionModel&lt;AppointmentSlot&gt; collectionModel = CollectionModel.of(appointmentSlotRepository.findByBarberId(barberId));
+        return ResponseEntity.ok(collectionModel);
+    }
+
+    /**
+     * @param clientId
+     * @return ResponseEntity&lt;CollectionsModel&lt;AppointmentSlot&gt;&gt;
+     * @apiNote This method is used to get all the appointments booked by a specific client from the database
+     */
+    @GetMapping(&quot;/clients/{clientId}/appointments&quot;)
+    protected ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; allAppointmentsByClient(@PathVariable Long clientId) {
+        CollectionModel&lt;Appointment&gt; collectionModel = CollectionModel.of(appointmentsRepository.findByClientId(clientId));
+        return ResponseEntity.ok(collectionModel);
+    }
+
+    @PutMapping(&quot;/updateDatabase/{url}&quot;)
+    public List&lt;String&gt; updateDatabase(@PathVariable String url){
+        String uri = &quot;http://&quot; + url + &quot;/getDatabaseLogs/&quot; + logCounter.get();
+        HttpRequest request = HttpRequest.newBuilder().
+                GET()
+                .uri(URI.create(uri))
+                .header(&quot;Content-Type&quot;, &quot;application/charset-8&quot;)
+                .build();
+
+        HttpResponse&lt;String&gt; response = null;
+        try {
+            response = HttpClient.newBuilder()
+                    .build()
+                    .send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (IOException | InterruptedException e) {
+            System.out.println(&quot;problem in sending it&quot;);
+            e.printStackTrace();
+        }
+
+        if (response != null) {
+            Gson gson = new Gson();
+            String[] logs = gson.fromJson(response.body(), String[].class);
+            batchCatchUp.set(true);
+            for (String log : logs) {
+                implementLogChanges(log);
+            }
+            while(!undoneLogs.isEmpty()){
+                implementLogChanges(undoneLogs.get(logCounter.addAndGet(1)));
+            }
+            batchCatchUp.set(false);
+        } else {
+            System.out.println(&quot;the response was null&quot;);
+        }
+
+        //TODO http://url/getDatabaseLogs
+        //TODO compare the logs in that database with the logs in the current database
+        // TODO if there are any differences, update the current database with the logs from the other database
+        return null;
+    }
+
+    private ResponseEntity implementLogChanges(String log) {
+        String[] details = log.split(&quot; &quot;, 5);
+        if(Integer.parseInt(details[1]) != logCounter.get() +1) return null;
+        String request = details[2];
+        switch (request){
+            case &quot;post&quot; -&gt; {
+                return handlePost(details[3], details[4]);
+            }
+            case &quot;put&quot; -&gt; {
+                return handlePut(details[3], details[4]);
+            }
+            case &quot;delete&quot; -&gt; {
+                return handleDelete(details[3]);
+            }
+        }
+        System.out.println(log);
+        return null;
+    }
+
+    private ResponseEntity handleDelete(String extension) {
+        String[] pieces = extension.split(&quot;/&quot;);
+        switch (pieces[0]){
+            case &quot;/barbers&quot; -&gt; {
+                return deleteBarber((long) Integer.parseInt(pieces[1]));
+            }
+            case &quot;/clients&quot; -&gt; {
+                return deleteClient((long) Integer.parseInt(pieces[1]));
+            }
+            case &quot;/appointments&quot; -&gt; {
+                return deleteAppointment((long) Integer.parseInt(pieces[1]));
+            }
+            case &quot;/appointmentSlots&quot; -&gt; {
+                return deleteAppointmentSlot((long) Integer.parseInt(pieces[1]));
+            }
+        }
+        return null;
+    }
+
+    private ResponseEntity handlePut(String extension, String json) {
+        String[] pieces = extension.split(&quot;/&quot;);
+        Gson gson = new Gson();
+        switch (pieces[0]){
+            case &quot;/barbers&quot; -&gt; {
+                return updateBarber(gson.fromJson(json, Barber.class), (long) Integer.parseInt(pieces[1]));
+            }
+            case &quot;/clients&quot; -&gt; {
+                return updateClient(gson.fromJson(json, Client.class), (long) Integer.parseInt(pieces[1]));
+            }
+            case &quot;/appointments&quot; -&gt; {
+                return updateAppointment(gson.fromJson(json, Appointment.class), (long) Integer.parseInt(pieces[1]));
+            }
+            case &quot;/appointmentSlots&quot; -&gt; {
+                return updateAppointmentSlot((long) Integer.parseInt(pieces[1]), gson.fromJson(json, AppointmentSlot.class));
+            }
+        }
+        return null;
+    }
+
+    private ResponseEntity handlePost(String extension, String json) {
+        Gson gson = new Gson();
+        switch (extension){
+            case &quot;/barbers&quot; -&gt; {
+                return newBarber(gson.fromJson(json, Barber.class));
+            }
+            case &quot;/clients&quot; -&gt; {
+                return newClient(gson.fromJson(json, Client.class));
+            }
+            case &quot;/appointments&quot; -&gt; {
+                return newAppointment(gson.fromJson(json, Appointment.class));
+            }
+            case &quot;/appointmentSlots&quot; -&gt; {
+                return newAppointmentSlot(gson.fromJson(json, AppointmentSlot.class));
+            }
+        }
+        return null;
+    }
+
+    @PutMapping(&quot;/updateLog&quot;)
+    public ResponseEntity addOneLog(@RequestBody String log){
+        if (batchCatchUp.get()) {
+            undoneLogs.put(Integer.parseInt(log.split(&quot; &quot;, 5)[1]), log);
+            return null;
+        }
+        ResponseEntity implementation = implementLogChanges(log);
+        if(implementation == null){
+            if(Integer.parseInt(log.split(&quot; &quot;, 5)[1]) &lt;= logCounter.get())
+                return ResponseEntity.ok().build();
+            undoneLogs.put(Integer.parseInt(log.split(&quot; &quot;, 5)[1]), log);
+        }
+        return implementation;
+    }
+
+    @GetMapping(&quot;/getDatabaseLogs/{id}&quot;)
+    public ResponseEntity&lt;List&lt;String&gt;&gt; getDatabaseLogs(@PathVariable int id){
+        List&lt;String&gt; collectionModel;
+        try {
+            collectionModel = LogHandler.readLogFile();
+        } catch (IOException e) {
+            return ResponseEntity.notFound().build();
+        }
+        List&lt;String&gt; finalModel = new ArrayList&lt;&gt;();
+        for (int i = id*2; i &lt; collectionModel.size(); i++) {
+            if(i % 2 == 0) continue;
+            finalModel.add(collectionModel.get(i));
+        }
+        return ResponseEntity.ok(finalModel);
+    }
+
+    @GetMapping(&quot;/getOneLog/{id}&quot;)
+    public ResponseEntity&lt;String&gt; getOneLog(@PathVariable int id){
+        List&lt;String&gt; collectionModel;
+        try {
+            collectionModel = LogHandler.readLogFile();
+        } catch (IOException e) {
+            return ResponseEntity.notFound().build();
+        }
+
+        String log = collectionModel.get(id*2);
+        return ResponseEntity.ok(log);
+    }
+
+    @GetMapping(&quot;/checkStaged/{url}&quot;)
+    public ResponseEntity&lt;Boolean&gt; checkStaged(@PathVariable String url) {
+        if(!stagedCommits.isEmpty()){
+            for(String log: stagedCommits.keySet()){
+                int logNum = stagedCommits.get(log);
+                String uri = &quot;http://&quot; + url + &quot;/getOneLog/&quot; + logNum;
+                HttpRequest request = HttpRequest.newBuilder().
+                        GET()
+                        .uri(URI.create(uri))
+                        .header(&quot;Content-Type&quot;, &quot;application/charset-8&quot;)
+                        .build();
+                HttpResponse&lt;String&gt; response = null;
+                try {
+                    response = HttpClient.newBuilder()
+                            .build()
+                            .send(request, HttpResponse.BodyHandlers.ofString());
+                } catch (IOException | InterruptedException e) {
+                    System.out.println(&quot;problem in sending it&quot;);
+                    e.printStackTrace();
+                }
+
+                if (response != null) {
+                   String savedLog = response.body().split(&quot; &quot;, 1)[1];
+                   savedLog = savedLog.substring(0, savedLog.length()-2);
+                     if(!savedLog.equals(log)) {
+                          addOneLog(response.body().substring(1, response.body().length()-2));
+                     }
+                     else
+                    {
+                        stagedCommits.remove(log);
+                    }
+                }
+                else
+                {
+                    stagedCommits.remove(log);
+                }
+
+
+            }
+        }
+        return ResponseEntity.ok().build();
+    }
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

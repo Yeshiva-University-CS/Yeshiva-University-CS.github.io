@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V1 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V1 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../../index.html">V1</a> / <a href="../../../../../../../../index.html">Full System</a> / <a href="../../../../../../../index.html">Common</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">cs</a> / <a href="../index.html">capstone</a> / <a href="index.html">v1</a> / <span>Server.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V1</code>, commit <code>ae239434c9a9</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">87 lines · 2.5 KB · <a href="Server.java">View raw file</a></p>
+            <pre class="code-view"><code>package yu.cs.capstone.v1;
+
+import lombok.Getter;
+import org.apache.logging.log4j.LogManager;
+
+import java.math.BigInteger;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Objects;
+
+@Getter
+public class Server {
+
+    private final InetSocketAddress address;
+    private final long id;
+    private final int serverHash;
+
+    public Server(String host, int port, long id) {
+        this.address = new InetSocketAddress(host, port);
+        this.id = id;
+
+        this.serverHash = HashFunction();
+        LogManager.getLogger().debug(&quot;This node&#x27;s hash is {}&quot;, serverHash);
+    }
+
+    private Server(InetSocketAddress address, long id) {
+        this.address = address;
+        this.id = id;
+
+        this.serverHash = HashFunction();
+    }
+
+    public static Server deserialize(byte[] bytes) {
+        String data = new String(bytes, StandardCharsets.UTF_8);
+        String[] fields = data.split(&quot;,&quot;);
+        InetSocketAddress address = new InetSocketAddress(fields[0], Integer.parseInt(fields[1]));
+        long id = Long.parseLong(fields[2]);
+        return new Server(address, id);
+    }
+
+    public byte[] serialize() {
+        String data = address.getHostName() + &quot;,&quot; + address.getPort() + &quot;,&quot; + id;
+        return data.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * @return the port of the server
+     */
+    public int getPort() {
+        return address.getPort();
+    }
+
+    /**
+     * The function used to determine the placement of a server in the ring.
+     *
+     * @return the hash value of the server
+     */
+    private int HashFunction() {
+        try {
+            MessageDigest md = MessageDigest.getInstance(&quot;SHA-256&quot;);
+            String serverData =  String.valueOf(id);
+            byte[] hash = md.digest(serverData.getBytes(StandardCharsets.UTF_8));
+            BigInteger hashInt = new BigInteger(1, hash);
+            return Math.abs(hashInt.mod(BigInteger.valueOf(ServerRing.RANGE)).intValue());
+        } catch (Exception e) {
+            throw new RuntimeException(&quot;Error computing hash&quot;, e);
+        }
+    }
+
+    @Override
+    public String toString() {
+        return &quot;Node-&quot; + id + &quot; address:&quot; + address;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof Server server)) return false;
+        return serverHash == server.serverHash;
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hashCode(serverHash);
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

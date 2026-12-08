@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">DistributedSecretsVault</a> / <a href="../../../../../../../../index.html">src</a> / <a href="../../../../../../../index.html">test</a> / <a href="../../../../../../index.html">java</a> / <a href="../../../../../index.html">edu</a> / <a href="../../../../index.html">yu</a> / <a href="../../../index.html">capstone</a> / <a href="../../index.html">DistributedSecretsVault</a> / <a href="../index.html">service</a> / <a href="index.html">internal</a> / <span>PendingActionsBufferTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">211 lines · 7.2 KB · <a href="PendingActionsBufferTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.DistributedSecretsVault.service.internal;
+
+import edu.yu.capstone.DistributedSecretsVault.config.ClusterConfig;
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretKey;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.PendingActionsBuffer.PendingAction;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Tag(&quot;unit&quot;)
+public class PendingActionsBufferTest {
+
+    private PendingActionsBuffer buffer;
+
+    @BeforeEach
+    void setUp() {
+        ClusterConfig config = new ClusterConfig();
+        config.setLockTimeoutMillis(5000L);
+        buffer = new PendingActionsBuffer(config);
+    }
+
+    @Test
+    void testBufferAndCommit() {
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        UUID operationId = UUID.randomUUID();
+        buffer.bufferAction(operationId, key, ActionType.DELETE);
+
+        assertTrue(buffer.contains(operationId));
+        assertTrue(buffer.containsKey(key));
+
+        PendingAction committed = buffer.commitAndRemove(operationId);
+        assertNotNull(committed);
+        assertEquals(operationId, committed.operationId());
+        assertEquals(key, committed.secretKey());
+        assertEquals(ActionType.DELETE, committed.actionType());
+
+        assertFalse(buffer.contains(operationId));
+        assertFalse(buffer.containsKey(key));
+    }
+
+    @Test
+    void testCommitAndRemoveReturnsNullForUnknownOperationId() {
+        assertNull(buffer.commitAndRemove(UUID.randomUUID()));
+    }
+
+    @Test
+    void testContainsReturnsFalseForUnknownOperationId() {
+        assertFalse(buffer.contains(UUID.randomUUID()));
+    }
+
+    @Test
+    void testCommitOnlyRemovesOnce() {
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        UUID operationId = UUID.randomUUID();
+        buffer.bufferAction(operationId, key, ActionType.DELETE);
+
+        assertNotNull(buffer.commitAndRemove(operationId));
+        assertNull(buffer.commitAndRemove(operationId));
+    }
+
+    @Test
+    void testMultipleActionsForDifferentKeys() {
+        SecretKey key1 = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        SecretKey key2 = new SecretKey(&quot;user2&quot;, &quot;secret2&quot;);
+        SecretKey key3 = new SecretKey(&quot;user3&quot;, &quot;secret3&quot;);
+        UUID opA = UUID.randomUUID();
+        UUID opB = UUID.randomUUID();
+        UUID opC = UUID.randomUUID();
+
+        buffer.bufferAction(opA, key1, ActionType.DELETE);
+        buffer.bufferAction(opB, key2, ActionType.PUT);
+        buffer.bufferAction(opC, key3, ActionType.DELETE);
+
+        assertTrue(buffer.contains(opA));
+        assertTrue(buffer.contains(opB));
+        assertTrue(buffer.contains(opC));
+
+        assertNotNull(buffer.commitAndRemove(opB));
+        assertFalse(buffer.contains(opB));
+        assertFalse(buffer.containsKey(key2));
+        assertTrue(buffer.contains(opA));
+        assertTrue(buffer.contains(opC));
+    }
+
+    @Test
+    void testCommitCascadeRemovesOtherActionsForSameKey() {
+        SecretKey sameKey = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        UUID op1 = UUID.randomUUID();
+        UUID op2 = UUID.randomUUID();
+        UUID op3 = UUID.randomUUID();
+
+        buffer.bufferAction(op1, sameKey, ActionType.DELETE);
+        buffer.bufferAction(op2, sameKey, ActionType.PUT);
+        buffer.bufferAction(op3, sameKey, ActionType.DELETE);
+
+        assertTrue(buffer.contains(op1));
+        assertTrue(buffer.contains(op2));
+        assertTrue(buffer.contains(op3));
+
+        PendingAction committed = buffer.commitAndRemove(op2);
+        assertNotNull(committed);
+        assertEquals(op2, committed.operationId());
+
+        assertFalse(buffer.contains(op1));
+        assertFalse(buffer.contains(op2));
+        assertFalse(buffer.contains(op3));
+        assertFalse(buffer.containsKey(sameKey));
+    }
+
+    @Test
+    void testCascadeDoesNotAffectDifferentKeys() {
+        SecretKey key1 = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        SecretKey key2 = new SecretKey(&quot;user2&quot;, &quot;secret2&quot;);
+        UUID opA = UUID.randomUUID();
+        UUID opB = UUID.randomUUID();
+        UUID opC = UUID.randomUUID();
+
+        buffer.bufferAction(opA, key1, ActionType.DELETE);
+        buffer.bufferAction(opB, key1, ActionType.DELETE);
+        buffer.bufferAction(opC, key2, ActionType.DELETE);
+
+        buffer.commitAndRemove(opA);
+
+        assertFalse(buffer.contains(opA));
+        assertFalse(buffer.contains(opB));
+        assertTrue(buffer.contains(opC));
+        assertTrue(buffer.containsKey(key2));
+    }
+
+    @Test
+    void testBufferDifferentActionTypes() {
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        UUID opDel = UUID.randomUUID();
+        UUID opUpd = UUID.randomUUID();
+
+        buffer.bufferAction(opDel, key, ActionType.DELETE);
+        buffer.bufferAction(opUpd, key, ActionType.PUT);
+
+        PendingAction del = buffer.commitAndRemove(opDel);
+        assertNotNull(del);
+        assertEquals(ActionType.DELETE, del.actionType());
+        assertFalse(buffer.contains(opUpd));
+    }
+
+    @Test
+    void testEvictExpiredRemovesOldEntries() throws InterruptedException {
+        ClusterConfig shortTimeoutConfig = new ClusterConfig();
+        shortTimeoutConfig.setLockTimeoutMillis(50L);
+        PendingActionsBuffer shortBuffer = new PendingActionsBuffer(shortTimeoutConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        UUID operationId = UUID.randomUUID();
+        shortBuffer.bufferAction(operationId, key, ActionType.DELETE);
+        assertTrue(shortBuffer.contains(operationId));
+
+        Thread.sleep(100);
+        shortBuffer.evictExpired();
+
+        assertFalse(shortBuffer.contains(operationId));
+        assertFalse(shortBuffer.containsKey(key));
+    }
+
+    @Test
+    void testEvictExpiredKeepsRecentEntries() {
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        UUID operationId = UUID.randomUUID();
+        buffer.bufferAction(operationId, key, ActionType.DELETE);
+
+        buffer.evictExpired();
+
+        assertTrue(buffer.contains(operationId));
+    }
+
+    @Test
+    void testDefaultTimeoutWhenConfigIsZero() {
+        ClusterConfig zeroConfig = new ClusterConfig();
+        zeroConfig.setLockTimeoutMillis(0);
+        PendingActionsBuffer zeroBuffer = new PendingActionsBuffer(zeroConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        UUID operationId = UUID.randomUUID();
+        zeroBuffer.bufferAction(operationId, key, ActionType.DELETE);
+        assertTrue(zeroBuffer.contains(operationId));
+    }
+
+    @Test
+    void testContainsKeyReturnsFalseForUnknownKey() {
+        assertFalse(buffer.containsKey(new SecretKey(&quot;unknown&quot;, &quot;unknown&quot;)));
+    }
+
+    @Test
+    void testContainsKeyReturnsFalseAfterAllActionsEvicted() throws InterruptedException {
+        ClusterConfig shortTimeoutConfig = new ClusterConfig();
+        shortTimeoutConfig.setLockTimeoutMillis(50L);
+        PendingActionsBuffer shortBuffer = new PendingActionsBuffer(shortTimeoutConfig);
+
+        SecretKey key = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        shortBuffer.bufferAction(UUID.randomUUID(), key, ActionType.DELETE);
+        shortBuffer.bufferAction(UUID.randomUUID(), key, ActionType.PUT);
+        assertTrue(shortBuffer.containsKey(key));
+
+        Thread.sleep(100);
+        shortBuffer.evictExpired();
+
+        assertFalse(shortBuffer.containsKey(key));
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

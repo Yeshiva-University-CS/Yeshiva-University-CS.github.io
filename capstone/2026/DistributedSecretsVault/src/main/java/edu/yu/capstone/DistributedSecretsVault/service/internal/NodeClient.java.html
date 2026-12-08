@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">DistributedSecretsVault</a> / <a href="../../../../../../../../index.html">src</a> / <a href="../../../../../../../index.html">main</a> / <a href="../../../../../../index.html">java</a> / <a href="../../../../../index.html">edu</a> / <a href="../../../../index.html">yu</a> / <a href="../../../index.html">capstone</a> / <a href="../../index.html">DistributedSecretsVault</a> / <a href="../index.html">service</a> / <a href="index.html">internal</a> / <span>NodeClient.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">378 lines · 16.2 KB · <a href="NodeClient.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.DistributedSecretsVault.service.internal;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import org.springframework.core.ParameterizedTypeReference;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretKey;
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretPart;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.DeletePrepareRequest;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.PostPrepareRequest;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.PutPrepareRequest;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.RepairPrepareRequest;
+import io.scalecube.services.Microservices;
+
+/**
+ * Outbound HTTP client for inter-node communication within the cluster.
+ * &lt;p&gt;
+ * Peer discovery is handled via ScaleCube&#x27;s
+ * {@link Microservices#serviceEndpoints()},
+ * which provides the addresses of all known cluster members. The ScaleCube
+ * endpoint host (set via {@code externalHost} in ScaleCubeConfig) is combined
+ * with the Spring Boot HTTP port to form peer base URLs.
+ * &lt;p&gt;
+ * When ScaleCube is not available (single-node mode, test profile),
+ * {@link #resolvePeerUrls()} returns an empty list.
+ */
+@Component
+public class NodeClient {
+    private static final Logger log = LoggerFactory.getLogger(NodeClient.class);
+    private static final int DEFAULT_HTTP_PORT = 8080;
+
+    private final RestClient restClient;
+    private final Optional&lt;Microservices&gt; microservices;
+    private final String selfHost;
+    private final int httpPort;
+
+    /**
+     * Constructs the node client with a REST client and optional ScaleCube instance.
+     * &lt;p&gt;
+     * Reads {@code POD_IP} for self-identification and {@code SERVER_PORT}
+     * for the HTTP port, falling back to {@code localhost} and {@code 8080}.
+     *
+     * @param restClient    configured REST client for outbound HTTP calls
+     * @param microservices optional ScaleCube instance for peer discovery
+     */
+    public NodeClient(RestClient restClient, Optional&lt;Microservices&gt; microservices) {
+        this.restClient = restClient;
+        this.microservices = microservices;
+
+        String envPodIp = readEnv(&quot;POD_IP&quot;);
+        this.selfHost = (envPodIp != null &amp;&amp; !envPodIp.isBlank()) ? envPodIp : &quot;localhost&quot;;
+
+        String portStr = readEnv(&quot;SERVER_PORT&quot;);
+        if (portStr == null || portStr.isBlank()) {
+            portStr = System.getProperty(&quot;server.port&quot;);
+        }
+        this.httpPort = (portStr != null &amp;&amp; !portStr.isBlank())
+                ? Integer.parseInt(portStr)
+                : DEFAULT_HTTP_PORT;
+    }
+
+    /**
+     * Send a delete prepare request to a peer node.
+     *
+     * @param peerUrl base URL of the peer (e.g. {@code http://10.0.0.2:8080})
+     * @param request the prepare request
+     * @return peer response details, including status/error data when not acknowledged
+     */
+    public PeerResponse sendDeletePrepare(String peerUrl, DeletePrepareRequest request) {
+        try {
+            restClient.delete()
+                    .uri(peerUrl
+                            + &quot;/internal/prepare?originatorNodeId={orig}&amp;operationId={opId}&amp;secretKeyOwnerId={owner}&amp;secretKeyName={name}&quot;,
+                            request.getOriginatorNodeId(),
+                            request.getOperationId(),
+                            request.getSecretKey().getOwnerId(),
+                            request.getSecretKey().getName())
+                    .retrieve()
+                    .toBodilessEntity();
+            log.debug(&quot;Prepare ACK received from {}&quot;, peerUrl);
+            return PeerResponse.acknowledged(peerUrl);
+        } catch (RestClientResponseException ex) {
+            log.warn(&quot;Delete prepare rejected by {} with HTTP {}&quot;, peerUrl, ex.getStatusCode().value());
+            return PeerResponse.rejected(peerUrl, ex.getStatusCode().value(), ex.getResponseBodyAsString());
+        } catch (Exception ex) {
+            log.warn(&quot;Failed to send delete prepare to {}: {}&quot;, peerUrl, ex.getMessage());
+            return PeerResponse.failed(peerUrl, ex.getMessage());
+        }
+    }
+
+    /**
+     * Sends a post-prepare request to a peer node.
+     *
+     * @param peerUrl base URL of the peer
+     * @param request the prepare request containing the shard
+     * @return peer response indicating ACK or failure
+     */
+    public PeerResponse sendPostPrepare(String peerUrl, PostPrepareRequest request) {
+        try {
+            restClient.post()
+                    .uri(peerUrl + &quot;/internal/prepare&quot;)
+                    .body(request)
+                    .retrieve()
+                    .toBodilessEntity();
+            log.debug(&quot;Post prepare ACK received from {}&quot;, peerUrl);
+            return PeerResponse.acknowledged(peerUrl);
+        } catch (RestClientResponseException ex) {
+            log.warn(&quot;Post prepare rejected by {} with HTTP {}&quot;, peerUrl, ex.getStatusCode().value());
+            return PeerResponse.rejected(peerUrl, ex.getStatusCode().value(), ex.getResponseBodyAsString());
+        } catch (Exception ex) {
+            log.warn(&quot;Failed to send post prepare to {}: {}&quot;, peerUrl, ex.getMessage());
+            return PeerResponse.failed(peerUrl, ex.getMessage());
+        }
+    }
+
+    /**
+     * Sends a put-prepare request to a peer node.
+     *
+     * @param peerUrl base URL of the peer
+     * @param request the prepare request containing the updated shard
+     * @return peer response indicating ACK or failure
+     */
+    public PeerResponse sendPutPrepare(String peerUrl, PutPrepareRequest request) {
+        try {
+            restClient.put()
+                    .uri(peerUrl + &quot;/internal/prepare&quot;)
+                    .body(request)
+                    .retrieve()
+                    .toBodilessEntity();
+            log.debug(&quot;Put prepare ACK received from {}&quot;, peerUrl);
+            return PeerResponse.acknowledged(peerUrl);
+        } catch (RestClientResponseException ex) {
+            log.warn(&quot;Put prepare rejected by {} with HTTP {}&quot;, peerUrl, ex.getStatusCode().value());
+            return PeerResponse.rejected(peerUrl, ex.getStatusCode().value(), ex.getResponseBodyAsString());
+        } catch (Exception ex) {
+            log.warn(&quot;Failed to send put prepare to {}: {}&quot;, peerUrl, ex.getMessage());
+            return PeerResponse.failed(peerUrl, ex.getMessage());
+        }
+    }
+
+    /**
+     * Sends a repair-prepare request to a peer node.
+     *
+     * @param peerUrl base URL of the peer
+     * @param request the repair prepare request containing the shard
+     * @return peer response indicating ACK or failure
+     */
+    public PeerResponse sendRepairPrepare(String peerUrl, RepairPrepareRequest request) {
+        try {
+            restClient.post()
+                    .uri(peerUrl + &quot;/internal/repair/prepare&quot;)
+                    .body(request)
+                    .retrieve()
+                    .toBodilessEntity();
+            log.debug(&quot;Repair prepare ACK received from {}&quot;, peerUrl);
+            return PeerResponse.acknowledged(peerUrl);
+        } catch (RestClientResponseException ex) {
+            log.warn(&quot;Repair prepare rejected by {} with HTTP {}&quot;, peerUrl, ex.getStatusCode().value());
+            return PeerResponse.rejected(peerUrl, ex.getStatusCode().value(), ex.getResponseBodyAsString());
+        } catch (Exception ex) {
+            log.warn(&quot;Failed to send repair prepare to {}: {}&quot;, peerUrl, ex.getMessage());
+            return PeerResponse.failed(peerUrl, ex.getMessage());
+        }
+    }
+
+    /**
+     * Fetches a single secret shard from a peer node, optionally at a specific version.
+     *
+     * @param peerUrl base URL of the peer
+     * @param key     the secret key to fetch
+     * @param version optional version; if null, fetches the latest
+     * @return response containing the shard if found, or error details
+     */
+    public SecretPartResponse fetchSecretPart(String peerUrl, SecretKey key, Long version) {
+        try {
+            SecretPart part;
+            if (version == null) {
+                part = restClient.get()
+                        .uri(peerUrl + &quot;/internal/{id}?user={user}&quot;, key.getName(), key.getOwnerId())
+                        .retrieve()
+                        .body(SecretPart.class);
+            } else {
+                part = restClient.get()
+                        .uri(peerUrl + &quot;/internal/{id}?user={user}&amp;version={version}&quot;,
+                                key.getName(), key.getOwnerId(), version)
+                        .retrieve()
+                        .body(SecretPart.class);
+            }
+            log.debug(&quot;Secret part received from {}&quot;, peerUrl);
+            return SecretPartResponse.found(peerUrl, part);
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().is4xxClientError()) {
+                log.debug(&quot;Secret part not available from {} with HTTP {}&quot;, peerUrl, ex.getStatusCode().value());
+            } else {
+                log.warn(&quot;Secret part fetch failed from {} with HTTP {}&quot;, peerUrl, ex.getStatusCode().value());
+            }
+            return SecretPartResponse.rejected(peerUrl, ex.getStatusCode().value(), ex.getResponseBodyAsString());
+        } catch (Exception ex) {
+            log.warn(&quot;Failed to fetch secret part from {}: {}&quot;, peerUrl, ex.getMessage());
+            return SecretPartResponse.failed(peerUrl, ex.getMessage());
+        }
+    }
+
+    /**
+     * Fetches all version shards for a secret from a peer node.
+     *
+     * @param peerUrl base URL of the peer
+     * @param key     the secret key to fetch
+     * @return response containing a map of version→shard if found, or error details
+     */
+    public SecretPartsResponse fetchAllSecretParts(String peerUrl, SecretKey key) {
+        try {
+            Map&lt;Long, SecretPart&gt; parts = restClient.get()
+                    .uri(peerUrl + &quot;/internal/{id}/all?user={user}&quot;, key.getName(), key.getOwnerId())
+                    .retrieve()
+                    .body(new ParameterizedTypeReference&lt;Map&lt;Long, SecretPart&gt;&gt;() {
+                    });
+            log.debug(&quot;Secret version parts received from {}&quot;, peerUrl);
+            return SecretPartsResponse.found(peerUrl, parts == null ? Map.of() : parts);
+        } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().is4xxClientError()) {
+                log.debug(&quot;Secret version parts not available from {} with HTTP {}&quot;,
+                        peerUrl, ex.getStatusCode().value());
+            } else {
+                log.warn(&quot;Secret version parts fetch failed from {} with HTTP {}&quot;,
+                        peerUrl, ex.getStatusCode().value());
+            }
+            return SecretPartsResponse.rejected(peerUrl, ex.getStatusCode().value(), ex.getResponseBodyAsString());
+        } catch (Exception ex) {
+            log.warn(&quot;Failed to fetch secret version parts from {}: {}&quot;, peerUrl, ex.getMessage());
+            return SecretPartsResponse.failed(peerUrl, ex.getMessage());
+        }
+    }
+
+    /**
+     * Resolve peer node base URLs using ScaleCube&#x27;s service discovery.
+     * &lt;p&gt;
+     * Extracts the host from each ScaleCube {@code ServiceEndpoint} address
+     * (set via {@code externalHost} in ScaleCubeConfig, which is the pod IP
+     * in Kubernetes), combines it with the Spring Boot HTTP port, and filters
+     * out the current node.
+     *
+     * @return list of peer base URLs (e.g.
+     *         {@code [&quot;http://10.0.0.2:8080&quot;, &quot;http://10.0.0.3:8080&quot;]})
+     */
+    public List&lt;String&gt; resolvePeerUrls() {
+        if (microservices.isEmpty()) {
+            log.debug(&quot;ScaleCube not available - no peers to resolve (single-node mode)&quot;);
+            return List.of();
+        }
+
+        Microservices ms = microservices.get();
+        Set&lt;String&gt; peerUrls = new LinkedHashSet&lt;&gt;();
+
+        ms.serviceEndpoints().forEach(endpoint -&gt; {
+            // endpoint.address() returns &quot;host:port&quot; (ScaleCube RSocket port)
+            // We extract just the host and combine with the HTTP port
+            String address = endpoint.address().toString();
+            String host = extractHost(address);
+
+            if (!host.isBlank() &amp;&amp; !host.equals(selfHost)) {
+                peerUrls.add(&quot;http://&quot; + host + &quot;:&quot; + httpPort);
+            }
+        });
+
+        log.debug(&quot;Resolved {} peer(s) from ScaleCube service endpoints&quot;, peerUrls.size());
+        return new ArrayList&lt;&gt;(peerUrls);
+    }
+
+    /**
+     * Extract the host portion from a ScaleCube address string.
+     * ScaleCube addresses are formatted as &quot;host:port&quot;.
+     */
+    private static String extractHost(String address) {
+        if (address == null || address.isBlank()) {
+            return &quot;&quot;;
+        }
+        int colonIndex = address.lastIndexOf(&#x27;:&#x27;);
+        if (colonIndex &gt; 0) {
+            return address.substring(0, colonIndex);
+        }
+        return address;
+    }
+
+    /** Reads a value from environment variables, falling back to system properties. */
+    private static String readEnv(String key) {
+        String value = System.getenv(key);
+        if (value == null || value.isBlank()) {
+            value = System.getProperty(key);
+        }
+        return value;
+    }
+
+    /**
+     * Result of a prepare request to a peer node.
+     *
+     * @param peerUrl      the peer&#x27;s base URL
+     * @param acknowledged {@code true} if the peer accepted the prepare
+     * @param statusCode   HTTP status code (null if network failure)
+     * @param errorMessage error detail (null on success)
+     */
+    public record PeerResponse(String peerUrl, boolean acknowledged, Integer statusCode, String errorMessage) {
+        public static PeerResponse acknowledged(String peerUrl) {
+            return new PeerResponse(peerUrl, true, null, null);
+        }
+
+        public static PeerResponse rejected(String peerUrl, int statusCode, String errorMessage) {
+            return new PeerResponse(peerUrl, false, statusCode, errorMessage);
+        }
+
+        public static PeerResponse failed(String peerUrl, String errorMessage) {
+            return new PeerResponse(peerUrl, false, null, errorMessage);
+        }
+    }
+
+    /**
+     * Result of a single-shard fetch from a peer node.
+     *
+     * @param peerUrl      the peer&#x27;s base URL
+     * @param part         the fetched shard (null if not found or on error)
+     * @param statusCode   HTTP status code (null if network failure)
+     * @param errorMessage error detail (null on success)
+     */
+    public record SecretPartResponse(String peerUrl, SecretPart part, Integer statusCode, String errorMessage) {
+        public boolean found() {
+            return part != null;
+        }
+
+        public static SecretPartResponse found(String peerUrl, SecretPart part) {
+            return new SecretPartResponse(peerUrl, part, null, null);
+        }
+
+        public static SecretPartResponse rejected(String peerUrl, int statusCode, String errorMessage) {
+            return new SecretPartResponse(peerUrl, null, statusCode, errorMessage);
+        }
+
+        public static SecretPartResponse failed(String peerUrl, String errorMessage) {
+            return new SecretPartResponse(peerUrl, null, null, errorMessage);
+        }
+    }
+
+    /**
+     * Result of an all-versions fetch from a peer node.
+     *
+     * @param peerUrl      the peer&#x27;s base URL
+     * @param parts        map of version→shard (null or empty if not found)
+     * @param statusCode   HTTP status code (null if network failure)
+     * @param errorMessage error detail (null on success)
+     */
+    public record SecretPartsResponse(String peerUrl, Map&lt;Long, SecretPart&gt; parts, Integer statusCode,
+            String errorMessage) {
+        public boolean found() {
+            return parts != null &amp;&amp; !parts.isEmpty();
+        }
+
+        public static SecretPartsResponse found(String peerUrl, Map&lt;Long, SecretPart&gt; parts) {
+            return new SecretPartsResponse(peerUrl, parts, null, null);
+        }
+
+        public static SecretPartsResponse rejected(String peerUrl, int statusCode, String errorMessage) {
+            return new SecretPartsResponse(peerUrl, null, statusCode, errorMessage);
+        }
+
+        public static SecretPartsResponse failed(String peerUrl, String errorMessage) {
+            return new SecretPartsResponse(peerUrl, null, null, errorMessage);
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

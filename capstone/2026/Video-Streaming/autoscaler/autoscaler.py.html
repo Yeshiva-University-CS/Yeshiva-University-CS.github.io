@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">autoscaler</a> / <span>autoscaler.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">384 lines · 16.5 KB · <a href="autoscaler.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+autoscaler.py — Main entrypoint.
+
+Polling loop:
+  1. Acquire Kubernetes Lease (blocks until we become leader).
+  2. Start with autoscaling OFF; pin processing pods to the fixed MIN_ACTIVE_NODES baseline without cordoning nodes.
+  3. Every POLL_INTERVAL_SECONDS:
+       - Read queue depth from RabbitMQ Management API.
+       - Count active (uncordoned) worker nodes.
+       - If autoscaling is ON, decide whether to scale up or down.
+       - Execute scale action if cooldown allows.
+       - Publish NodeStatusEvent if topology changed.
+  4. If leadership is lost, step back to election loop.
+&quot;&quot;&quot;
+
+import json
+import logging
+import signal
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+from kubernetes import config as kube_config
+
+from autoscaling_state import AutoscalingStateStore
+import config as cfg_module
+from config import Config
+from decision_engine import DecisionEngine
+from leader_election import LeaderElection
+from metrics_collector import MetricsCollector
+from publisher import Publisher
+from scaling_executor import ScalingExecutor
+from state_store import StateStore
+from topology_manager import TopologyManager
+from upload_task_recovery import UploadTaskRecovery
+
+logging.basicConfig(
+    level=logging.INFO,
+    format=&quot;%(asctime)s [%(levelname)s] %(name)s: %(message)s&quot;,
+    datefmt=&quot;%Y-%m-%dT%H:%M:%S&quot;,
+)
+log = logging.getLogger(&quot;autoscaler&quot;)
+
+_shutdown = threading.Event()
+
+# ── Pause flag — when set, scaling decisions are skipped ────────────────────
+_paused = threading.Event()
+_paused.set()
+
+
+def _apply_startup_pause() -&gt; None:
+    _paused.set()
+    log.info(&quot;Autoscaler starting OFF — bootstrap, replica reconciliation, and scaling decisions are disabled until turned on&quot;)
+
+
+def _resolve_resume_active_nodes(cfg: Config, store: StateStore, autoscaling_state: AutoscalingStateStore) -&gt; int:
+    restore_count = autoscaling_state.get_restore_active_nodes() or store.get_restore_active_nodes() or cfg.min_active_nodes
+    return max(cfg.min_active_nodes, min(restore_count, cfg.total_nodes))
+
+
+def _setup_signals() -&gt; None:
+    def _handler(sig, _frame):
+        log.info(&quot;Received signal %s — shutting down&quot;, sig)
+        _shutdown.set()
+    signal.signal(signal.SIGTERM, _handler)
+    signal.signal(signal.SIGINT, _handler)
+
+
+def _start_health_server(
+    cfg: Config,
+    topology: &quot;TopologyManager&quot;,
+    executor: &quot;ScalingExecutor&quot;,
+    store: StateStore,
+    autoscaling_state: AutoscalingStateStore,
+) -&gt; None:
+    &quot;&quot;&quot;HTTP server on port 8084 — health check + autoscaling on/off + manual cordon/uncordon.&quot;&quot;&quot;
+
+    class Handler(BaseHTTPRequestHandler):
+        def _send_json(self, status: int, body: dict) -&gt; None:
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+            self.send_header(&quot;Content-Length&quot;, str(len(data)))
+            self.send_header(&quot;Access-Control-Allow-Origin&quot;, &quot;*&quot;)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self.send_header(&quot;Access-Control-Allow-Origin&quot;, &quot;*&quot;)
+            self.send_header(&quot;Access-Control-Allow-Methods&quot;, &quot;GET, POST, OPTIONS&quot;)
+            self.send_header(&quot;Access-Control-Allow-Headers&quot;, &quot;Content-Type&quot;)
+            self.end_headers()
+
+        def do_GET(self):
+            if self.path in (&quot;/health&quot;, &quot;/ready&quot;, &quot;/&quot;):
+                self.send_response(200)
+                self.send_header(&quot;Access-Control-Allow-Origin&quot;, &quot;*&quot;)
+                self.end_headers()
+                self.wfile.write(b&quot;OK&quot;)
+            elif self.path == &quot;/status&quot;:
+                autoscaling_on = autoscaling_state.get_autoscaling_on()
+                self._send_json(200, {&quot;paused&quot;: not autoscaling_on, &quot;autoscalingOn&quot;: autoscaling_on})
+            else:
+                self._send_json(404, {&quot;error&quot;: &quot;not found&quot;})
+
+        def do_POST(self):
+            if self.path == &quot;/pause&quot;:
+                try:
+                    node_states = topology.get_node_states()
+                    active_nodes = sum(1 for s in node_states.values() if not s[&quot;cordoned&quot;])
+                    store.record_autoscaling_off_active_nodes(active_nodes)
+                    autoscaling_state.set_autoscaling_on(False, active_nodes)
+                except Exception as exc:
+                    log.warning(&quot;Failed to persist autoscaling OFF state: %s&quot;, exc)
+                    self._send_json(500, {&quot;error&quot;: str(exc), &quot;paused&quot;: False, &quot;autoscalingOn&quot;: True})
+                    return
+                _paused.set()
+                log.info(&quot;Autoscaling turned OFF via API&quot;)
+                self._send_json(200, {&quot;paused&quot;: True, &quot;autoscalingOn&quot;: False})
+            elif self.path == &quot;/resume&quot;:
+                try:
+                    restore_count = _resolve_resume_active_nodes(cfg, store, autoscaling_state)
+                    autoscaling_state.set_autoscaling_on(True, restore_count)
+                    log.info(&quot;Autoscaling ON requested via API with target_active_nodes=%d&quot;, restore_count)
+                    self._send_json(200, {
+                        &quot;paused&quot;: False,
+                        &quot;autoscalingOn&quot;: True,
+                        &quot;targetActiveNodes&quot;: restore_count,
+                    })
+                except Exception as exc:
+                    log.error(&quot;Failed to turn autoscaling on: %s&quot;, exc)
+                    self._send_json(500, {&quot;error&quot;: str(exc), &quot;paused&quot;: True, &quot;autoscalingOn&quot;: False})
+            elif self.path.startswith(&quot;/cordon/&quot;):
+                node_name = self.path[len(&quot;/cordon/&quot;):]
+                if not node_name:
+                    self._send_json(400, {&quot;error&quot;: &quot;missing node name&quot;})
+                    return
+                try:
+                    topology.cordon_node(node_name)
+                    log.info(&quot;Manually cordoned node %s via API&quot;, node_name)
+                    self._send_json(200, {&quot;node&quot;: node_name, &quot;cordoned&quot;: True})
+                except Exception as exc:
+                    log.error(&quot;Failed to cordon node %s: %s&quot;, node_name, exc)
+                    self._send_json(500, {&quot;error&quot;: str(exc)})
+            elif self.path.startswith(&quot;/uncordon/&quot;):
+                node_name = self.path[len(&quot;/uncordon/&quot;):]
+                if not node_name:
+                    self._send_json(400, {&quot;error&quot;: &quot;missing node name&quot;})
+                    return
+                try:
+                    topology.uncordon_node(node_name)
+                    log.info(&quot;Manually uncordoned node %s via API&quot;, node_name)
+                    self._send_json(200, {&quot;node&quot;: node_name, &quot;cordoned&quot;: False})
+                except Exception as exc:
+                    log.error(&quot;Failed to uncordon node %s: %s&quot;, node_name, exc)
+                    self._send_json(500, {&quot;error&quot;: str(exc)})
+            else:
+                self._send_json(404, {&quot;error&quot;: &quot;not found&quot;})
+
+        def log_message(self, *args):
+            pass  # suppress HTTP access logs
+
+    server = HTTPServer((&quot;&quot;, cfg.health_port), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True, name=&quot;health-server&quot;)
+    thread.start()
+    log.info(&quot;Health server listening on :%d&quot;, cfg.health_port)
+
+
+def _load_kube() -&gt; None:
+    try:
+        kube_config.load_incluster_config()
+        log.info(&quot;Loaded in-cluster Kubernetes config&quot;)
+    except kube_config.ConfigException:
+        kube_config.load_kube_config()
+        log.info(&quot;Loaded local kubeconfig (dev mode)&quot;)
+
+
+def run_poll_loop(
+    cfg: Config,
+    topology: TopologyManager,
+    executor: ScalingExecutor,
+    metrics: MetricsCollector,
+    engine: DecisionEngine,
+    store: StateStore,
+    pub: Publisher,
+    election: LeaderElection,
+    autoscaling_state: AutoscalingStateStore,
+    upload_task_recovery: UploadTaskRecovery,
+) -&gt; None:
+    &quot;&quot;&quot;Main polling loop — runs only while we are leader.&quot;&quot;&quot;
+    log.info(&quot;Poll loop started (interval=%ds)&quot;, cfg.poll_interval_seconds)
+
+    while not _shutdown.is_set():
+        if not election.is_leader:
+            log.info(&quot;Lost leadership — exiting poll loop&quot;)
+            store.reset_bootstrap()
+            return
+
+        try:
+            desired_autoscaling_on = autoscaling_state.get_autoscaling_on()
+            if desired_autoscaling_on and _paused.is_set():
+                restore_count = _resolve_resume_active_nodes(cfg, store, autoscaling_state)
+                log.info(&quot;Autoscaling shared state is ON — enabling leader with target_active_nodes=%d&quot;, restore_count)
+                executor.clear_processing_node_constraint()
+                executor.enforce_active_node_count(topology, restore_count)
+                store.mark_bootstrapped()
+                _paused.clear()
+            elif not desired_autoscaling_on and not _paused.is_set():
+                log.info(&quot;Autoscaling shared state is OFF — disabling leader and enforcing no-cordon baseline&quot;)
+                executor.enforce_processing_baseline_without_cordoning(topology, cfg.min_active_nodes)
+                store.mark_bootstrapped()
+                _paused.set()
+        except Exception as exc:
+            log.error(&quot;Failed to apply shared autoscaling state: %s&quot;, exc)
+            time.sleep(cfg.poll_interval_seconds)
+            continue
+
+        # ── Bootstrap once per leadership term ─────────────────────────────
+        if not store.has_bootstrapped():
+            if _paused.is_set():
+                log.info(
+                    &quot;Autoscaling is OFF before bootstrap — enforcing fixed %d-node processing baseline without cordoning nodes&quot;,
+                    cfg.min_active_nodes,
+                )
+                try:
+                    executor.enforce_processing_baseline_without_cordoning(topology, cfg.min_active_nodes)
+                    store.mark_bootstrapped()
+                except Exception as exc:
+                    log.error(&quot;Autoscaling-off baseline bootstrap failed: %s — will retry next poll&quot;, exc)
+                    time.sleep(cfg.poll_interval_seconds)
+                    continue
+            else:
+                log.info(&quot;Bootstrapping initial cluster state...&quot;)
+                try:
+                    executor.enforce_initial_state(topology)
+                    store.mark_bootstrapped()
+                except Exception as exc:
+                    log.error(&quot;Bootstrap failed: %s — will retry next poll&quot;, exc)
+                    time.sleep(cfg.poll_interval_seconds)
+                    continue
+
+        # ── Collect metrics ─────────────────────────────────────────────────
+        try:
+            recovered_upload_tasks = upload_task_recovery.recover()
+            if recovered_upload_tasks &gt; 0:
+                log.warning(
+                    &quot;Recovered %d stranded local upload task(s) from unhealthy spool owners&quot;,
+                    recovered_upload_tasks,
+                )
+            queue_depth = metrics.get_queue_depth()
+            processing_backlog = metrics.get_processing_backlog()
+            backlog_active = processing_backlog.has_active_work()
+            idle_queue_depth = cfg.scale_down_threshold + 1 if backlog_active else queue_depth
+            node_states = topology.get_node_states()
+            active_nodes = sum(1 for s in node_states.values() if not s[&quot;cordoned&quot;])
+        except Exception as exc:
+            log.error(&quot;Metrics collection failed: %s&quot;, exc)
+            time.sleep(cfg.poll_interval_seconds)
+            continue
+
+        if not _paused.is_set():
+            log.debug(&quot;Reconciling StatefulSet replicas to active topology&quot;)
+            try:
+                executor.reconcile_replicas_to_active_topology(topology)
+            except Exception as exc:
+                log.error(&quot;Replica reconciliation failed: %s&quot;, exc)
+                time.sleep(cfg.poll_interval_seconds)
+                continue
+
+        idle_polls = store.record_queue_depth(idle_queue_depth, cfg.scale_down_threshold)
+        log.info(
+            &quot;queue_depth=%d active_nodes=%d/%d idle_polls=%d/%d open_upload_tasks=%d active_claims=%d&quot;,
+            queue_depth,
+            active_nodes,
+            cfg.total_nodes,
+            idle_polls,
+            cfg.scale_down_idle_polls,
+            processing_backlog.open_upload_tasks,
+            processing_backlog.active_claims,
+        )
+
+        # ── Scaling decision ────────────────────────────────────────────────
+        if _paused.is_set():
+            log.info(&quot;Autoscaling is OFF — skipping scaling decision&quot;)
+        else:
+            decision, steps = engine.decide(queue_depth, active_nodes)
+
+            if decision == &quot;scale_down&quot; and backlog_active:
+                log.info(
+                    &quot;Decision: scale_down ×%d deferred because processing backlog is still active (open_upload_tasks=%d active_claims=%d)&quot;,
+                    steps,
+                    processing_backlog.open_upload_tasks,
+                    processing_backlog.active_claims,
+                )
+            elif decision == &quot;scale_down&quot; and idle_polls &lt; cfg.scale_down_idle_polls:
+                log.info(
+                    &quot;Decision: scale_down ×%d deferred until queue is idle for %d consecutive poll(s)&quot;,
+                    steps, cfg.scale_down_idle_polls,
+                )
+            elif decision != &quot;noop&quot; and not store.is_cooldown_active(cfg.scale_cooldown_seconds):
+                try:
+                    if decision == &quot;scale_up&quot;:
+                        log.info(
+                            &quot;Decision: scale_up ×%d (queue_depth=%d &gt;= threshold=%d)&quot;,
+                            steps, queue_depth, cfg.scale_up_threshold,
+                        )
+                        executor.scale_up_nodes(topology, steps)
+                    else:
+                        log.info(
+                            &quot;Decision: scale_down ×%d (queue_depth=%d &lt;= threshold=%d)&quot;,
+                            steps, queue_depth, cfg.scale_down_threshold,
+                        )
+                        executor.scale_down_nodes(topology, steps)
+
+                    store.record_scale_event()
+                    node_states = topology.get_node_states()  # refresh after change
+                except Exception as exc:
+                    log.error(&quot;Scale action failed: %s&quot;, exc)
+            elif decision != &quot;noop&quot;:
+                remaining = cfg.scale_cooldown_seconds - (
+                    int(time.monotonic()) -
+                    int(getattr(store, &quot;_last_scale_time&quot;, 0))
+                )
+                log.info(&quot;Decision: %s ×%d but cooldown active (~%ds remaining)&quot;, decision, steps, max(0, remaining))
+
+        # ── Publish topology every poll ─────────────────────────────────────
+        # Always publish (not just on change) so newly connected browsers
+        # receive current state within one poll interval of connecting.
+        try:
+            processing_pool_nodes = executor.get_processing_pool_nodes(topology)
+            pub.publish_node_status(node_states, processing_pool_nodes, queue_depth)
+            store.record_publish(node_states)
+        except Exception as exc:
+            log.warning(&quot;Failed to publish node status: %s&quot;, exc)
+
+        _shutdown.wait(cfg.poll_interval_seconds)
+
+
+def main() -&gt; None:
+    _setup_signals()
+    log.info(&quot;Autoscaler starting...&quot;)
+
+    cfg = cfg_module.load()
+    log.info(&quot;Config: %s&quot;, cfg)
+    _apply_startup_pause()
+
+    _load_kube()
+
+    topology = TopologyManager(cfg)
+    executor = ScalingExecutor(cfg)
+    metrics  = MetricsCollector(cfg)
+    engine   = DecisionEngine(cfg)
+    store    = StateStore()
+    autoscaling_state = AutoscalingStateStore(cfg.kube_namespace, cfg.lease_name)
+    _start_health_server(cfg, topology, executor, store, autoscaling_state)
+    pub      = Publisher(cfg)
+    upload_task_recovery = UploadTaskRecovery(cfg)
+    election = LeaderElection(cfg.kube_namespace, cfg.lease_name)
+
+    while not _shutdown.is_set():
+        log.info(&quot;Entering leader election...&quot;)
+        election.run_election()
+
+        if _shutdown.is_set():
+            break
+
+        try:
+            run_poll_loop(cfg, topology, executor, metrics, engine, store, pub, election, autoscaling_state, upload_task_recovery)
+        except Exception as exc:
+            log.error(&quot;Unhandled error in poll loop: %s — restarting&quot;, exc, exc_info=True)
+            store.reset_bootstrap()
+            time.sleep(5)
+
+    log.info(&quot;Autoscaler shutting down&quot;)
+    election.stop()
+    pub.close()
+    upload_task_recovery.close()
+    sys.exit(0)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

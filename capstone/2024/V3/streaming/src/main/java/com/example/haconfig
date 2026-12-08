@@ -1,0 +1,25 @@
+frontend http_front
+    bind *:80
+    acl uri_backend1 path_beg /part1
+    acl uri_backend2 path_beg /part2
+
+    use_backend backend1_servers if uri_backend1
+    use_backend backend2_servers if uri_backend2
+
+backend backend1_servers
+    balance roundrobin
+    stick-table type ip size 1m expire 10m
+    stick on src
+    option httpchk GET /check  // Assuming you have a check endpoint for health check
+    http-check expect status 200  // Expecting HTTP status 200 for health check
+    server server1 192.168.1.101:80 check
+    server server2 192.168.1.102:80 check
+
+backend backend2_servers
+    balance roundrobin
+    stick-table type ip size 1m expire 10m
+    stick on src
+    option httpchk GET /check  // Assuming you have a check endpoint for health check
+    http-check expect status 200  // Expecting HTTP status 200 for health check
+    server server3 192.168.1.103:80 check
+    server server4 192.168.1.104:80 check

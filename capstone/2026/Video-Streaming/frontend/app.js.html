@@ -1,0 +1,2076 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="repo-files.html">frontend</a> / <span>app.js</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">2017 lines · 63.7 KB · <a href="app.js">View raw file</a></p>
+            <pre class="code-view"><code>const fileInput = document.getElementById(&quot;fileInput&quot;);
+const fileNameLabel = document.getElementById(&quot;fileNameLabel&quot;);
+const videoNameInput = document.getElementById(&quot;videoName&quot;);
+const uploadBtn = document.getElementById(&quot;uploadBtn&quot;);
+const uploadTabBtn = document.getElementById(&quot;uploadTabBtn&quot;);
+const streamTabBtn = document.getElementById(&quot;streamTabBtn&quot;);
+const uploadTab = document.getElementById(&quot;uploadTab&quot;);
+const streamTab = document.getElementById(&quot;streamTab&quot;);
+const responseBox = document.getElementById(&quot;responseBox&quot;);
+const infoBox = document.getElementById(&quot;infoBox&quot;);
+const wsUrlLabel = document.getElementById(&quot;wsUrl&quot;);
+const logEl = document.getElementById(&quot;log&quot;);
+const uploadBar = document.getElementById(&quot;uploadBar&quot;);
+const uploadPercent = document.getElementById(&quot;uploadPercent&quot;);
+const processingBar = document.getElementById(&quot;processingBar&quot;);
+const processingPercent = document.getElementById(&quot;processingPercent&quot;);
+const processingTrack = document.getElementById(&quot;processingTrack&quot;);
+const processingBlock = document.getElementById(&quot;processingBlock&quot;);
+const transcodeBlock = document.getElementById(&quot;transcodeBlock&quot;);
+const transcodeLowBar = document.getElementById(&quot;transcodeLowBar&quot;);
+const transcodeLowPercent = document.getElementById(&quot;transcodeLowPercent&quot;);
+const transcodeLowTrack = document.getElementById(&quot;transcodeLowTrack&quot;);
+const transcodeMediumBar = document.getElementById(&quot;transcodeMediumBar&quot;);
+const transcodeMediumPercent = document.getElementById(&quot;transcodeMediumPercent&quot;);
+const transcodeMediumTrack = document.getElementById(&quot;transcodeMediumTrack&quot;);
+const transcodeHighBar = document.getElementById(&quot;transcodeHighBar&quot;);
+const transcodeHighPercent = document.getElementById(&quot;transcodeHighPercent&quot;);
+const transcodeHighTrack = document.getElementById(&quot;transcodeHighTrack&quot;);
+const doneMessage = document.getElementById(&quot;doneMessage&quot;);
+const processingRouteBanner = document.getElementById(&quot;processingRouteBanner&quot;);
+const processingRouteLabel = document.getElementById(&quot;processingRouteLabel&quot;);
+const cancelProcessingBtn = document.getElementById(&quot;cancelProcessingBtn&quot;);
+const processingRouteState = document.getElementById(&quot;processingRouteState&quot;);
+const processingRouteStateTitle = document.getElementById(&quot;processingRouteStateTitle&quot;);
+const processingRouteStateBody = document.getElementById(&quot;processingRouteStateBody&quot;);
+const processingRouteStateStreamBtn = document.getElementById(&quot;processingRouteStateStreamBtn&quot;);
+const player = document.getElementById(&quot;player&quot;);
+const playerStatus = document.getElementById(&quot;playerStatus&quot;);
+const playBtn = document.getElementById(&quot;playBtn&quot;);
+const refreshReadyBtn = document.getElementById(&quot;refreshReadyBtn&quot;);
+const deleteSelectedBtn = document.getElementById(&quot;deleteSelectedBtn&quot;);
+const readyList = document.getElementById(&quot;readyList&quot;);
+const clusterDashboard = document.getElementById(&quot;clusterDashboard&quot;);
+const uploadClusterDashboard = document.getElementById(&quot;uploadClusterDashboard&quot;);
+const uploadNodeGrid = document.getElementById(&quot;uploadNodeGrid&quot;);
+const nodeGrid = document.getElementById(&quot;nodeGrid&quot;);
+const queueDepthBar = document.getElementById(&quot;queueDepthBar&quot;);
+const queueDepthLabel = document.getElementById(&quot;queueDepthLabel&quot;);
+const queueDepthScaleLabel = document.getElementById(&quot;queueDepthScaleLabel&quot;);
+const autoscalerStatusBanner = document.getElementById(&quot;autoscalerStatusBanner&quot;);
+const autoscalerStatusText = document.getElementById(&quot;autoscalerStatusText&quot;);
+const autoscalerToggleBtn = document.getElementById(&quot;autoscalerToggleBtn&quot;);
+const clusterNodeGrids = [uploadNodeGrid, nodeGrid].filter(Boolean);
+
+// ── Autoscaler pause/resume state ───────────────────────────────────────────
+// Default to paused=true — autoscaling starts OFF.
+// The button is immediately usable; fetchAutoscalerStatus() will correct if needed.
+let autoscalerPaused = true;
+
+let ws = null;
+let currentVideoId = null;
+let currentUploadFile = null;
+let currentUploadName = &quot;&quot;;
+let totalSegments = null;
+let completedSegments = 0;
+let sourceSegmentsComplete = false;
+let processingComplete = false;
+let uploadInFlight = false;
+let uploadRetryCount = 0;
+let wsToken = 0;
+let progressRefreshTimerId = null;
+let wsReconnectTimerId = null;
+let uploadRetryTimerId = null;
+let processingRouteBootTimerId = null;
+let currentWsUrl = null;
+let reconnectAttempts = 0;
+let processingRouteBootAttempts = 0;
+let hasEverConnectedWebSocket = false;
+let retryingMinioConnection = false;
+const maxReconnectAttempts = 6;
+const reconnectBaseDelayMs = 1000;
+const maxUploadRetryAttempts = 5;
+const maxProcessingRouteBootAttempts = 8;
+let hlsInstance = null;
+let selectedVideoId = null;
+let readyVideosState = [];
+let selectedReadyVideoIds = new Set();
+let readyListBusy = false;
+let readyListLoaded = false;
+let playbackAttemptToken = 0;
+let playbackRetryTimerId = null;
+const statusUrlStoragePrefix = &quot;upload-status-url:&quot;;
+const transcodeProfiles = {
+  low: { done: 0, transcoding: 0, uploading: 0, failed: 0, segments: new Map() },
+  medium: { done: 0, transcoding: 0, uploading: 0, failed: 0, segments: new Map() },
+  high: { done: 0, transcoding: 0, uploading: 0, failed: 0, segments: new Map() }
+};
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+// ── Cluster dashboard state ─────────────────────────────────────────────────
+let clusterNodeStates = [];
+let clusterQueueDepth = 0;
+let clusterQueueDepthScale = 10;
+let clusterWs = null;
+let clusterWsReconnectTimer = null;
+let autoscalerStatusRefreshTimer = null;
+const QUEUE_DEPTH_MIN_SCALE = 10;
+const QUEUE_DEPTH_SCALE_DECAY = 0.85;
+const AUTOSCALER_STATUS_REFRESH_MS = 10000;
+
+// Canonical status-service WebSocket base (e.g. &quot;ws://192.168.1.101:8081&quot;).
+// Set once from the first known-good connectWebSocket() call and never cleared,
+// so the cluster WS always connects to the right host even in k8s multi-IP
+// deployments where vs-upload and vs-status have different LoadBalancer IPs.
+let statusServiceWsBase = null;
+
+function setPlayerVisible(visible) {
+  if (!player) {
+    return;
+  }
+  player.classList.toggle(&quot;hidden&quot;, !visible);
+}
+
+function isValidVideoId(videoId) {
+  return typeof videoId === &quot;string&quot; &amp;&amp; uuidPattern.test(videoId);
+}
+
+// ── Cluster Dashboard ───────────────────────────────────────────────────────
+
+function applyNodeStatusEvent(payload) {
+  if (!payload || payload.type !== &quot;node_status&quot;) return;
+  clusterNodeStates = Array.isArray(payload.nodes) ? payload.nodes : [];
+  clusterQueueDepth = typeof payload.queueDepth === &quot;number&quot; ? payload.queueDepth : 0;
+  renderNodeGrids();
+  renderQueueDepth();
+}
+
+function applyQueueDepthEvent(payload) {
+  if (!payload || payload.type !== &quot;queue_depth&quot;) return;
+  clusterQueueDepth = typeof payload.queueDepth === &quot;number&quot; ? payload.queueDepth : 0;
+  renderQueueDepth();
+}
+
+function renderNodeGrids() {
+  if (clusterNodeGrids.length === 0) return;
+  clusterNodeGrids.forEach((grid) =&gt; {
+    renderNodeGrid(grid);
+  });
+}
+
+function renderNodeGrid(nodeGridEl) {
+  if (!nodeGridEl) return;
+  nodeGridEl.innerHTML = &quot;&quot;;
+  if (clusterNodeStates.length === 0) {
+    const placeholder = document.createElement(&quot;div&quot;);
+    placeholder.className = &quot;node-grid-placeholder&quot;;
+    placeholder.textContent = &quot;Waiting for cluster status…&quot;;
+    nodeGridEl.appendChild(placeholder);
+    return;
+  }
+  clusterNodeStates.forEach((node) =&gt; {
+    const el = document.createElement(&quot;div&quot;);
+    const isReady = node.ready !== false;
+    const isActive = isReady &amp;&amp; node.state === &quot;active&quot;;
+    const stateClass = !isReady ? &quot;down&quot; : (isActive ? &quot;active&quot; : &quot;inactive&quot;);
+    el.className = `node-icon ${stateClass}`;
+    // Strip common suffixes like &quot;.cluster.local&quot; to get short name (e.g. &quot;n5&quot;, &quot;cp1&quot;)
+    const shortName = (node.name || &quot;&quot;).replace(/\.cluster\.local$/, &quot;&quot;).replace(/\..+$/, &quot;&quot;);
+    const stateLabel = !isReady ? &quot;Node Down&quot; : (isActive ? &quot;In Use&quot; : &quot;Not In Use&quot;);
+    el.setAttribute(&quot;title&quot;, `${node.name} — ${stateLabel}`);
+    el.setAttribute(&quot;aria-label&quot;, `${node.name}: ${stateLabel}`);
+
+    const nameSpan = document.createElement(&quot;span&quot;);
+    nameSpan.className = &quot;node-name&quot;;
+    nameSpan.textContent = shortName || node.name;
+
+    el.appendChild(nameSpan);
+    nodeGridEl.appendChild(el);
+  });
+}
+
+function renderQueueDepth() {
+  if (!queueDepthBar || !queueDepthLabel) return;
+  clusterQueueDepthScale = Math.max(
+    QUEUE_DEPTH_MIN_SCALE,
+    clusterQueueDepth,
+    Math.ceil(clusterQueueDepthScale * QUEUE_DEPTH_SCALE_DECAY),
+  );
+  const pct = Math.min(100, Math.round((clusterQueueDepth / clusterQueueDepthScale) * 100));
+  queueDepthBar.style.width = `${pct}%`;
+  queueDepthLabel.textContent = clusterQueueDepth.toLocaleString();
+  if (queueDepthScaleLabel) {
+    queueDepthScaleLabel.textContent = `Scale: ${clusterQueueDepthScale.toLocaleString()}`;
+  }
+  // Change bar colour when queue is deep
+  if (pct &gt;= 80) {
+    queueDepthBar.classList.add(&quot;queue-bar-danger&quot;);
+  } else {
+    queueDepthBar.classList.remove(&quot;queue-bar-danger&quot;);
+  }
+}
+
+function deriveClusterWsUrl() {
+  // Prefer the canonical status-service base saved from the upload response.
+  // This is critical in k8s deployments where vs-upload and vs-status have
+  // different MetalLB IPs — window.location.origin has the upload-service IP
+  // which does NOT serve port 8081.
+  if (statusServiceWsBase) {
+    return `${statusServiceWsBase}/upload-status`;
+  }
+  // Fallback for local / Docker Compose where all services share a single IP.
+  const baseUrl = resolveBaseUrl ? resolveBaseUrl() : window.location.origin;
+  const scheme = baseUrl.startsWith(&quot;https://&quot;) ? &quot;wss&quot; : &quot;ws&quot;;
+  const host = baseUrl.replace(/^https?:\/\//, &quot;&quot;).replace(/:\d+$/, &quot;&quot;);
+  return `${scheme}://${host}:8081/upload-status`;
+}
+
+function deriveClusterStatusUrl() {
+  if (statusServiceWsBase) {
+    try {
+      const httpBase = statusServiceWsBase.replace(/^ws/, &quot;http&quot;);
+      return `${httpBase}/cluster-status`;
+    } catch (_) {}
+  }
+  return `${resolveBaseUrl()}/cluster-status`;
+}
+
+async function fetchClusterSnapshot() {
+  try {
+    const resp = await fetch(deriveClusterStatusUrl(), { cache: &quot;no-store&quot; });
+    if (!resp.ok) {
+      return;
+    }
+    const payload = await resp.json();
+    if (payload &amp;&amp; payload.type === &quot;node_status&quot;) {
+      applyNodeStatusEvent(payload);
+    }
+  } catch (_) {}
+}
+
+function connectClusterWebSocket() {
+  if (clusterWs &amp;&amp; (clusterWs.readyState === WebSocket.CONNECTING || clusterWs.readyState === WebSocket.OPEN)) {
+    return;
+  }
+  clearTimeout(clusterWsReconnectTimer);
+  const url = deriveClusterWsUrl();
+  try {
+    clusterWs = new WebSocket(url);
+  } catch (err) {
+    scheduleClusterWsReconnect();
+    return;
+  }
+
+  clusterWs.addEventListener(&quot;open&quot;, () =&gt; {
+    console.log(&quot;[cluster-ws] connected to&quot;, url);
+  });
+
+  clusterWs.addEventListener(&quot;message&quot;, (event) =&gt; {
+    try {
+      const payload = JSON.parse(event.data);
+      if (payload &amp;&amp; payload.type === &quot;node_status&quot;) {
+        applyNodeStatusEvent(payload);
+      } else if (payload &amp;&amp; payload.type === &quot;queue_depth&quot;) {
+        applyQueueDepthEvent(payload);
+      }
+    } catch (_) {}
+  });
+
+  clusterWs.addEventListener(&quot;close&quot;, () =&gt; {
+    console.log(&quot;[cluster-ws] disconnected — will reconnect&quot;);
+    clusterWs = null;
+    scheduleClusterWsReconnect();
+  });
+
+  clusterWs.addEventListener(&quot;error&quot;, () =&gt; {
+    if (clusterWs) {
+      clusterWs.close();
+    }
+  });
+}
+
+function scheduleClusterWsReconnect() {
+  clearTimeout(clusterWsReconnectTimer);
+  clusterWsReconnectTimer = setTimeout(connectClusterWebSocket, 5000);
+}
+
+// ── Autoscaler pause/resume ─────────────────────────────────────────────────
+
+function deriveAutoscalerUrl(path) {
+  return `${resolveBaseUrl()}/autoscaler${path}`;
+}
+
+function setAutoscalerPaused(paused) {
+  autoscalerPaused = paused;
+  const autoscalingOn = !paused;
+  if (autoscalerStatusText) {
+    autoscalerStatusText.textContent = autoscalingOn ? &quot;Autoscaling: ON&quot; : &quot;Autoscaling: OFF&quot;;
+  }
+  if (autoscalerStatusBanner) {
+    autoscalerStatusBanner.classList.toggle(&quot;autoscaler-on&quot;, autoscalingOn);
+    autoscalerStatusBanner.classList.toggle(&quot;autoscaler-off&quot;, !autoscalingOn);
+  }
+  if (!autoscalerToggleBtn) return;
+  autoscalerToggleBtn.disabled = false;
+  if (paused) {
+    autoscalerToggleBtn.textContent = &quot;Turn On&quot;;
+    autoscalerToggleBtn.classList.add(&quot;autoscaler-paused&quot;);
+  } else {
+    autoscalerToggleBtn.textContent = &quot;Turn Off&quot;;
+    autoscalerToggleBtn.classList.remove(&quot;autoscaler-paused&quot;);
+  }
+}
+
+async function fetchAutoscalerStatus() {
+  try {
+    const resp = await fetch(deriveAutoscalerUrl(&quot;/status&quot;));
+    if (!resp.ok) { return; } // keep current known state
+    const data = await resp.json();
+    setAutoscalerPaused(data.autoscalingOn === true ? false : Boolean(data.paused));
+  } catch (_) {
+    // unreachable — keep current known state, button stays enabled
+  }
+}
+
+function startAutoscalerStatusRefresh() {
+  fetchAutoscalerStatus();
+  if (autoscalerStatusRefreshTimer) {
+    clearInterval(autoscalerStatusRefreshTimer);
+  }
+  autoscalerStatusRefreshTimer = setInterval(fetchAutoscalerStatus, AUTOSCALER_STATUS_REFRESH_MS);
+}
+
+async function toggleAutoscaler() {
+  if (!autoscalerToggleBtn || autoscalerToggleBtn.disabled) return;
+  const prevPaused = autoscalerPaused;
+  autoscalerToggleBtn.disabled = true;
+  const endpoint = autoscalerPaused ? &quot;/resume&quot; : &quot;/pause&quot;;
+  try {
+    const resp = await fetch(deriveAutoscalerUrl(endpoint), { method: &quot;POST&quot; });
+    if (!resp.ok) {
+      setAutoscalerPaused(prevPaused); // restore — but keep enabled
+      return;
+    }
+    const data = await resp.json();
+    setAutoscalerPaused(Boolean(data.paused));
+  } catch (_) {
+    setAutoscalerPaused(prevPaused); // restore — keep enabled even if unreachable
+  }
+}
+
+function getProcessingRouteVideoId() {
+  const match = window.location.pathname.match(/^\/processing\/([^/]+)$/);
+  if (!match) {
+    return null;
+  }
+  try {
+    return decodeURIComponent(match[1]);
+  } catch (_) {
+    return match[1];
+  }
+}
+
+function getStatusUrlStorageKey(videoId) {
+  return `${statusUrlStoragePrefix}${videoId}`;
+}
+
+function persistStatusUrl(videoId, uploadStatusUrl) {
+  if (!videoId || !uploadStatusUrl || !window.sessionStorage) {
+    return;
+  }
+  try {
+    window.sessionStorage.setItem(getStatusUrlStorageKey(videoId), uploadStatusUrl);
+  } catch (_) {
+    // Ignore storage failures and continue with in-memory state.
+  }
+}
+
+function readPersistedStatusUrl(videoId) {
+  if (!videoId || !window.sessionStorage) {
+    return &quot;&quot;;
+  }
+  try {
+    return window.sessionStorage.getItem(getStatusUrlStorageKey(videoId)) || &quot;&quot;;
+  } catch (_) {
+    return &quot;&quot;;
+  }
+}
+
+function getProcessingRouteStatusUrl(videoId) {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const statusUrl = params.get(&quot;statusUrl&quot;) || &quot;&quot;;
+    if (statusUrl) {
+      persistStatusUrl(videoId, statusUrl);
+      return statusUrl;
+    }
+  } catch (_) {
+    // Ignore malformed query strings and fall back to session storage.
+  }
+  return readPersistedStatusUrl(videoId);
+}
+
+function enterProcessingRoute(videoId) {
+  if (!videoId) {
+    return;
+  }
+  document.body.classList.add(&quot;processing-route&quot;);
+  document.body.classList.remove(&quot;processing-route-terminal&quot;);
+  if (processingRouteBanner) {
+    processingRouteBanner.classList.remove(&quot;hidden&quot;);
+  }
+  if (processingRouteLabel) {
+    processingRouteLabel.textContent = currentUploadName
+      ? `Processing video: ${currentUploadName}`
+      : &quot;Processing video\u2026&quot;;
+  }
+  if (cancelProcessingBtn) {
+    cancelProcessingBtn.classList.remove(&quot;hidden&quot;);
+    cancelProcessingBtn.disabled = false;
+  }
+  uploadBar.style.width = &quot;100%&quot;;
+  uploadPercent.textContent = &quot;100%&quot;;
+  if (processingBlock) {
+    processingBlock.classList.remove(&quot;hidden&quot;);
+  }
+  if (transcodeBlock) {
+    transcodeBlock.classList.remove(&quot;hidden&quot;);
+  }
+  if (clusterDashboard) {
+    clusterDashboard.classList.remove(&quot;hidden&quot;);
+  }
+  setDoneMessage(&quot;&quot;, { success: true, hidden: true });
+  hideRouteState();
+}
+
+function hideRouteState() {
+  if (processingRouteState) {
+    processingRouteState.classList.add(&quot;hidden&quot;);
+    processingRouteState.classList.remove(&quot;error&quot;);
+  }
+  if (processingRouteStateTitle) {
+    processingRouteStateTitle.textContent = &quot;&quot;;
+  }
+  if (processingRouteStateBody) {
+    processingRouteStateBody.textContent = &quot;&quot;;
+  }
+  if (processingRouteStateStreamBtn) {
+    processingRouteStateStreamBtn.classList.add(&quot;hidden&quot;);
+  }
+}
+
+function showRouteState(title, body, { tone = &quot;&quot;, showStreamButton = false } = {}) {
+  document.body.classList.add(&quot;processing-route-terminal&quot;);
+  hideCancelButton();
+  disconnectWebSocket();
+  if (processingRouteState) {
+    processingRouteState.classList.remove(&quot;hidden&quot;);
+    processingRouteState.classList.toggle(&quot;error&quot;, tone === &quot;error&quot;);
+  }
+  if (processingRouteStateTitle) {
+    processingRouteStateTitle.textContent = title;
+  }
+  if (processingRouteStateBody) {
+    processingRouteStateBody.textContent = body;
+  }
+  if (processingRouteStateStreamBtn) {
+    processingRouteStateStreamBtn.classList.toggle(&quot;hidden&quot;, !showStreamButton);
+  }
+  setDoneMessage(&quot;&quot;, { hidden: true });
+}
+
+function showRouteTransientState(title, body, { tone = &quot;&quot; } = {}) {
+  document.body.classList.remove(&quot;processing-route-terminal&quot;);
+  if (processingRouteState) {
+    processingRouteState.classList.remove(&quot;hidden&quot;);
+    processingRouteState.classList.toggle(&quot;error&quot;, tone === &quot;error&quot;);
+  }
+  if (processingRouteStateTitle) {
+    processingRouteStateTitle.textContent = title;
+  }
+  if (processingRouteStateBody) {
+    processingRouteStateBody.textContent = body;
+  }
+  if (processingRouteStateStreamBtn) {
+    processingRouteStateStreamBtn.classList.add(&quot;hidden&quot;);
+  }
+}
+
+function setActiveTab(tab) {
+  const isUpload = tab === &quot;upload&quot;;
+  if (uploadTab) {
+    uploadTab.classList.toggle(&quot;hidden&quot;, !isUpload);
+  }
+  if (streamTab) {
+    streamTab.classList.toggle(&quot;hidden&quot;, isUpload);
+  }
+  if (uploadTabBtn) {
+    uploadTabBtn.classList.toggle(&quot;active&quot;, isUpload);
+    uploadTabBtn.setAttribute(&quot;aria-selected&quot;, String(isUpload));
+  }
+  if (streamTabBtn) {
+    streamTabBtn.classList.toggle(&quot;active&quot;, !isUpload);
+    streamTabBtn.setAttribute(&quot;aria-selected&quot;, String(!isUpload));
+  }
+  if (!isUpload &amp;&amp; !readyListLoaded) {
+    refreshReadyList();
+  }
+}
+
+function clearProgressRefreshTimer() {
+  if (progressRefreshTimerId) {
+    clearTimeout(progressRefreshTimerId);
+    progressRefreshTimerId = null;
+  }
+}
+
+function clearTimer(timerId) {
+  if (timerId) {
+    clearTimeout(timerId);
+  }
+  return null;
+}
+
+function clearWsReconnectTimer() {
+  wsReconnectTimerId = clearTimer(wsReconnectTimerId);
+}
+
+function clearUploadRetryTimer() {
+  uploadRetryTimerId = clearTimer(uploadRetryTimerId);
+}
+
+function clearPlaybackRetryTimer() {
+  playbackRetryTimerId = clearTimer(playbackRetryTimerId);
+}
+
+function clearProcessingRouteBootTimer() {
+  processingRouteBootTimerId = clearTimer(processingRouteBootTimerId);
+}
+
+function resetWsReconnectState() {
+  clearWsReconnectTimer();
+  reconnectAttempts = 0;
+}
+
+function resetProcessingRouteBootState() {
+  clearProcessingRouteBootTimer();
+  processingRouteBootAttempts = 0;
+}
+
+function disconnectWebSocket() {
+  const priorWs = ws;
+  wsToken += 1;
+  clearWsReconnectTimer();
+  clearUploadRetryTimer();
+  ws = null;
+  currentWsUrl = null;
+  if (priorWs) {
+    priorWs.close();
+  }
+}
+
+function resetUploadRetryState() {
+  clearUploadRetryTimer();
+  uploadRetryCount = 0;
+}
+
+function hideCancelButton() {
+  if (cancelProcessingBtn) {
+    cancelProcessingBtn.classList.add(&quot;hidden&quot;);
+    cancelProcessingBtn.disabled = true;
+  }
+}
+
+function restoreCancelButton() {
+  if (cancelProcessingBtn) {
+    cancelProcessingBtn.disabled = false;
+    cancelProcessingBtn.textContent = &quot;Cancel&quot;;
+    cancelProcessingBtn.classList.remove(&quot;hidden&quot;);
+  }
+}
+
+async function cancelProcessing() {
+  if (!currentVideoId) {
+    return;
+  }
+  if (cancelProcessingBtn) {
+    cancelProcessingBtn.disabled = true;
+    cancelProcessingBtn.textContent = &quot;Cancelling…&quot;;
+  }
+  const videoId = currentVideoId;
+  const baseUrl = resolveBaseUrl();
+  try {
+    const resp = await fetch(`${baseUrl}/upload/${videoId}/fail?reason=user_cancelled`, { method: &quot;POST&quot; });
+    if (resp.ok || resp.status === 204) {
+      appendLog(`Processing cancelled for video ${videoId}`);
+      setDoneMessage(&quot;Processing cancelled.&quot;, { success: false });
+      hideCancelButton();
+    } else if (resp.status === 409) {
+      appendLog(&quot;Video is no longer in an active processing state.&quot;, &quot;error&quot;);
+      setDoneMessage(&quot;Video is already completed or failed.&quot;, { success: false });
+      hideCancelButton();
+    } else {
+      appendLog(`Cancel request returned ${resp.status}`, &quot;error&quot;);
+      restoreCancelButton();
+    }
+  } catch (err) {
+    appendLog(&quot;Failed to cancel processing.&quot;, &quot;error&quot;);
+    restoreCancelButton();
+  }
+}
+
+function isUploadRetryableFailure(payload) {
+  if (!payload || payload.type !== &quot;failed&quot;) {
+    return false;
+  }
+  const reason = String(payload.reason || &quot;&quot;).toLowerCase();
+  return reason.includes(&quot;upload&quot;);
+}
+
+function shouldIgnoreUploadRetryableFailure(payload) {
+  if (!isUploadRetryableFailure(payload)) {
+    return false;
+  }
+  return Boolean(sourceSegmentsComplete &amp;&amp; totalSegments &amp;&amp; completedSegments &gt;= totalSegments);
+}
+
+async function persistTerminalUploadFailure(videoId) {
+  if (!videoId) {
+    return;
+  }
+  const baseUrl = resolveBaseUrl();
+  const failUrl = `${baseUrl}/upload/${videoId}/fail`;
+  try {
+    const resp = await fetch(failUrl, { method: &quot;POST&quot; });
+    if (!resp.ok &amp;&amp; resp.status !== 409) {
+      appendLog(`Failed to persist terminal upload failure (${resp.status})`, &quot;error&quot;);
+    }
+  } catch (err) {
+    appendLog(&quot;Failed to persist terminal upload failure.&quot;, &quot;error&quot;);
+  }
+}
+
+async function exhaustUploadRetries(message, { skipPersist = false } = {}) {
+  const failedVideoId = currentVideoId;
+  processingComplete = true;
+  hideCancelButton();
+  resetWsReconnectState();
+  disconnectWebSocket();
+  uploadBtn.disabled = false;
+  uploadInFlight = false;
+  resetStateForNextUpload();
+  if (!skipPersist) {
+    await persistTerminalUploadFailure(failedVideoId);
+  }
+  if (doneMessage) {
+    setDoneMessage(message || &quot;Upload failed.&quot;, { success: false });
+  }
+}
+
+function triggerUploadRetry(reason) {
+  if (!currentVideoId || !currentUploadFile || !currentUploadName) {
+    void exhaustUploadRetries(&quot;Upload failed.&quot;);
+    return;
+  }
+  processingComplete = false;
+  resetWsReconnectState();
+  disconnectWebSocket();
+  uploadInFlight = false;
+  uploadBtn.disabled = true;
+  const videoId = currentVideoId;
+  const reasonSuffix = reason ? ` (${reason})` : &quot;&quot;;
+
+  uploadRetryTimerId = scheduleRetry({
+    activeToken: videoId,
+    expectedToken: currentVideoId,
+    attempt: uploadRetryCount,
+    maxAttempts: maxUploadRetryAttempts,
+    baseDelayMs: reconnectBaseDelayMs,
+    timerId: uploadRetryTimerId,
+    clearTimerFn: clearUploadRetryTimer,
+    isCanceled: () =&gt; processingComplete || currentVideoId !== videoId,
+    onExhausted: () =&gt; {
+      appendLog(`Upload retry limit reached for videoId ${videoId}`, &quot;error&quot;);
+      void exhaustUploadRetries(&quot;Upload failed.&quot;);
+    },
+    beforeSchedule: ({ attempt, maxAttempts, delayMs }) =&gt; {
+      uploadRetryCount = attempt;
+      appendLog(
+        `Upload interrupted${reasonSuffix}. Retrying ${attempt}/${maxAttempts} in ${Math.round(delayMs / 1000)}s with videoId ${videoId}`
+      );
+      setDoneMessage(`Upload interrupted. Retrying ${attempt}/${maxAttempts}...`, { success: false });
+    },
+    run: () =&gt; {
+      uploadFile({ preserveLog: true, isRetry: true });
+    }
+  });
+}
+
+function exponentialBackoffDelayMs(attempt, baseDelayMs = 1000) {
+  return baseDelayMs * (2 ** Math.max(0, attempt - 1));
+}
+
+function scheduleRetry({
+  activeToken,
+  expectedToken,
+  attempt,
+  maxAttempts,
+  baseDelayMs = 1000,
+  timerId,
+  clearTimerFn,
+  isCanceled = () =&gt; false,
+  onExhausted,
+  beforeSchedule,
+  run
+}) {
+  if (activeToken !== expectedToken || isCanceled()) {
+    return null;
+  }
+  if (timerId) {
+    return timerId;
+  }
+  if (attempt &gt;= maxAttempts) {
+    if (onExhausted) {
+      onExhausted();
+    }
+    return null;
+  }
+  const nextAttempt = attempt + 1;
+  const delayMs = exponentialBackoffDelayMs(nextAttempt, baseDelayMs);
+  if (beforeSchedule) {
+    beforeSchedule({ attempt: nextAttempt, maxAttempts, delayMs });
+  }
+  if (clearTimerFn) {
+    clearTimerFn();
+  }
+  return setTimeout(() =&gt; {
+    if (activeToken !== expectedToken || isCanceled()) {
+      return;
+    }
+    run({ attempt: nextAttempt, delayMs });
+  }, delayMs);
+}
+
+function resetStateForNextUpload() {
+  totalSegments = null;
+  completedSegments = 0;
+  sourceSegmentsComplete = false;
+  processingComplete = false;
+  hasEverConnectedWebSocket = false;
+  retryingMinioConnection = false;
+  clearProgressRefreshTimer();
+  resetWsReconnectState();
+  resetProcessingRouteBootState();
+  currentWsUrl = null;
+  [&quot;low&quot;, &quot;medium&quot;, &quot;high&quot;].forEach((profile) =&gt; {
+    const state = transcodeProfiles[profile];
+    state.done = 0;
+    state.transcoding = 0;
+    state.uploading = 0;
+    state.failed = 0;
+    state.segments = new Map();
+  });
+  teardownPlayer();
+}
+
+function getTranscodeDom(profile) {
+  if (profile === &quot;low&quot;) {
+    return { bar: transcodeLowBar, percent: transcodeLowPercent, track: transcodeLowTrack };
+  }
+  if (profile === &quot;medium&quot;) {
+    return { bar: transcodeMediumBar, percent: transcodeMediumPercent, track: transcodeMediumTrack };
+  }
+  return { bar: transcodeHighBar, percent: transcodeHighPercent, track: transcodeHighTrack };
+}
+
+function recalcTranscodeCounters(profile) {
+  const state = transcodeProfiles[profile];
+  let transcoding = 0;
+  let uploading = 0;
+  let failed = 0;
+  state.segments.forEach((status) =&gt; {
+    if (status === &quot;TRANSCODING&quot;) transcoding += 1;
+    if (status === &quot;UPLOADING&quot;) uploading += 1;
+    if (status === &quot;FAILED&quot;) failed += 1;
+  });
+  state.transcoding = transcoding;
+  state.uploading = uploading;
+  state.failed = failed;
+}
+
+function updateTranscodeProfileUi(profile) {
+  const state = transcodeProfiles[profile];
+  const dom = getTranscodeDom(profile);
+  if (!dom.bar || !dom.percent || !dom.track) {
+    return;
+  }
+  if (totalSegments) {
+    const percent = Math.min(100, Math.round((state.done / totalSegments) * 100));
+    dom.bar.style.width = `${percent}%`;
+    dom.percent.textContent = `${percent}% (${state.done}/${totalSegments})`;
+    dom.track.classList.remove(&quot;indeterminate&quot;);
+  } else {
+    dom.percent.textContent = `${state.done} done`;
+  }
+}
+
+function applyLiveProgressEvent(payload) {
+  if (!payload || typeof payload !== &quot;object&quot;) {
+    return;
+  }
+  if (typeof payload.totalSegments === &quot;number&quot; &amp;&amp; payload.totalSegments &gt; 0) {
+    totalSegments = Math.max(totalSegments || 0, payload.totalSegments);
+  }
+  if (typeof payload.completedSegments === &quot;number&quot;) {
+    completedSegments = Math.max(completedSegments, payload.completedSegments);
+    if (processingBlock) {
+      processingBlock.classList.remove(&quot;hidden&quot;);
+    }
+    if (totalSegments) {
+      const percent = Math.min(100, Math.round((completedSegments / totalSegments) * 100));
+      processingBar.style.width = `${percent}%`;
+      processingPercent.textContent = `${percent}% (${completedSegments}/${totalSegments})`;
+      processingTrack.classList.remove(&quot;indeterminate&quot;);
+      sourceSegmentsComplete = completedSegments &gt;= totalSegments;
+    } else {
+      processingPercent.textContent = `${completedSegments} source chunks`;
+    }
+  }
+  tryFinalizeSuccess();
+}
+
+function applyLiveTranscodeEvent(payload) {
+  if (!payload || typeof payload !== &quot;object&quot; || !payload.profile || !transcodeProfiles[payload.profile]) {
+    return;
+  }
+  if (typeof payload.totalSegments === &quot;number&quot; &amp;&amp; payload.totalSegments &gt; 0) {
+    totalSegments = Math.max(totalSegments || 0, payload.totalSegments);
+  }
+  const state = transcodeProfiles[payload.profile];
+  if (typeof payload.doneSegments === &quot;number&quot;) {
+    state.done = Math.max(state.done, payload.doneSegments);
+  }
+  if (typeof payload.segmentNumber === &quot;number&quot; &amp;&amp; payload.segmentNumber &gt;= 0 &amp;&amp; payload.state) {
+    state.segments.set(payload.segmentNumber, payload.state);
+    recalcTranscodeCounters(payload.profile);
+  }
+  if (transcodeBlock) {
+    transcodeBlock.classList.remove(&quot;hidden&quot;);
+  }
+  updateTranscodeProfileUi(payload.profile);
+  tryFinalizeSuccess();
+}
+
+function applyUploadInfoSnapshot(payload) {
+  if (!payload || typeof payload !== &quot;object&quot;) {
+    return;
+  }
+
+  if (payload.videoName &amp;&amp; processingRouteLabel) {
+    processingRouteLabel.textContent = `Processing video: ${payload.videoName}`;
+  }
+
+  updateStorageRetryUi({
+    retrying: payload.retryingMinioConnection,
+    message: payload.statusMessage
+  });
+
+  if (typeof payload.totalSegments === &quot;number&quot; &amp;&amp; payload.totalSegments &gt;= 0) {
+    totalSegments = Math.max(totalSegments || 0, payload.totalSegments);
+  }
+
+  if (typeof payload.uploadedSegments === &quot;number&quot;) {
+    completedSegments = Math.max(completedSegments, payload.uploadedSegments);
+    if (processingBlock) {
+      processingBlock.classList.remove(&quot;hidden&quot;);
+    }
+    if (totalSegments) {
+      const percent = Math.min(100, Math.round((completedSegments / totalSegments) * 100));
+      processingBar.style.width = `${percent}%`;
+      processingPercent.textContent = `${percent}% (${completedSegments}/${totalSegments})`;
+      processingTrack.classList.remove(&quot;indeterminate&quot;);
+      sourceSegmentsComplete = completedSegments &gt;= totalSegments;
+    } else {
+      processingPercent.textContent = `${completedSegments} source chunks`;
+    }
+  }
+
+  const transcode = payload.transcode || {};
+  if (typeof transcode.lowDone === &quot;number&quot;) {
+    transcodeProfiles.low.done = Math.max(transcodeProfiles.low.done, transcode.lowDone);
+  }
+  if (typeof transcode.mediumDone === &quot;number&quot;) {
+    transcodeProfiles.medium.done = Math.max(transcodeProfiles.medium.done, transcode.mediumDone);
+  }
+  if (typeof transcode.highDone === &quot;number&quot;) {
+    transcodeProfiles.high.done = Math.max(transcodeProfiles.high.done, transcode.highDone);
+  }
+  if (transcodeBlock) {
+    transcodeBlock.classList.remove(&quot;hidden&quot;);
+  }
+  [&quot;low&quot;, &quot;medium&quot;, &quot;high&quot;].forEach((profile) =&gt; updateTranscodeProfileUi(profile));
+  tryFinalizeSuccess();
+}
+
+function scheduleProgressRefresh() {
+  if (!currentVideoId || progressRefreshTimerId) {
+    return;
+  }
+  progressRefreshTimerId = setTimeout(async () =&gt; {
+    progressRefreshTimerId = null;
+    await fetchUploadInfo(resolveBaseUrl(), currentVideoId, currentWsUrl);
+  }, 150);
+}
+
+function allProfilesDone() {
+  if (!totalSegments) {
+    return false;
+  }
+  return [&quot;low&quot;, &quot;medium&quot;, &quot;high&quot;].every((profile) =&gt; transcodeProfiles[profile].done &gt;= totalSegments);
+}
+
+function tryFinalizeSuccess() {
+  if (processingComplete || !sourceSegmentsComplete || !allProfilesDone()) {
+    return;
+  }
+  processingComplete = true;
+  hideRouteState();
+  hideCancelButton();
+  updateStorageRetryUi({ retrying: false });
+  resetUploadRetryState();
+  setDoneMessage(&quot;Upload, chunking, and transcoding complete.&quot;, { success: true });
+  uploadBtn.disabled = false;
+  uploadInFlight = false;
+  refreshReadyList();
+  setPlayerStatus(&quot;Ready to play. Select a video and press Play.&quot;, { success: true });
+}
+
+function appendLog(message, tone = &quot;&quot;) {
+  if (!logEl) {
+    return;
+  }
+  const line = document.createElement(&quot;div&quot;);
+  line.className = &quot;line&quot;;
+  const ts = new Date().toLocaleTimeString();
+  line.textContent = `[${ts}] ${message}`;
+  if (tone === &quot;error&quot;) {
+    line.style.color = &quot;#fc8181&quot;;
+  }
+  logEl.appendChild(line);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function updateStorageRetryUi({ retrying, message } = {}) {
+  if (typeof retrying !== &quot;boolean&quot;) {
+    return;
+  }
+  const nextMessage = message || &quot;MinIO is down. Waiting for it to come back up.&quot;;
+  if (retrying === retryingMinioConnection) {
+    if (retrying &amp;&amp; doneMessage &amp;&amp; !processingComplete) {
+      setDoneMessage(nextMessage, { success: false });
+    }
+    return;
+  }
+  retryingMinioConnection = retrying;
+  if (retrying) {
+    appendLog(nextMessage);
+    if (!processingComplete) {
+      setDoneMessage(nextMessage, { success: false });
+    }
+    return;
+  }
+  appendLog(&quot;MinIO connection restored&quot;);
+  if (!processingComplete) {
+    setDoneMessage(&quot;Upload complete.&quot;, { success: true, hidden: true });
+  }
+}
+
+function setDoneMessage(text, { success = false, hidden = false } = {}) {
+  if (!doneMessage) {
+    return;
+  }
+  doneMessage.textContent = text;
+  doneMessage.classList.toggle(&quot;success&quot;, success);
+  if (hidden) {
+    doneMessage.classList.add(&quot;hidden&quot;);
+  } else {
+    doneMessage.classList.remove(&quot;hidden&quot;);
+  }
+}
+
+function setPlayerStatus(text, { success = false, hidden = false } = {}) {
+  if (!playerStatus) {
+    return;
+  }
+  playerStatus.textContent = text;
+  playerStatus.classList.toggle(&quot;success&quot;, success);
+  if (hidden || !text) {
+    playerStatus.classList.add(&quot;hidden&quot;);
+  } else {
+    playerStatus.classList.remove(&quot;hidden&quot;);
+  }
+}
+
+function deriveStreamingUrl(baseUrl, videoId) {
+  const scheme = baseUrl.startsWith(&quot;https://&quot;) ? &quot;https&quot; : &quot;http&quot;;
+  const host = baseUrl.replace(/^https?:\/\//, &quot;&quot;).replace(/:\d+$/, &quot;&quot;);
+  const streamingPort = &quot;8083&quot;;
+  return `${scheme}://${host}:${streamingPort}/stream/${videoId}/manifest`;
+}
+
+function deriveReadyListUrl(baseUrl) {
+  const scheme = baseUrl.startsWith(&quot;https://&quot;) ? &quot;https&quot; : &quot;http&quot;;
+  const host = baseUrl.replace(/^https?:\/\//, &quot;&quot;).replace(/:\d+$/, &quot;&quot;);
+  const streamingPort = &quot;8083&quot;;
+  return `${scheme}://${host}:${streamingPort}/stream/ready`;
+}
+
+function deriveDeleteVideoUrl(baseUrl, videoId) {
+  const scheme = baseUrl.startsWith(&quot;https://&quot;) ? &quot;https&quot; : &quot;http&quot;;
+  const host = baseUrl.replace(/^https?:\/\//, &quot;&quot;).replace(/:\d+$/, &quot;&quot;);
+  const streamingPort = &quot;8083&quot;;
+  return `${scheme}://${host}:${streamingPort}/stream/${encodeURIComponent(videoId)}`;
+}
+
+function deriveBulkDeleteUrl(baseUrl) {
+  const scheme = baseUrl.startsWith(&quot;https://&quot;) ? &quot;https&quot; : &quot;http&quot;;
+  const host = baseUrl.replace(/^https?:\/\//, &quot;&quot;).replace(/:\d+$/, &quot;&quot;);
+  const streamingPort = &quot;8083&quot;;
+  return `${scheme}://${host}:${streamingPort}/stream`;
+}
+
+function teardownPlayer() {
+  playbackAttemptToken += 1;
+  clearPlaybackRetryTimer();
+  if (hlsInstance) {
+    hlsInstance.destroy();
+    hlsInstance = null;
+  }
+  if (player) {
+    player.controls = false;
+    player.removeAttribute(&quot;src&quot;);
+    player.load();
+  }
+  setPlayerVisible(false);
+  setPlayerStatus(&quot;&quot;, { hidden: true });
+}
+
+function schedulePlaybackRetry({ token, videoId, attempt, maxAttempts }) {
+  playbackRetryTimerId = scheduleRetry({
+    activeToken: token,
+    expectedToken: playbackAttemptToken,
+    attempt,
+    maxAttempts,
+    timerId: playbackRetryTimerId,
+    clearTimerFn: clearPlaybackRetryTimer,
+    onExhausted: () =&gt; setPlayerStatus(&quot;Streaming service unavailable. Please try again.&quot;, { success: false }),
+    beforeSchedule: () =&gt; setPlayerStatus(&quot;Streaming service unavailable. Retrying...&quot;, { success: false }),
+    run: ({ attempt: nextAttempt }) =&gt; {
+      startStreamingPlayback(videoId, { attempt: nextAttempt, maxAttempts, reuseSession: true });
+    }
+  });
+}
+
+function isRetriableStartupHlsError(data) {
+  if (!data || !data.fatal) {
+    return false;
+  }
+  const retriableDetails = new Set([
+    &quot;manifestLoadError&quot;,
+    &quot;manifestLoadTimeOut&quot;,
+    &quot;levelLoadError&quot;,
+    &quot;levelLoadTimeOut&quot;
+  ]);
+  return retriableDetails.has(data.details);
+}
+
+function startStreamingPlayback(videoId, { attempt = 1, maxAttempts = 5, reuseSession = false } = {}) {
+  if (!player) {
+    return;
+  }
+  const baseUrl = resolveBaseUrl();
+  const manifestUrl = deriveStreamingUrl(baseUrl, videoId);
+  if (!reuseSession) {
+    teardownPlayer();
+  } else {
+    clearPlaybackRetryTimer();
+    if (hlsInstance) {
+      hlsInstance.destroy();
+      hlsInstance = null;
+    }
+    player.removeAttribute(&quot;src&quot;);
+    player.load();
+    setPlayerVisible(false);
+  }
+  const token = playbackAttemptToken;
+  setPlayerStatus(&quot;&quot;, { hidden: true });
+
+  if (window.Hls &amp;&amp; window.Hls.isSupported()) {
+    let startupComplete = false;
+    setPlayerVisible(true);
+    player.controls = true;
+    hlsInstance = new window.Hls({
+      // VOD ABR tuning: keep startup buffer small to avoid aggressive prefetch.
+      lowLatencyMode: false,
+      enableWorker: true,
+      autoStartLoad: true,
+      startFragPrefetch: false,
+      backBufferLength: 30,
+      maxBufferLength: 12,
+      maxMaxBufferLength: 18,
+      maxBufferSize: 24 * 1000 * 1000,
+      capLevelToPlayerSize: true,
+      startLevel: -1
+    });
+    hlsInstance.loadSource(manifestUrl);
+    hlsInstance.attachMedia(player);
+    hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () =&gt; {
+      if (token !== playbackAttemptToken) {
+        return;
+      }
+      startupComplete = true;
+      player.play().catch(() =&gt; {});
+      setPlayerStatus(&quot;&quot;, { hidden: true });
+    });
+    hlsInstance.on(window.Hls.Events.ERROR, (_, data) =&gt; {
+      if (token !== playbackAttemptToken) {
+        return;
+      }
+      if (!data || !data.fatal) {
+        return;
+      }
+      if (!startupComplete &amp;&amp; isRetriableStartupHlsError(data)) {
+        schedulePlaybackRetry({ token, videoId, attempt, maxAttempts });
+        return;
+      }
+      setPlayerStatus(&quot;Streaming error.&quot;, { success: false });
+    });
+    return;
+  }
+
+  if (player.canPlayType(&quot;application/vnd.apple.mpegurl&quot;)) {
+    let startupComplete = false;
+    setPlayerVisible(true);
+    player.controls = true;
+    player.src = manifestUrl;
+    const onLoadedMetadata = () =&gt; {
+      if (token !== playbackAttemptToken) {
+        return;
+      }
+      startupComplete = true;
+      player.removeEventListener(&quot;error&quot;, onStartupError);
+      // Ensure playback starts from the beginning.
+      try {
+        player.currentTime = 0;
+      } catch (_) {
+        // Ignore seek failures and still try to play.
+      }
+      player.play().catch(() =&gt; {});
+      setPlayerStatus(&quot;&quot;, { hidden: true });
+    };
+    const onStartupError = () =&gt; {
+      if (token !== playbackAttemptToken) {
+        return;
+      }
+      if (!startupComplete) {
+        schedulePlaybackRetry({ token, videoId, attempt, maxAttempts });
+        return;
+      }
+      setPlayerStatus(&quot;Streaming error.&quot;, { success: false });
+    };
+    player.addEventListener(&quot;loadedmetadata&quot;, onLoadedMetadata, { once: true });
+    player.addEventListener(&quot;error&quot;, onStartupError, { once: true });
+    return;
+  }
+
+  setPlayerStatus(&quot;Streaming not supported in this browser.&quot;, { success: false });
+}
+
+function setSelectedVideoId(videoId) {
+  selectedVideoId = videoId;
+  if (!readyList) {
+    return;
+  }
+  Array.from(readyList.querySelectorAll(&quot;li&quot;)).forEach((item) =&gt; {
+    item.classList.toggle(&quot;selected&quot;, item.dataset.videoId === videoId);
+  });
+}
+
+function setReadyListBusy(isBusy) {
+  readyListBusy = isBusy;
+  if (refreshReadyBtn) {
+    refreshReadyBtn.disabled = isBusy;
+  }
+  updateDeleteSelectedButton();
+  if (!readyList) {
+    return;
+  }
+  Array.from(readyList.querySelectorAll(&quot;input, button&quot;)).forEach((control) =&gt; {
+    control.disabled = isBusy;
+  });
+}
+
+function updateDeleteSelectedButton() {
+  if (!deleteSelectedBtn) {
+    return;
+  }
+  const hasSelection = selectedReadyVideoIds.size &gt; 0;
+  deleteSelectedBtn.classList.toggle(&quot;hidden&quot;, !hasSelection);
+  deleteSelectedBtn.disabled = readyListBusy || !hasSelection;
+}
+
+function createTrashIcon() {
+  const template = document.createElement(&quot;template&quot;);
+  template.innerHTML = `
+    &lt;svg viewBox=&quot;0 0 24 24&quot; aria-hidden=&quot;true&quot; focusable=&quot;false&quot;&gt;
+      &lt;path d=&quot;M9 3h6l1 2h4v2H4V5h4l1-2zm1 6h2v8h-2V9zm4 0h2v8h-2V9zM7 9h2v8H7V9zm1 12a2 2 0 0 1-2-2V8h12v11a2 2 0 0 1-2 2H8z&quot;&gt;&lt;/path&gt;
+    &lt;/svg&gt;
+  `;
+  return template.content.firstElementChild;
+}
+
+function normalizeReadyVideos(videos) {
+  if (!Array.isArray(videos)) {
+    return [];
+  }
+  return videos.map((item) =&gt; {
+    if (typeof item === &quot;string&quot;) {
+      return { videoId: item, videoName: item };
+    }
+    return {
+      videoId: item.videoId || item.video_id || item.id,
+      videoName: item.videoName || item.video_name || item.name
+    };
+  }).filter((item) =&gt; item.videoId);
+}
+
+function applyReadyVideoRemoval(videoIds) {
+  const removed = new Set(videoIds);
+  readyVideosState = readyVideosState.filter((video) =&gt; !removed.has(video.videoId));
+  selectedReadyVideoIds = new Set(Array.from(selectedReadyVideoIds).filter((videoId) =&gt; !removed.has(videoId)));
+  if (selectedVideoId &amp;&amp; removed.has(selectedVideoId)) {
+    selectedVideoId = null;
+    teardownPlayer();
+  }
+}
+
+function renderReadyList(videos) {
+  if (!readyList) {
+    return;
+  }
+  readyVideosState = normalizeReadyVideos(videos);
+  selectedReadyVideoIds = new Set(Array.from(selectedReadyVideoIds)
+    .filter((videoId) =&gt; readyVideosState.some((video) =&gt; video.videoId === videoId)));
+  readyList.textContent = &quot;&quot;;
+  if (readyVideosState.length === 0) {
+    const empty = document.createElement(&quot;li&quot;);
+    empty.className = &quot;muted&quot;;
+    empty.textContent = &quot;No completed videos yet.&quot;;
+    readyList.appendChild(empty);
+    updateDeleteSelectedButton();
+    return;
+  }
+
+  readyVideosState.forEach((video) =&gt; {
+    const item = document.createElement(&quot;li&quot;);
+    item.dataset.videoId = video.videoId;
+
+    const row = document.createElement(&quot;div&quot;);
+    row.className = &quot;ready-list-row&quot;;
+
+    const checkbox = document.createElement(&quot;input&quot;);
+    checkbox.type = &quot;checkbox&quot;;
+    checkbox.className = &quot;ready-list-checkbox&quot;;
+    checkbox.checked = selectedReadyVideoIds.has(video.videoId);
+    checkbox.setAttribute(&quot;aria-label&quot;, `Select ${video.videoName || video.videoId}`);
+    checkbox.addEventListener(&quot;click&quot;, (event) =&gt; event.stopPropagation());
+    checkbox.addEventListener(&quot;change&quot;, () =&gt; {
+      if (checkbox.checked) {
+        selectedReadyVideoIds.add(video.videoId);
+      } else {
+        selectedReadyVideoIds.delete(video.videoId);
+      }
+      updateDeleteSelectedButton();
+    });
+
+    const label = document.createElement(&quot;button&quot;);
+    label.type = &quot;button&quot;;
+    label.className = &quot;ready-list-label&quot;;
+    label.addEventListener(&quot;click&quot;, () =&gt; setSelectedVideoId(video.videoId));
+
+    const name = document.createElement(&quot;span&quot;);
+    name.className = &quot;ready-list-name&quot;;
+    name.textContent = video.videoName || video.videoId;
+
+    label.appendChild(name);
+
+    const deleteBtn = document.createElement(&quot;button&quot;);
+    deleteBtn.type = &quot;button&quot;;
+    deleteBtn.className = &quot;icon-button&quot;;
+    deleteBtn.setAttribute(&quot;aria-label&quot;, `Delete ${video.videoName || video.videoId}`);
+    deleteBtn.appendChild(createTrashIcon());
+    deleteBtn.addEventListener(&quot;click&quot;, async (event) =&gt; {
+      event.stopPropagation();
+      await deleteSingleVideo(video);
+    });
+
+    row.appendChild(checkbox);
+    row.appendChild(label);
+    row.appendChild(deleteBtn);
+    item.appendChild(row);
+    readyList.appendChild(item);
+  });
+
+  const ids = readyVideosState.map((video) =&gt; video.videoId);
+  if (currentVideoId &amp;&amp; ids.includes(currentVideoId)) {
+    setSelectedVideoId(currentVideoId);
+  } else if (selectedVideoId &amp;&amp; !ids.includes(selectedVideoId)) {
+    setSelectedVideoId(ids[0] || null);
+  } else if (!selectedVideoId &amp;&amp; ids.length &gt; 0) {
+    setSelectedVideoId(ids[0]);
+  }
+  updateDeleteSelectedButton();
+  setReadyListBusy(readyListBusy);
+}
+
+async function refreshReadyList() {
+  const baseUrl = resolveBaseUrl();
+  const readyUrl = deriveReadyListUrl(baseUrl);
+  try {
+    const resp = await fetch(readyUrl);
+    if (!resp.ok) {
+      setPlayerStatus(`Failed to load ready videos (${resp.status})`, { success: false });
+      return;
+    }
+    const videos = await resp.json();
+    readyListLoaded = true;
+    renderReadyList(videos);
+  } catch (err) {
+    setPlayerStatus(&quot;Failed to load ready videos.&quot;, { success: false });
+  }
+}
+
+async function deleteSingleVideo(video) {
+  const label = video.videoName || video.videoId;
+  if (!window.confirm(`Delete &quot;${label}&quot; from object storage?`)) {
+    return;
+  }
+  // Optimistically remove from UI immediately so there&#x27;s no grayed-out delay.
+  applyReadyVideoRemoval([video.videoId]);
+  renderReadyList(readyVideosState);
+  try {
+    const resp = await fetch(deriveDeleteVideoUrl(resolveBaseUrl(), video.videoId), {
+      method: &quot;DELETE&quot;
+    });
+    if (!resp.ok) {
+      await refreshReadyList();
+      setPlayerStatus(`Failed to delete video (${resp.status})`, { success: false });
+    }
+  } catch (_) {
+    await refreshReadyList();
+    setPlayerStatus(&quot;Failed to delete video.&quot;, { success: false });
+  }
+}
+
+async function deleteSelectedVideos() {
+  const videoIds = Array.from(selectedReadyVideoIds);
+  if (videoIds.length === 0) {
+    return;
+  }
+  const message = videoIds.length === 1
+    ? &quot;Delete the selected video from object storage?&quot;
+    : `Delete ${videoIds.length} selected videos from object storage?`;
+  if (!window.confirm(message)) {
+    return;
+  }
+  setReadyListBusy(true);
+  try {
+    const resp = await fetch(deriveBulkDeleteUrl(resolveBaseUrl()), {
+      method: &quot;DELETE&quot;,
+      headers: {
+        &quot;Content-Type&quot;: &quot;application/json&quot;
+      },
+      body: JSON.stringify({ videoIds })
+    });
+    if (!resp.ok) {
+      await refreshReadyList();
+      setPlayerStatus(`Failed to delete videos (${resp.status})`, { success: false });
+      return;
+    }
+    applyReadyVideoRemoval(videoIds);
+    renderReadyList(readyVideosState);
+  } catch (_) {
+    await refreshReadyList();
+    setPlayerStatus(&quot;Failed to delete videos.&quot;, { success: false });
+  } finally {
+    setReadyListBusy(false);
+  }
+}
+
+function resetProgress({ preserveRetry } = {}) {
+  if (preserveRetry) {
+    return;
+  }
+  uploadBar.style.width = &quot;0%&quot;;
+  uploadPercent.textContent = &quot;&quot;;
+  processingBar.style.width = &quot;0%&quot;;
+  processingPercent.textContent = &quot;&quot;;
+  if (processingTrack) {
+    processingTrack.classList.add(&quot;indeterminate&quot;);
+  }
+  if (processingBlock) {
+    processingBlock.classList.add(&quot;hidden&quot;);
+  }
+  if (transcodeBlock) {
+    transcodeBlock.classList.add(&quot;hidden&quot;);
+  }
+  [&quot;low&quot;, &quot;medium&quot;, &quot;high&quot;].forEach((profile) =&gt; {
+    const dom = getTranscodeDom(profile);
+    if (dom.bar) {
+      dom.bar.style.width = &quot;0%&quot;;
+    }
+    if (dom.percent) {
+      dom.percent.textContent = &quot;&quot;;
+    }
+    if (dom.track) {
+      dom.track.classList.add(&quot;indeterminate&quot;);
+    }
+  });
+  if (doneMessage &amp;&amp; !preserveRetry) {
+    setDoneMessage(&quot;Upload complete.&quot;, { success: true, hidden: true });
+  }
+  resetStateForNextUpload();
+}
+
+function resolveBaseUrl() {
+  return window.location.origin;
+}
+
+function deriveProcessingPageUrl(videoId, uploadStatusUrl) {
+  const url = new URL(`${resolveBaseUrl()}/processing/${encodeURIComponent(videoId)}`);
+  if (uploadStatusUrl) {
+    url.searchParams.set(&quot;statusUrl&quot;, uploadStatusUrl);
+  }
+  return url.toString();
+}
+
+function renderJson(target, payload) {
+  target.textContent = JSON.stringify(payload, null, 2);
+}
+
+function deriveWsUrl(baseUrl, videoId) {
+  const scheme = baseUrl.startsWith(&quot;https://&quot;) ? &quot;wss&quot; : &quot;ws&quot;;
+  const host = baseUrl.replace(/^https?:\/\//, &quot;&quot;).replace(/:\d+$/, &quot;&quot;);
+  const statusPort = &quot;8081&quot;;
+  return `${scheme}://${host}:${statusPort}/upload-status?jobId=${videoId}`;
+}
+
+function deriveUploadInfoUrl(baseUrl, videoId, uploadStatusUrl) {
+  if (uploadStatusUrl) {
+    try {
+      const httpUrl = uploadStatusUrl.replace(/^ws/, &quot;http&quot;);
+      const url = new URL(httpUrl);
+      url.pathname = `/upload-info/${videoId}`;
+      url.search = &quot;&quot;;
+      return url.toString();
+    } catch (err) {
+      // fall back to default if URL parsing fails
+    }
+  }
+  const host = baseUrl.replace(/^https?:\/\//, &quot;&quot;).replace(/:\d+$/, &quot;&quot;);
+  const statusPort = &quot;8081&quot;;
+  return `${baseUrl.startsWith(&quot;https://&quot;) ? &quot;https&quot; : &quot;http&quot;}://${host}:${statusPort}/upload-info/${videoId}`;
+}
+
+function scheduleWebSocketReconnect(wsUrl, videoId, token) {
+  if (!wsUrl || !videoId) {
+    return;
+  }
+  const shouldNotifyUser = hasEverConnectedWebSocket;
+  wsReconnectTimerId = scheduleRetry({
+    activeToken: token,
+    expectedToken: wsToken,
+    attempt: reconnectAttempts,
+    maxAttempts: maxReconnectAttempts,
+    baseDelayMs: reconnectBaseDelayMs,
+    timerId: wsReconnectTimerId,
+    clearTimerFn: clearWsReconnectTimer,
+    isCanceled: () =&gt; processingComplete,
+    onExhausted: () =&gt; {
+      uploadBtn.disabled = false;
+      uploadInFlight = false;
+      if (shouldNotifyUser) {
+        setDoneMessage(&quot;Status service unavailable. Please reconnect or retry.&quot;, { success: false });
+      }
+      appendLog(&quot;WebSocket reconnect exhausted&quot;, &quot;error&quot;);
+    },
+    beforeSchedule: ({ attempt, maxAttempts, delayMs }) =&gt; {
+      const retryWord = attempt === maxAttempts ? &quot;final retry&quot; : `retry ${attempt}/${maxAttempts}`;
+      reconnectAttempts = attempt;
+      if (shouldNotifyUser) {
+        setDoneMessage(`Status service connection lost. Reconnecting (${retryWord})...`, { success: false });
+      }
+      appendLog(`WebSocket reconnect scheduled in ${Math.round(delayMs / 1000)}s`);
+    },
+    run: () =&gt; {
+      connectWebSocket(wsUrl, videoId, { isReconnect: true });
+    }
+  });
+}
+
+function connectWebSocket(wsUrl, videoId, { isReconnect = false } = {}) {
+  const priorWs = ws;
+  currentWsUrl = wsUrl;
+  persistStatusUrl(videoId, wsUrl);
+  wsToken += 1;
+  const token = wsToken;
+  if (priorWs) {
+    ws = null;
+    priorWs.close();
+  }
+  clearWsReconnectTimer();
+  if (ws) {
+    ws.close();
+  }
+  console.log(&quot;[upload-ui] connectWebSocket&quot;, { wsUrl, videoId, token });
+  if (wsUrlLabel) {
+    wsUrlLabel.textContent = wsUrl;
+  }
+
+  // Save the status-service base URL the first time we get a real connection URL.
+  // This lets deriveClusterWsUrl() use the correct IP in k8s multi-IP deployments.
+  if (wsUrl &amp;&amp; !statusServiceWsBase) {
+    try {
+      const u = new URL(wsUrl);
+      statusServiceWsBase = `${u.protocol}//${u.host}`;
+      console.log(&quot;[upload-ui] resolved statusServiceWsBase =&quot;, statusServiceWsBase);
+      // If the cluster WS already connected using the fallback (wrong) URL, bounce it
+      // so it reconnects to the now-known correct status-service host.
+      if (clusterWs) {
+        const correctClusterUrl = deriveClusterWsUrl();
+        const currentClusterUrl = clusterWs.url;
+        if (currentClusterUrl &amp;&amp; currentClusterUrl !== correctClusterUrl) {
+          console.log(&quot;[cluster-ws] reconnecting to correct host&quot;, correctClusterUrl);
+          clearTimeout(clusterWsReconnectTimer);
+          clusterWs.close();
+          clusterWs = null;
+          // connectClusterWebSocket will be called by the close handler after clusterWs = null
+        }
+      }
+    } catch (_) {}
+  }
+
+  ws = new WebSocket(wsUrl);
+
+  ws.addEventListener(&quot;open&quot;, () =&gt; {
+    if (token !== wsToken) {
+      return;
+    }
+    hasEverConnectedWebSocket = true;
+    resetWsReconnectState();
+    appendLog(&quot;WebSocket connected&quot;);
+    setDoneMessage(&quot;&quot;, { success: true, hidden: true });
+    console.log(&quot;[upload-ui] ws open&quot;, { wsUrl, videoId, token });
+    if (videoId) {
+      ws.send(`job:${videoId}`);
+      fetchUploadInfo(resolveBaseUrl(), videoId, wsUrl).catch(() =&gt; {});
+    }
+    if (isReconnect) {
+      appendLog(&quot;WebSocket reconnected&quot;);
+    }
+  });
+
+  ws.addEventListener(&quot;message&quot;, (event) =&gt; {
+    if (token !== wsToken) {
+      return;
+    }
+    console.log(&quot;[upload-ui] ws message raw&quot;, event.data);
+    appendLog(event.data);
+    try {
+      const payload = JSON.parse(event.data);
+      if (payload &amp;&amp; payload.type === &quot;meta&quot; &amp;&amp; typeof payload.totalSegments === &quot;number&quot;) {
+        totalSegments = Math.max(totalSegments || 0, payload.totalSegments);
+        scheduleProgressRefresh();
+        return;
+      }
+      if (payload &amp;&amp; payload.type === &quot;progress&quot; &amp;&amp; typeof payload.completedSegments === &quot;number&quot;) {
+        applyLiveProgressEvent(payload);
+        scheduleProgressRefresh();
+        return;
+      }
+      if (payload &amp;&amp; payload.type === &quot;transcode_progress&quot; &amp;&amp; payload.profile) {
+        applyLiveTranscodeEvent(payload);
+        scheduleProgressRefresh();
+        return;
+      }
+      if (payload &amp;&amp; payload.type === &quot;storage_status&quot;) {
+        updateStorageRetryUi({
+          retrying: payload.state === &quot;WAITING&quot;,
+          message: payload.state === &quot;WAITING&quot; ? &quot;MinIO is down. Waiting for it to come back up.&quot; : &quot;&quot;
+        });
+        scheduleProgressRefresh();
+        return;
+      }
+      if (payload &amp;&amp; payload.type === &quot;node_status&quot;) {
+        applyNodeStatusEvent(payload);
+        return;
+      }
+      if (payload &amp;&amp; payload.type === &quot;queue_depth&quot;) {
+        applyQueueDepthEvent(payload);
+        return;
+      }
+      if (payload &amp;&amp; payload.type === &quot;failed&quot;) {
+        if (payload.reason === &quot;user_cancelled&quot;) {
+          void exhaustUploadRetries(&quot;Processing cancelled.&quot;, { skipPersist: true });
+          return;
+        }
+        if (isUploadRetryableFailure(payload)) {
+          if (shouldIgnoreUploadRetryableFailure(payload)) {
+            appendLog(&quot;Upload-service interruption detected after source upload completed. Continuing to monitor transcoding.&quot;);
+            scheduleProgressRefresh();
+            return;
+          }
+          triggerUploadRetry(payload.reason);
+          return;
+        }
+        void exhaustUploadRetries(&quot;Upload failed.&quot;);
+        return;
+      }
+      if (payload &amp;&amp; payload.taskId) {
+        scheduleProgressRefresh();
+      }
+    } catch (err) {
+      // Non-JSON messages are fine.
+    }
+  });
+
+  ws.addEventListener(&quot;close&quot;, () =&gt; {
+    if (token !== wsToken) {
+      return;
+    }
+    appendLog(&quot;WebSocket disconnected&quot;);
+    if (!processingComplete) {
+      scheduleWebSocketReconnect(wsUrl, videoId, token);
+    }
+  });
+
+  ws.addEventListener(&quot;error&quot;, () =&gt; {
+    if (token !== wsToken) {
+      return;
+    }
+    appendLog(&quot;WebSocket error&quot;, &quot;error&quot;);
+    if (!processingComplete) {
+      scheduleWebSocketReconnect(wsUrl, videoId, token);
+    }
+  });
+}
+
+async function fetchUploadInfo(baseUrl, videoId, uploadStatusUrl) {
+  const infoUrl = deriveUploadInfoUrl(baseUrl, videoId, uploadStatusUrl);
+  try {
+    const resp = await fetch(infoUrl);
+    const text = await resp.text();
+    if (!resp.ok) {
+      if (infoBox) {
+        infoBox.textContent = `${resp.status} ${text}`;
+      }
+      return { ok: false, status: resp.status, text };
+    }
+    const payload = JSON.parse(text);
+    if (infoBox) {
+      renderJson(infoBox, payload);
+    }
+    if (getProcessingRouteVideoId() === videoId) {
+      if (!handleProcessingRouteStatus(payload)) {
+        return { ok: true, status: resp.status, payload };
+      }
+      hideRouteState();
+      resetProcessingRouteBootState();
+    }
+    applyUploadInfoSnapshot(payload);
+    return { ok: true, status: resp.status, payload };
+  } catch (err) {
+    if (infoBox) {
+      infoBox.textContent = `Upload info error: ${err}`;
+    }
+    return { ok: false, status: 0, text: String(err) };
+  }
+}
+
+function handleProcessingRouteLoadFailure(videoId, result) {
+  const status = result ? result.status : 0;
+  if (status === 400 || !isValidVideoId(videoId)) {
+    showRouteState(
+      &quot;Invalid video ID&quot;,
+      &quot;This processing link is malformed. Check the URL and try again.&quot;,
+      { tone: &quot;error&quot; }
+    );
+    return;
+  }
+  if (status === 404) {
+    showRouteState(
+      &quot;Video not found&quot;,
+      &quot;No video exists for this processing link. It may have been deleted or never created.&quot;,
+      { tone: &quot;error&quot; }
+    );
+    return;
+  }
+  showRouteState(
+    &quot;Processing status unavailable&quot;,
+    &quot;The page could not load the current video state. Try refreshing when the status service is available.&quot;,
+    { tone: &quot;error&quot; }
+  );
+}
+
+function handleProcessingRouteStatus(payload) {
+  const status = String(payload.status || &quot;&quot;).toUpperCase();
+  if (status === &quot;FAILED&quot;) {
+    processingComplete = true;
+    showRouteState(
+      &quot;Processing failed&quot;,
+      &quot;This video is in a terminal failed state and cannot continue processing from this page.&quot;,
+      { tone: &quot;error&quot; }
+    );
+    return false;
+  }
+  hideRouteState();
+  return true;
+}
+
+function isTransientProcessingRouteFailure(result) {
+  return !result || result.status === 0 || result.status &gt;= 500;
+}
+
+function scheduleProcessingRouteBootstrapRetry(videoId, wsUrl) {
+  processingRouteBootTimerId = scheduleRetry({
+    activeToken: videoId,
+    expectedToken: currentVideoId,
+    attempt: processingRouteBootAttempts,
+    maxAttempts: maxProcessingRouteBootAttempts,
+    baseDelayMs: reconnectBaseDelayMs,
+    timerId: processingRouteBootTimerId,
+    clearTimerFn: clearProcessingRouteBootTimer,
+    isCanceled: () =&gt; processingComplete || currentVideoId !== videoId,
+    onExhausted: () =&gt; {
+      showRouteState(
+        &quot;Processing status unavailable&quot;,
+        &quot;The page could not load the current video state. Try refreshing when the status service is available.&quot;,
+        { tone: &quot;error&quot; }
+      );
+    },
+    beforeSchedule: ({ attempt, delayMs }) =&gt; {
+      processingRouteBootAttempts = attempt;
+      showRouteTransientState(
+        &quot;Connecting to status service&quot;,
+        `Waiting for the latest processing state. Retrying in ${Math.round(delayMs / 1000)}s...`
+      );
+    },
+    run: () =&gt; {
+      fetchUploadInfo(resolveBaseUrl(), videoId, wsUrl).then((result) =&gt; {
+        if (!result || result.ok) {
+          return;
+        }
+        if (!isTransientProcessingRouteFailure(result)) {
+          handleProcessingRouteLoadFailure(videoId, result);
+          return;
+        }
+        scheduleProcessingRouteBootstrapRetry(videoId, wsUrl);
+      }).catch(() =&gt; {
+        scheduleProcessingRouteBootstrapRetry(videoId, wsUrl);
+      });
+    }
+  });
+}
+
+async function bootProcessingRoute(routeVideoId) {
+  currentVideoId = routeVideoId;
+  setActiveTab(&quot;upload&quot;);
+  enterProcessingRoute(routeVideoId);
+
+  if (!isValidVideoId(routeVideoId)) {
+    handleProcessingRouteLoadFailure(routeVideoId, { status: 400 });
+    return;
+  }
+
+  const routeStatusUrl = getProcessingRouteStatusUrl(routeVideoId);
+  const baseUrl = resolveBaseUrl();
+  const wsUrl = routeStatusUrl || deriveWsUrl(baseUrl, routeVideoId);
+  connectWebSocket(wsUrl, routeVideoId);
+  const result = await fetchUploadInfo(baseUrl, routeVideoId, wsUrl);
+  if (!result || !result.ok) {
+    if (isTransientProcessingRouteFailure(result)) {
+      scheduleProcessingRouteBootstrapRetry(routeVideoId, wsUrl);
+      return;
+    }
+    handleProcessingRouteLoadFailure(routeVideoId, result);
+    return;
+  }
+
+  if (!handleProcessingRouteStatus(result.payload)) {
+    return;
+  }
+  resetProcessingRouteBootState();
+}
+
+function uploadFile({ preserveLog, isRetry } = {}) {
+  if (uploadInFlight || (uploadBtn.disabled &amp;&amp; !isRetry)) {
+    return;
+  }
+  console.log(&quot;[upload-ui] uploadFile&quot;, { isRetry, preserveLog });
+  const file = isRetry ? currentUploadFile : fileInput.files[0];
+  if (!file) {
+    console.error(&quot;[upload-ui] uploadFile requires a selected file&quot;);
+    appendLog(&quot;Select a video file before uploading.&quot;, &quot;error&quot;);
+    return;
+  }
+  const videoName = isRetry ? currentUploadName : (videoNameInput ? videoNameInput.value.trim() : &quot;&quot;);
+  if (!videoName) {
+    console.error(&quot;[upload-ui] uploadFile requires videoName&quot;);
+    appendLog(&quot;Enter a video name before uploading.&quot;, &quot;error&quot;);
+    return;
+  }
+
+  if (!isRetry) {
+    currentUploadFile = file;
+    currentUploadName = videoName;
+    currentVideoId = null;
+    resetUploadRetryState();
+  }
+
+  const baseUrl = resolveBaseUrl();
+  const uploadUrl = `${baseUrl}/upload`;
+
+  uploadBtn.disabled = true;
+  uploadInFlight = true;
+  resetProgress({ preserveRetry: isRetry });
+  if (responseBox) {
+    responseBox.textContent = &quot;—&quot;;
+  }
+  if (infoBox) {
+    infoBox.textContent = &quot;—&quot;;
+  }
+  if (logEl &amp;&amp; !preserveLog) {
+    logEl.textContent = &quot;&quot;;
+  }
+
+  const formData = new FormData();
+  formData.append(&quot;file&quot;, file, file.name);
+  formData.append(&quot;name&quot;, videoName);
+  if (isRetry &amp;&amp; currentVideoId) {
+    formData.append(&quot;videoId&quot;, currentVideoId);
+    appendLog(`Retrying with existing videoId ${currentVideoId}`);
+  }
+
+  const xhr = new XMLHttpRequest();
+  xhr.open(&quot;POST&quot;, uploadUrl, true);
+
+  xhr.upload.addEventListener(&quot;progress&quot;, (event) =&gt; {
+    if (!event.lengthComputable) {
+      return;
+    }
+    const percent = Math.round((event.loaded / event.total) * 100);
+    uploadBar.style.width = `${percent}%`;
+    uploadPercent.textContent = `${percent}%`;
+  });
+
+  xhr.addEventListener(&quot;load&quot;, async () =&gt; {
+    let payload;
+    try {
+      payload = JSON.parse(xhr.responseText);
+    } catch (err) {
+      payload = { raw: xhr.responseText };
+    }
+    console.log(&quot;[upload-ui] upload response&quot;, { status: xhr.status, payload });
+    if (responseBox) {
+      renderJson(responseBox, payload);
+    }
+
+    if (xhr.status !== 202) {
+      appendLog(`Upload failed: ${xhr.status}`, &quot;error&quot;);
+      if (isRetry &amp;&amp; currentVideoId) {
+        triggerUploadRetry(`HTTP ${xhr.status}`);
+        return;
+      }
+      if (doneMessage) {
+        setDoneMessage(&quot;Upload failed.&quot;, { success: false });
+      }
+      uploadBtn.disabled = false;
+      uploadInFlight = false;
+      resetStateForNextUpload();
+      return;
+    }
+
+    currentVideoId = payload.videoId || payload.video_id || payload.id;
+    if (!currentVideoId) {
+      appendLog(&quot;Upload response missing videoId&quot;, &quot;error&quot;);
+      if (isRetry) {
+        triggerUploadRetry(&quot;missing videoId&quot;);
+        return;
+      }
+      if (doneMessage) {
+        setDoneMessage(&quot;Upload failed.&quot;, { success: false });
+      }
+      uploadBtn.disabled = false;
+      uploadInFlight = false;
+      resetStateForNextUpload();
+      return;
+    }
+
+    if (doneMessage) {
+      setDoneMessage(&quot;Upload complete.&quot;, { success: true, hidden: true });
+    }
+
+    updateStorageRetryUi({
+      retrying: Boolean(payload.retryingMinioConnection),
+      message: payload.statusMessage
+    });
+
+    if (processingBlock) {
+      processingBlock.classList.remove(&quot;hidden&quot;);
+    }
+    if (transcodeBlock) {
+      transcodeBlock.classList.remove(&quot;hidden&quot;);
+    }
+    if (processingPercent) {
+      processingPercent.textContent = &quot;0%&quot;;
+    }
+    [&quot;low&quot;, &quot;medium&quot;, &quot;high&quot;].forEach((profile) =&gt; updateTranscodeProfileUi(profile));
+
+    const uploadStatusUrl = payload.uploadStatusUrl || payload.upload_status_url || &quot;&quot;;
+    if (uploadStatusUrl) {
+      persistStatusUrl(currentVideoId, uploadStatusUrl);
+    }
+    window.location.assign(deriveProcessingPageUrl(currentVideoId, uploadStatusUrl));
+  });
+
+  xhr.addEventListener(&quot;error&quot;, () =&gt; {
+    uploadInFlight = false;
+    uploadBtn.disabled = false;
+    appendLog(&quot;Upload failed due to a network error.&quot;, &quot;error&quot;);
+    if (isRetry &amp;&amp; currentVideoId) {
+      triggerUploadRetry(&quot;network error&quot;);
+      return;
+    }
+    resetStateForNextUpload();
+    if (doneMessage) {
+      setDoneMessage(&quot;Upload failed.&quot;, { success: false });
+    }
+  });
+
+  xhr.send(formData);
+}
+
+uploadBtn.addEventListener(&quot;click&quot;, uploadFile);
+if (cancelProcessingBtn) {
+  cancelProcessingBtn.addEventListener(&quot;click&quot;, cancelProcessing);
+}
+if (fileInput) {
+  fileInput.addEventListener(&quot;change&quot;, () =&gt; {
+    const file = fileInput.files &amp;&amp; fileInput.files[0];
+    if (fileNameLabel) {
+      fileNameLabel.textContent = file ? file.name : &quot;No file selected&quot;;
+    }
+  });
+}
+if (uploadTabBtn) {
+  uploadTabBtn.addEventListener(&quot;click&quot;, () =&gt; setActiveTab(&quot;upload&quot;));
+}
+if (streamTabBtn) {
+  streamTabBtn.addEventListener(&quot;click&quot;, () =&gt; setActiveTab(&quot;stream&quot;));
+}
+if (playBtn) {
+  playBtn.addEventListener(&quot;click&quot;, () =&gt; {
+    if (!selectedVideoId) {
+      setPlayerStatus(&quot;Select a video ID to play.&quot;, { success: false });
+      return;
+    }
+    startStreamingPlayback(selectedVideoId);
+  });
+}
+if (refreshReadyBtn) {
+  refreshReadyBtn.addEventListener(&quot;click&quot;, refreshReadyList);
+}
+if (deleteSelectedBtn) {
+  deleteSelectedBtn.addEventListener(&quot;click&quot;, deleteSelectedVideos);
+}
+if (processingRouteStateStreamBtn) {
+  processingRouteStateStreamBtn.addEventListener(&quot;click&quot;, () =&gt; setActiveTab(&quot;stream&quot;));
+}
+
+const routeVideoId = getProcessingRouteVideoId();
+if (routeVideoId) {
+  bootProcessingRoute(routeVideoId).catch(() =&gt; {
+    handleProcessingRouteLoadFailure(routeVideoId, { status: 0 });
+  });
+} else {
+  setActiveTab(&quot;upload&quot;);
+}
+setPlayerVisible(false);
+
+renderNodeGrids();
+fetchClusterSnapshot();
+connectClusterWebSocket();
+
+// ── Autoscaler toggle ───────────────────────────────────────────────────────
+setAutoscalerPaused(true);  // show OFF immediately; the autoscaler starts off
+if (autoscalerToggleBtn) {
+  autoscalerToggleBtn.addEventListener(&quot;click&quot;, toggleAutoscaler);
+}
+startAutoscalerStatusRefresh();
+document.addEventListener(&quot;visibilitychange&quot;, () =&gt; {
+  if (document.visibilityState === &quot;visible&quot;) {
+    fetchAutoscalerStatus();
+    fetchClusterSnapshot();
+  }
+});
+window.addEventListener(&quot;focus&quot;, fetchAutoscalerStatus);
+window.addEventListener(&quot;focus&quot;, fetchClusterSnapshot);
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

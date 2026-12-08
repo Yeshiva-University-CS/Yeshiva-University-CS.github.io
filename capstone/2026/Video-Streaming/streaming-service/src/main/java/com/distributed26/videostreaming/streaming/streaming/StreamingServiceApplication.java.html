@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">streaming-service</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">streaming</a> / <a href="index.html">streaming</a> / <span>StreamingServiceApplication.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">346 lines · 14.7 KB · <a href="StreamingServiceApplication.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.streaming.streaming;
+
+import com.distributed26.videostreaming.shared.config.StorageConfig;
+import com.distributed26.videostreaming.shared.storage.ObjectStorageClient;
+import com.distributed26.videostreaming.shared.storage.S3StorageClient;
+import com.distributed26.videostreaming.shared.upload.RabbitMQDevLogPublisher;
+import com.distributed26.videostreaming.streaming.db.VideoStatusRepository;
+import com.distributed26.videostreaming.streaming.service.PlaylistService;
+import com.distributed26.videostreaming.streaming.service.StreamingReadinessService;
+import com.distributed26.videostreaming.streaming.service.StreamingServiceConfig;
+import com.distributed26.videostreaming.streaming.service.VideoDeletionRetryWorker;
+import io.javalin.Javalin;
+import io.javalin.http.HttpStatus;
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+
+public class StreamingServiceApplication {
+    private static final Logger LOGGER = LogManager.getLogger(StreamingServiceApplication.class);
+    private static final String DEV_LOG_SERVICE = &quot;Streaming-service&quot;;
+    private static final int DEFAULT_DELETE_RETRY_INTERVAL_SECONDS = 120;
+
+    public static void main(String[] args) {
+        StreamingServiceConfig config = StreamingServiceConfig.fromEnv();
+        RabbitMQDevLogPublisher devLogPublisher = createDevLogPublisher();
+        Javalin app = createStreamingApp(config, devLogPublisher);
+        publishDevLogInfo(devLogPublisher, &quot;Streaming service started&quot;);
+        LOGGER.info(&quot;Starting streaming service on port {}&quot;, config.port());
+        app.start(config.port());
+    }
+
+    static Javalin createStreamingApp() {
+        return createStreamingApp(StreamingServiceConfig.fromEnv(), null);
+    }
+
+    static Javalin createStreamingApp(StreamingServiceConfig config) {
+        return createStreamingApp(config, null);
+    }
+
+    static Javalin createStreamingApp(StreamingServiceConfig config, RabbitMQDevLogPublisher devLogPublisher) {
+        StorageConfig storageConfig = config.storageConfig();
+        if (storageConfig.getPublicEndpointUrl().equals(storageConfig.getEndpointUrl())) {
+            LOGGER.warn(&quot;MINIO_PUBLIC_ENDPOINT is not set; presigned URLs will use internal endpoint &#x27;{}&#x27;.&quot;,
+                    storageConfig.getEndpointUrl());
+            publishDevLogWarn(devLogPublisher, &quot;MINIO_PUBLIC_ENDPOINT is not set; streaming URLs are using the internal endpoint&quot;);
+        } else {
+            LOGGER.info(&quot;Presigned URLs will use public endpoint: {}&quot;, storageConfig.getPublicEndpointUrl());
+        }
+        ObjectStorageClient storageClient = new S3StorageClient(storageConfig);
+        return createStreamingApp(
+                storageClient,
+                createVideoStatusRepository(devLogPublisher),
+                devLogPublisher,
+                config.deleteRetryIntervalSeconds()
+        );
+    }
+
+    static Javalin createStreamingApp(ObjectStorageClient storageClient, VideoStatusRepository videoStatusRepository) {
+        return createStreamingApp(storageClient, videoStatusRepository, null, DEFAULT_DELETE_RETRY_INTERVAL_SECONDS);
+    }
+
+    static Javalin createStreamingApp(
+            ObjectStorageClient storageClient,
+            VideoStatusRepository videoStatusRepository,
+            RabbitMQDevLogPublisher devLogPublisher
+    ) {
+        return createStreamingApp(
+                storageClient,
+                videoStatusRepository,
+                devLogPublisher,
+                DEFAULT_DELETE_RETRY_INTERVAL_SECONDS
+        );
+    }
+
+    static Javalin createStreamingApp(
+            ObjectStorageClient storageClient,
+            VideoStatusRepository videoStatusRepository,
+            RabbitMQDevLogPublisher devLogPublisher,
+            int deleteRetryIntervalSeconds
+    ) {
+        StreamingReadinessService readinessService = new StreamingReadinessService(videoStatusRepository, storageClient);
+        PlaylistService playlistService = new PlaylistService(storageClient);
+        ScheduledExecutorService deletionRetryExecutor = startDeletionRetryWorker(
+                videoStatusRepository,
+                readinessService,
+                playlistService,
+                deleteRetryIntervalSeconds
+        );
+
+        Javalin app = Javalin.create(config -&gt; config.http.prefer405over404 = true);
+        app.events(event -&gt; event.serverStopped(() -&gt; {
+            deletionRetryExecutor.shutdownNow();
+            closeStorageClient(storageClient);
+            closeDevLogPublisher(devLogPublisher);
+        }));
+
+        app.before(ctx -&gt; {
+            ctx.header(&quot;Access-Control-Allow-Origin&quot;, &quot;*&quot;);
+            ctx.header(&quot;Access-Control-Allow-Methods&quot;, &quot;GET,DELETE,OPTIONS&quot;);
+            ctx.header(&quot;Access-Control-Allow-Headers&quot;, &quot;Content-Type,Range&quot;);
+        });
+        app.options(&quot;/*&quot;, ctx -&gt; ctx.status(204));
+
+        app.get(&quot;/health&quot;, ctx -&gt; ctx.json(java.util.Map.of(&quot;status&quot;, &quot;ok&quot;)));
+
+        app.get(&quot;/stream/{videoId}/manifest&quot;, ctx -&gt; {
+            if (!readinessService.validateVideoId(ctx) || !readinessService.requireCompleted(ctx)) {
+                return;
+            }
+            try {
+                String manifest = playlistService.loadMasterManifest(ctx.pathParam(&quot;videoId&quot;));
+                ctx.status(HttpStatus.OK)
+                        .header(&quot;Cache-Control&quot;, &quot;no-store, max-age=0&quot;)
+                        .contentType(&quot;application/vnd.apple.mpegurl&quot;)
+                        .result(manifest);
+            } catch (NoSuchKeyException e) {
+                ctx.status(HttpStatus.NOT_FOUND).result(&quot;Manifest not found&quot;);
+            } catch (IOException e) {
+                LOGGER.error(&quot;Failed to read master manifest for videoId={}&quot;, ctx.pathParam(&quot;videoId&quot;), e);
+                ctx.status(HttpStatus.INTERNAL_SERVER_ERROR).result(&quot;Failed to read manifest&quot;);
+            }
+        });
+
+        app.get(&quot;/stream/{videoId}/variant/{profile}/playlist.m3u8&quot;, ctx -&gt; {
+            if (!readinessService.validateVideoId(ctx)
+                    || !readinessService.validateProfile(ctx, ctx.pathParam(&quot;profile&quot;))
+                    || !readinessService.requireCompleted(ctx)) {
+                return;
+            }
+            String videoId = ctx.pathParam(&quot;videoId&quot;);
+            String profile = ctx.pathParam(&quot;profile&quot;);
+            try {
+                String playlist = playlistService.loadVariantManifest(videoId, profile);
+                long segmentCount = playlist.lines().filter(line -&gt; line.startsWith(&quot;/stream/&quot;)).count();
+                LOGGER.info(&quot;Generated variant playlist for videoId={} profile={} with {} proxy segment URLs&quot;,
+                        videoId, profile, segmentCount);
+                ctx.status(HttpStatus.OK)
+                        .header(&quot;Cache-Control&quot;, &quot;no-store, max-age=0&quot;)
+                        .contentType(&quot;application/vnd.apple.mpegurl&quot;)
+                        .result(playlist);
+            } catch (NoSuchKeyException e) {
+                ctx.status(HttpStatus.NOT_FOUND).result(&quot;Variant manifest not found&quot;);
+            } catch (IOException e) {
+                LOGGER.error(&quot;Failed to read variant manifest for videoId={} profile={}&quot;, videoId, profile, e);
+                ctx.status(HttpStatus.INTERNAL_SERVER_ERROR).result(&quot;Failed to read variant manifest&quot;);
+            }
+        });
+
+        app.get(&quot;/stream/{videoId}/segment/{profile}/{segment}&quot;, ctx -&gt; {
+            if (!readinessService.validateVideoId(ctx)
+                    || !readinessService.validateProfile(ctx, ctx.pathParam(&quot;profile&quot;))) {
+                return;
+            }
+            String segment = ctx.pathParam(&quot;segment&quot;);
+            if (segment == null || !segment.matches(&quot;^[A-Za-z0-9_.-]+\\.ts$&quot;)) {
+                ctx.status(HttpStatus.BAD_REQUEST).result(&quot;Invalid segment name&quot;);
+                return;
+            }
+            String videoId = ctx.pathParam(&quot;videoId&quot;);
+            String profile = ctx.pathParam(&quot;profile&quot;);
+            try {
+                String presignedUrl = playlistService.generateSegmentUrl(videoId, profile, segment);
+                ctx.redirect(presignedUrl, HttpStatus.FOUND);
+            } catch (Exception e) {
+                LOGGER.error(&quot;Failed to generate segment URL for videoId={} profile={} segment={}&quot;,
+                        videoId, profile, segment, e);
+                ctx.status(HttpStatus.INTERNAL_SERVER_ERROR).result(&quot;Failed to generate segment URL&quot;);
+            }
+        });
+
+        app.get(&quot;/stream/ready&quot;, ctx -&gt; {
+            if (videoStatusRepository == null) {
+                ctx.status(500).result(&quot;Streaming status checks are not configured&quot;);
+                return;
+            }
+            ctx.status(HttpStatus.OK).json(readinessService.readyVideos(parseReadyLimit(ctx.queryParam(&quot;limit&quot;))));
+        });
+
+        app.delete(&quot;/stream/{videoId}&quot;, ctx -&gt; {
+            if (!readinessService.validateVideoId(ctx)) {
+                return;
+            }
+            String videoId = ctx.pathParam(&quot;videoId&quot;);
+            try {
+                boolean deleted = readinessService.deleteVideo(videoId);
+                if (!deleted) {
+                    ctx.status(HttpStatus.NOT_FOUND).result(&quot;Video not found&quot;);
+                    return;
+                }
+                playlistService.invalidateVideo(videoId);
+                ctx.status(HttpStatus.OK).json(new DeleteVideosResponse(List.of(videoId)));
+            } catch (Exception e) {
+                LOGGER.error(&quot;Failed to delete videoId={}&quot;, videoId, e);
+                ctx.status(HttpStatus.INTERNAL_SERVER_ERROR).result(&quot;Failed to delete video&quot;);
+            }
+        });
+
+        app.delete(&quot;/stream&quot;, ctx -&gt; {
+            DeleteVideosRequest request;
+            try {
+                request = ctx.bodyAsClass(DeleteVideosRequest.class);
+            } catch (Exception e) {
+                ctx.status(HttpStatus.BAD_REQUEST).result(&quot;Invalid delete request&quot;);
+                return;
+            }
+            if (request == null || request.videoIds() == null || request.videoIds().isEmpty()) {
+                ctx.status(HttpStatus.BAD_REQUEST).result(&quot;No video IDs provided&quot;);
+                return;
+            }
+
+            for (String videoId : request.videoIds()) {
+                try {
+                    java.util.UUID.fromString(videoId);
+                } catch (IllegalArgumentException e) {
+                    ctx.status(HttpStatus.BAD_REQUEST).result(&quot;Invalid video ID&quot;);
+                    return;
+                }
+            }
+
+            for (String videoId : request.videoIds()) {
+                if (videoStatusRepository.findStatusByVideoId(videoId).isEmpty()) {
+                    ctx.status(HttpStatus.NOT_FOUND).result(&quot;Video not found&quot;);
+                    return;
+                }
+            }
+
+            try {
+                for (String videoId : request.videoIds()) {
+                    readinessService.deleteVideo(videoId);
+                    playlistService.invalidateVideo(videoId);
+                }
+                ctx.status(HttpStatus.OK).json(new DeleteVideosResponse(request.videoIds()));
+            } catch (Exception e) {
+                LOGGER.error(&quot;Failed to delete videoIds={}&quot;, request.videoIds(), e);
+                ctx.status(HttpStatus.INTERNAL_SERVER_ERROR).result(&quot;Failed to delete videos&quot;);
+            }
+        });
+
+        return app;
+    }
+
+    private static void closeStorageClient(ObjectStorageClient storageClient) {
+        try {
+            storageClient.close();
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Error closing storage client on shutdown&quot;, e);
+        }
+    }
+
+    private static int parseReadyLimit(String limitParam) {
+        if (limitParam == null || limitParam.isBlank()) {
+            return 50;
+        }
+        try {
+            return Math.max(1, Integer.parseInt(limitParam.trim()));
+        } catch (NumberFormatException e) {
+            return 50;
+        }
+    }
+
+    private static VideoStatusRepository createVideoStatusRepository(RabbitMQDevLogPublisher devLogPublisher) {
+        try {
+            return VideoStatusRepository.fromEnv();
+        } catch (IllegalStateException e) {
+            LOGGER.warn(&quot;Postgres not configured; streaming status checks disabled: {}&quot;, e.getMessage());
+            publishDevLogWarn(devLogPublisher, &quot;Streaming status checks are disabled because Postgres is not configured&quot;);
+            return null;
+        }
+    }
+
+    private static RabbitMQDevLogPublisher createDevLogPublisher() {
+        try {
+            return RabbitMQDevLogPublisher.fromEnv();
+        } catch (RuntimeException e) {
+            LOGGER.warn(&quot;Failed to initialize dev log publisher&quot;, e);
+            return null;
+        }
+    }
+
+    private static void publishDevLogInfo(RabbitMQDevLogPublisher publisher, String message) {
+        if (publisher == null) {
+            return;
+        }
+        try {
+            publisher.publishInfo(DEV_LOG_SERVICE, message);
+        } catch (RuntimeException e) {
+            LOGGER.warn(&quot;Failed to publish streaming dev log info message={}&quot;, message, e);
+        }
+    }
+
+    private static void publishDevLogWarn(RabbitMQDevLogPublisher publisher, String message) {
+        if (publisher == null) {
+            return;
+        }
+        try {
+            publisher.publishWarn(DEV_LOG_SERVICE, message);
+        } catch (RuntimeException e) {
+            LOGGER.warn(&quot;Failed to publish streaming dev log warning message={}&quot;, message, e);
+        }
+    }
+
+    private static void closeDevLogPublisher(RabbitMQDevLogPublisher publisher) {
+        if (publisher == null) {
+            return;
+        }
+        try {
+            publisher.close();
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Error closing dev log publisher&quot;, e);
+        }
+    }
+
+    private static ScheduledExecutorService startDeletionRetryWorker(
+            VideoStatusRepository videoStatusRepository,
+            StreamingReadinessService readinessService,
+            PlaylistService playlistService,
+            int intervalSeconds
+    ) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -&gt; {
+            Thread thread = new Thread(r, &quot;stream-delete-retry&quot;);
+            thread.setDaemon(true);
+            return thread;
+        });
+        if (videoStatusRepository == null) {
+            return executor;
+        }
+        VideoDeletionRetryWorker worker = new VideoDeletionRetryWorker(
+                videoStatusRepository,
+                readinessService,
+                playlistService
+        );
+        executor.scheduleWithFixedDelay(worker, intervalSeconds, intervalSeconds, TimeUnit.SECONDS);
+        return executor;
+    }
+
+    private record DeleteVideosRequest(List&lt;String&gt; videoIds) {
+    }
+
+    private record DeleteVideosResponse(List&lt;String&gt; deletedVideoIds) {
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

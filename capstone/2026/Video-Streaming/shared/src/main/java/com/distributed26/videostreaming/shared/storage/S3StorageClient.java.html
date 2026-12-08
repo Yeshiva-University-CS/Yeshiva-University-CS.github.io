@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">shared</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">shared</a> / <a href="index.html">storage</a> / <span>S3StorageClient.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">247 lines · 11.6 KB · <a href="S3StorageClient.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.shared.storage;
+
+import com.distributed26.videostreaming.shared.config.StorageConfig;
+import java.io.InputStream;
+import java.net.URI;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
+import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.model.S3Object;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
+
+public class S3StorageClient implements ObjectStorageClient {
+    private static final Logger LOGGER = LogManager.getLogger(S3StorageClient.class);
+
+    private final S3Client s3Client;
+    private final S3Presigner s3Presigner;
+    private final String bucketName;
+
+    public S3StorageClient(StorageConfig config) {
+        this.bucketName = config.getDefaultBucketName();
+        StaticCredentialsProvider credentialsProvider = StaticCredentialsProvider.create(
+                AwsBasicCredentials.create(config.getAccessKey(), config.getSecretKey())
+        );
+        URI endpoint = URI.create(config.getEndpointUrl());
+        URI publicEndpoint = URI.create(config.getPublicEndpointUrl());
+        Region region = Region.of(config.getRegion());
+
+        this.s3Client = S3Client.builder()
+                .endpointOverride(endpoint)
+                .credentialsProvider(credentialsProvider)
+                .region(region)
+                .serviceConfiguration(S3Configuration.builder()
+                        .pathStyleAccessEnabled(true)
+                        .build())
+                .build();
+
+        this.s3Presigner = S3Presigner.builder()
+                .endpointOverride(publicEndpoint)
+                .credentialsProvider(credentialsProvider)
+                .region(region)
+                .serviceConfiguration(S3Configuration.builder()
+                        .pathStyleAccessEnabled(true)
+                        .build())
+                .build();
+
+        LOGGER.info(&quot;Initialized S3StorageClient for bucket &#x27;{}&#x27; at &#x27;{}&#x27; (public: &#x27;{}&#x27;)&quot;,
+                bucketName, config.getEndpointUrl(), config.getPublicEndpointUrl());
+    }
+
+    @Override
+    public void uploadFile(String key, InputStream data, long size) {
+        //LOGGER.info(&quot;Uploading object &#x27;{}&#x27; ({} bytes) to bucket &#x27;{}&#x27;&quot;, key, size, bucketName);
+        try {
+            PutObjectRequest request = PutObjectRequest.builder()
+                    .bucket(bucketName)
+                    .key(key)
+                    .build();
+            s3Client.putObject(request, RequestBody.fromInputStream(data, size));
+            LOGGER.info(&quot;Uploaded object &#x27;{}&#x27; to bucket &#x27;{}&#x27;&quot;, key, bucketName);
+        } catch (RuntimeException ex) {
+            LOGGER.warn(&quot;Failed to upload object &#x27;{}&#x27; to bucket &#x27;{}&#x27;: {}&quot;, key, bucketName, ex.toString());
+            LOGGER.debug(&quot;Upload failure detail&quot;, ex);
+            throw new IllegalStateException(&quot;Failed to upload object: &quot; + key, ex);
+        }
+    }
+
+    @Override
+    public InputStream downloadFile(String key) {
+        LOGGER.debug(&quot;Downloading object &#x27;{}&#x27; from bucket &#x27;{}&#x27;&quot;, key, bucketName);
+        try {
+            GetObjectRequest request = GetObjectRequest.builder()
+                    .bucket(bucketName)
+                    .key(key)
+                    .build();
+            return s3Client.getObject(request);
+        } catch (NoSuchKeyException ex) {
+            LOGGER.warn(&quot;Object &#x27;{}&#x27; not found in bucket &#x27;{}&#x27;&quot;, key, bucketName);
+            throw ex;
+        } catch (RuntimeException ex) {
+            LOGGER.warn(&quot;Failed to download object &#x27;{}&#x27; from bucket &#x27;{}&#x27;: {}&quot;, key, bucketName, ex.toString());
+            LOGGER.debug(&quot;Download failure detail&quot;, ex);
+            throw new IllegalStateException(&quot;Failed to download object: &quot; + key, ex);
+        }
+    }
+
+    @Override
+    public void deleteFile(String key) {
+        LOGGER.info(&quot;Deleting object &#x27;{}&#x27; from bucket &#x27;{}&#x27;&quot;, key, bucketName);
+        try {
+            DeleteObjectRequest request = DeleteObjectRequest.builder()
+                    .bucket(bucketName)
+                    .key(key)
+                    .build();
+            s3Client.deleteObject(request);
+            LOGGER.info(&quot;Deleted object &#x27;{}&#x27; from bucket &#x27;{}&#x27;&quot;, key, bucketName);
+        } catch (RuntimeException ex) {
+            LOGGER.warn(&quot;Failed to delete object &#x27;{}&#x27; from bucket &#x27;{}&#x27;: {}&quot;, key, bucketName, ex.toString());
+            LOGGER.debug(&quot;Delete failure detail&quot;, ex);
+            throw new IllegalStateException(&quot;Failed to delete object: &quot; + key, ex);
+        }
+    }
+
+    @Override
+    public boolean fileExists(String key) {
+        LOGGER.debug(&quot;Checking existence of object &#x27;{}&#x27; in bucket &#x27;{}&#x27;&quot;, key, bucketName);
+        try {
+            HeadObjectRequest request = HeadObjectRequest.builder()
+                    .bucket(bucketName)
+                    .key(key)
+                    .build();
+            s3Client.headObject(request);
+            return true;
+        } catch (NoSuchKeyException ex) {
+            return false;
+        } catch (S3Exception ex) {
+            if (ex.statusCode() == 404) {
+                return false;
+            }
+            LOGGER.warn(&quot;Failed to check existence of object &#x27;{}&#x27; in bucket &#x27;{}&#x27;: {}&quot;, key, bucketName, ex.toString());
+            LOGGER.debug(&quot;fileExists failure detail&quot;, ex);
+            throw new IllegalStateException(&quot;Failed to check object existence: &quot; + key, ex);
+        } catch (RuntimeException ex) {
+            LOGGER.warn(&quot;Failed to check existence of object &#x27;{}&#x27; in bucket &#x27;{}&#x27;: {}&quot;, key, bucketName, ex.toString());
+            LOGGER.debug(&quot;fileExists failure detail&quot;, ex);
+            throw new IllegalStateException(&quot;Failed to check object existence: &quot; + key, ex);
+        }
+    }
+
+    @Override
+    public List&lt;String&gt; listFiles(String prefix) {
+        LOGGER.info(&quot;Listing objects in bucket &#x27;{}&#x27; with prefix &#x27;{}&#x27;&quot;, bucketName, prefix);
+        try {
+            List&lt;String&gt; keys = new ArrayList&lt;&gt;();
+            String continuationToken = null;
+            do {
+                ListObjectsV2Request request = ListObjectsV2Request.builder()
+                        .bucket(bucketName)
+                        .prefix(prefix)
+                        .continuationToken(continuationToken)
+                        .build();
+                ListObjectsV2Response response = s3Client.listObjectsV2(request);
+                for (S3Object object : response.contents()) {
+                    keys.add(object.key());
+                }
+                continuationToken = response.nextContinuationToken();
+            } while (continuationToken != null &amp;&amp; !continuationToken.isEmpty());
+            LOGGER.info(&quot;Listed {} object(s) in bucket &#x27;{}&#x27; with prefix &#x27;{}&#x27;&quot;, keys.size(), bucketName, prefix);
+            return keys;
+        } catch (RuntimeException ex) {
+            LOGGER.warn(&quot;Failed to list objects in bucket &#x27;{}&#x27; with prefix &#x27;{}&#x27;: {}&quot;, bucketName, prefix, ex.toString());
+            LOGGER.debug(&quot;listFiles failure detail&quot;, ex);
+            throw new IllegalStateException(&quot;Failed to list objects with prefix: &quot; + prefix, ex);
+        }
+    }
+
+    @Override
+    public void ensureBucketExists() {
+        LOGGER.info(&quot;Ensuring bucket &#x27;{}&#x27; exists&quot;, bucketName);
+        try {
+            s3Client.headBucket(HeadBucketRequest.builder().bucket(bucketName).build());
+            LOGGER.info(&quot;Bucket &#x27;{}&#x27; already exists&quot;, bucketName);
+        } catch (NoSuchBucketException e) {
+            LOGGER.info(&quot;Bucket &#x27;{}&#x27; does not exist. Creating...&quot;, bucketName);
+            try {
+                s3Client.createBucket(CreateBucketRequest.builder().bucket(bucketName).build());
+                LOGGER.info(&quot;Bucket &#x27;{}&#x27; created successfully&quot;, bucketName);
+            } catch (S3Exception createEx) {
+                 LOGGER.warn(&quot;Failed to create bucket &#x27;{}&#x27;: {}&quot;, bucketName, createEx.toString());
+                 LOGGER.debug(&quot;Bucket creation failure detail&quot;, createEx);
+                 throw new IllegalStateException(&quot;Failed to create bucket: &quot; + bucketName, createEx);
+            }
+        } catch (S3Exception e) {
+             if (e.statusCode() == 404) {
+                 LOGGER.info(&quot;Bucket &#x27;{}&#x27; does not exist (404). Creating...&quot;, bucketName);
+                 try {
+                     s3Client.createBucket(CreateBucketRequest.builder().bucket(bucketName).build());
+                     LOGGER.info(&quot;Bucket &#x27;{}&#x27; created successfully&quot;, bucketName);
+                     return;
+                 } catch (S3Exception createEx) {
+                      LOGGER.warn(&quot;Failed to create bucket &#x27;{}&#x27;: {}&quot;, bucketName, createEx.toString());
+                      LOGGER.debug(&quot;Bucket creation failure detail&quot;, createEx);
+                      throw new IllegalStateException(&quot;Failed to create bucket: &quot; + bucketName, createEx);
+                 }
+              }
+              LOGGER.warn(&quot;Failed to check bucket existence for &#x27;{}&#x27;: {}&quot;, bucketName, e.toString());
+              LOGGER.debug(&quot;Bucket existence check failure detail&quot;, e);
+             throw new IllegalStateException(&quot;Failed to check bucket existence: &quot; + bucketName, e);
+        }
+    }
+
+    @Override
+    public String generatePresignedUrl(String key, long durationSeconds) {
+        LOGGER.debug(&quot;Generating presigned URL for &#x27;{}&#x27; in bucket &#x27;{}&#x27; ({}s)&quot;, key, bucketName, durationSeconds);
+        try {
+            GetObjectRequest getRequest = GetObjectRequest.builder()
+                    .bucket(bucketName)
+                    .key(key)
+                    .build();
+            GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
+                    .signatureDuration(Duration.ofSeconds(durationSeconds))
+                    .getObjectRequest(getRequest)
+                    .build();
+            PresignedGetObjectRequest presigned = s3Presigner.presignGetObject(presignRequest);
+            return presigned.url().toString();
+        } catch (RuntimeException ex) {
+            LOGGER.warn(&quot;Failed to generate presigned URL for &#x27;{}&#x27; in bucket &#x27;{}&#x27;: {}&quot;, key, bucketName, ex.toString());
+            LOGGER.debug(&quot;Presigned URL failure detail&quot;, ex);
+            throw new IllegalStateException(&quot;Failed to generate presigned URL: &quot; + key, ex);
+        }
+    }
+
+    @Override
+    public void close() {
+        LOGGER.info(&quot;Closing S3StorageClient for bucket &#x27;{}&#x27;&quot;, bucketName);
+        try {
+            s3Presigner.close();
+        } catch (RuntimeException ex) {
+            LOGGER.warn(&quot;Error closing S3Presigner&quot;, ex);
+        }
+        try {
+            s3Client.close();
+        } catch (RuntimeException ex) {
+            LOGGER.warn(&quot;Error closing S3Client&quot;, ex);
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

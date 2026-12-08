@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../../../../../index.html">intro-zookeeper</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">cs</a> / <a href="../index.html">com3800</a> / <a href="index.html">stage5</a> / <span>JavaRunnerFollower.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">288 lines · 11.4 KB · <a href="JavaRunnerFollower.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.cs.com3800.stage5;
+
+import java.io.*;
+import java.net.*;
+import java.util.logging.*;
+import edu.yu.cs.com3800.*;
+import message.NodeMessage;
+import message.impl.NodeMessageImpl;
+
+import static edu.yu.cs.com3800.Util.*;
+import static java.util.logging.Level.*;
+import static edu.yu.cs.com3800.Message.MessageType.*;
+
+public class JavaRunnerFollower extends ServerRole implements LoggingServer {
+
+	private final ZooKeeperPeerServerImpl server;
+	private final int tcpPort;
+	private final String host;
+	private Logger logger;
+
+	private ServerSocket serverSocket; // For accepting connections from RoundRobinLeader
+	private Socket socket; // connection to the RoundRobinLeader
+	private Message request; // request message received from RoundRobinLeader
+	private Message response; // response message to send RoundRobinLeader
+	private byte[] result; // results of Compiling and Running Request
+	private volatile boolean shutdown;
+
+	public JavaRunnerFollower(ZooKeeperPeerServerImpl server) throws IOException {
+		this.server = server;
+		this.tcpPort = server.getUdpPort() + 2;
+		this.host = server.getAddress().getHostName();
+		setDaemon(true);
+		setName(&quot;JavaRunnerFollower-tcp-port-&quot; + this.tcpPort);
+		initLogging((server.getLogFileDir() + File.separator + &quot;JavaRunnerFollower-tcp-port-&quot; + this.tcpPort), getName());
+		initServerSocket();
+	}
+
+	@Override
+	public void run() {
+		this.logger.info(&quot;Starting JavaRunnerFollower-on-tcp-port-&quot; + this.tcpPort + &quot;...&quot;);
+		shutdown = false;
+		while (!this.isInterrupted() &amp;&amp; !shutdown) {
+			try {
+				acceptConnection();
+				readRequest();
+				if (!handleRequest()) continue;
+				processRequest();
+				writeResponse();
+			} catch (ShutdownException | DeadPeerException | NoLeaderException e) {
+				if (e instanceof DeadPeerException) logger.warning(&quot;Dead Peer \n&quot; + Util.getStackTrace(e));
+				if (e instanceof ShutdownException) break;
+			}
+		}
+		close();
+		this.logger.log(WARNING, &quot;JavaRunnerFollower-on-tcp-port-&quot; + this.tcpPort + &quot; is offline...&quot;);
+	}
+
+	private void acceptConnection() throws ShutdownException {
+		if (!shutdown) {
+			this.logger.info(&quot;Waiting to accept connection&quot;);
+			while (!shutdown) {
+				try {
+					socket = serverSocket.accept(); // Accept connection from RoundRobinLeader
+					this.logger.info(&quot;Accepted connection&quot;);
+					return;
+				} catch (IOException e) {
+					if (shutdown) throw new ShutdownException();
+					this.logger.warning(e.getClass().getSimpleName() + &quot; occurred while trying to accept socket connection from RoundRobinLeader. \n&quot; + Util.getStackTrace(e));
+				} catch (Exception e) {
+					if (!(e instanceof NoLeaderException)) this.logger.warning(Util.getStackTrace(e));
+				}
+			}
+		} else throw new ShutdownException();
+	}
+
+	// Read all bytes from socket connection and construct request message from the network payload
+	private void readRequest() throws DeadPeerException, ShutdownException {
+		if (!shutdown) {
+			this.logger.info(&quot;Reading request from socket...&quot;);
+			while (!shutdown) {
+				try {
+					NodeMessage nodeMessage = new NodeMessageImpl(Util.readAllBytesFromNetwork(server, socket, server.getAddressOfLeader()));
+					this.request = new Message(nodeMessage.getMessagePayload());
+					logger.info(&quot;Read Request: &quot; + request.getRequestID() + &quot; from RoundRobinLeader-on-tcp-&quot; + this.request.getSenderPort() + &quot; [&quot; + this.request.getMessageType() + &quot;]&quot;);
+					return;
+				} catch (IOException | NullPointerException | NoLeaderException e) {
+					if (shutdown) throw new ShutdownException();
+					if (!(e instanceof NoLeaderException || e instanceof NullPointerException)) logger.severe(e.getClass().getSimpleName() + &quot; occurred while reading request from socket \n&quot; + Util.getStackTrace(e));
+				} catch (ClassNotFoundException e) {
+					throw new RuntimeException(e);
+				}
+			}
+		} else throw new ShutdownException();
+	}
+
+	private boolean handleRequest() throws DeadPeerException, NoLeaderException, ShutdownException {
+		if (!shutdown) {
+			deadPeer();
+			locateLeader();
+			if (request.getMessageType() == NEW_LEADER_GETTING_LAST_WORK) { // Newly elected RoundRobinLeader requesting completed work
+				if (response != null &amp;&amp; result != null) { // I have completed work to send back to RoundRobinLeader
+					sendLeaderCompletedWork();
+				} else { // If I have no Completed Work return no work
+					sendLeaderNoWork();
+				}
+				return false;
+			}
+			return true;
+		} else throw new ShutdownException();
+	}
+
+	private void locateLeader() throws ShutdownException {
+		if (!shutdown) {
+			InetSocketAddress sender = new InetSocketAddress(request.getSenderHost(), (request.getSenderPort() - 2));
+			while (!shutdown) {
+				try {
+					if (server.getAddressOfLeader() != null) {
+						if (sender.equals(server.getAddressOfLeader())) break;
+					}
+				} catch (NoLeaderException e) {}
+				try { Thread.sleep(10000); } catch (InterruptedException ignored) {}
+			}
+		} else throw new ShutdownException();
+	}
+
+	// Compile and Run request and construct a response message with results
+	private void processRequest() {
+		if (!shutdown) {
+			logger.info(&quot;Request: &quot; + request.getRequestID() + &quot; received from RoundRobinLeader-on-tcp-&quot; + this.request.getSenderPort() + &quot; Processing request...&quot;);
+			boolean errorOccurred = false;
+			try {
+				String r = compileAndRun(request.getMessageContents());
+				result = r.getBytes();
+				logger.info(&quot;Successfully compiled and ran code&quot;);
+			} catch (IOException | ReflectiveOperationException | IllegalArgumentException e) {
+				result = Util.getStackTrace(e).getBytes();
+				errorOccurred = true;
+				logger.warning(e.getClass().getSimpleName() + &quot; occurred while attempting to compile and run code: \n Request-&quot; + request.getRequestID() + &quot;: &quot; + new String(request.getMessageContents()) + &quot; \n Response: &quot; + new String(result));
+			}
+			this.response = new Message(COMPLETED_WORK, result, host, tcpPort, request.getSenderHost(), request.getSenderPort(), request.getRequestID(), errorOccurred);
+		}
+	}
+
+	private void sendLeaderCompletedWork() throws DeadPeerException, NoLeaderException, ShutdownException {
+		if (!shutdown) {
+			String newLeaderHost = request.getSenderHost();
+			int newLeaderPort = request.getSenderPort();
+			this.response = new Message(COMPLETED_WORK, response.getMessageContents(), host, tcpPort, newLeaderHost, newLeaderPort, response.getRequestID(), response.getErrorOccurred());
+			logger.info(&quot;JavaRunnerFollower-on-tcp-&quot; + tcpPort + &quot; sending completed work, to newly-elected RoundRobinLeader-on-tcp-&quot; + newLeaderPort);
+			writeResponse();
+		} else throw new ShutdownException();
+	}
+
+	private void sendLeaderNoWork() throws DeadPeerException, NoLeaderException, ShutdownException {
+		if (!shutdown) {
+			String newLeaderHost = request.getSenderHost();
+			int newLeaderPort = request.getSenderPort();
+			this.response = new Message(COMPLETED_WORK, new byte[0], host, tcpPort, newLeaderHost, newLeaderPort, -1, true);
+			logger.info(&quot;JavaRunnerFollower-on-tcp-&quot; + tcpPort + &quot; has no completed work to newly-elected RoundRobinLeader-on-tcp-&quot; + newLeaderPort);
+			writeResponse();
+		} else throw new ShutdownException();
+	}
+
+	// Write response to socket connection
+	private void writeResponse() throws DeadPeerException, NoLeaderException, ShutdownException {
+		if (!shutdown) {
+			while (!shutdown) {
+				try {
+					if (server.isPeerDead(server.getLeaderID())) throw new DeadPeerException();
+
+					NodeMessage nodeMessage = new NodeMessageImpl()
+							.addSourceHost(server.getAddress().getHostName())
+							.addSourcePort(server.getAddress().getPort())
+							.addDestinationHost(response.getReceiverHost())
+							.addDestinationPort(response.getReceiverPort())
+							.addState(server.getPeerStateInt())
+							.addPayload(this.response.getNetworkPayload())
+							.addMessageType(this.response.getMessageType().ordinal());
+							;
+
+					writeToSocket(socket, nodeMessage.getNetworkPayload());
+					if (this.response.getRequestID() == -1) {
+						logger.info(&quot;NO_COMPLETED_WORK to be sent RoundRobinLeader-on-tcp-port-&quot; + this.response.getReceiverPort());
+					} else {
+						logger.info(&quot;Response (to request &quot; + this.response.getRequestID() + &quot;) Sent Completed_Work to RoundRobinLeader-on-tcp-port-&quot; + this.response.getReceiverPort() + &quot; Error occurred: &quot; + response.getErrorOccurred());
+					}
+					break;
+				} catch (IOException e) {
+					if (shutdown) throw new ShutdownException();
+					if (server.isPeerDead(new InetSocketAddress(response.getReceiverHost(), (response.getReceiverPort() - 2)))) {
+						// logJRF(&quot;DEAD_PEER&quot;);
+						throw new DeadPeerException();
+					}
+					logger.severe(&quot;Error occurred while writing response to socket \n&quot; + Util.getStackTrace(e) + &quot;\nTrying Again&quot;);
+				}
+			}
+		} else throw new ShutdownException();
+
+	}
+
+	private void deadPeer() throws DeadPeerException {
+		if (request != null) {
+			InetSocketAddress sender = new InetSocketAddress(request.getSenderHost(), (request.getSenderPort() - 2));
+			if (this.server.isPeerDead(sender)) {
+				logger.warning(&quot;Received Request message from DeadPeer&quot;);
+				throw new DeadPeerException();
+			}
+		}
+	}
+
+	// Compile and Run java code
+	private String compileAndRun(byte[] messageContent) throws IOException, ReflectiveOperationException, IllegalArgumentException {
+		JavaRunner javaRunner = new JavaRunner();
+		InputStream is = new ByteArrayInputStream(messageContent);
+		is.close();
+		logger.info(&quot;Compiling and running java code...&quot;);
+		return javaRunner.compileAndRun(is);
+	}
+
+	/**
+	 * initialize Logger
+	 * @return true if Logger was successfully initialized, false if an IOException was thrown
+	 */
+	private void initLogging(String path, String fileName) throws IOException { this.logger = initializeLogging(path, fileName); }
+
+	/**
+	 * initialize ServerSocket if null or if serverSocket was closed
+	 * @return true if ServerSocket was successfully created on TCP port, false if an IOException was thrown
+	 */
+	private void initServerSocket() throws IOException {
+		if (this.serverSocket != null &amp;&amp; this.serverSocket.isBound() &amp;&amp; !this.serverSocket.isClosed()) {
+			this.logger.info(&quot;SocketServer is already bound to port &quot; + this.tcpPort);
+		}
+		else if (this.serverSocket == null) {
+			try {
+				this.serverSocket = new ServerSocket(tcpPort);
+				this.logger.info(&quot;Created SocketServer bound to port &quot; + this.tcpPort);
+			} catch (IOException e) {
+				this.logger.severe( &quot;IOException occurred while creating ServerSocket. exiting...&quot; + Util.getStackTrace(e));
+				throw new IOException(&quot;IOException occurred while creating ServerSocket. exiting...&quot;, e);
+			}
+		}
+	}
+
+	@Override
+	public void interrupt() {
+
+	}
+
+	@Override
+	public void shutdown() {
+		shutdown = true;
+		if (this.socket != null) {
+			try { this.socket.shutdownInput(); } catch (IOException ignored) {}
+			try { this.socket.shutdownOutput(); } catch (IOException ignored) {}
+			try {
+				this.socket.close();
+				logger.info(&quot;Socket Closed&quot;);
+			} catch (IOException e) { logger.warning(&quot;Failed to close socket \n&quot; + Util.getStackTrace(e)); }
+		}
+		try {
+			this.serverSocket.close();
+			logger.info(&quot;Closing ServerSocket-on-port-&quot; + this.tcpPort + &quot;...&quot;);
+		} catch (IOException e) { logger.warning(&quot;IOException occurred while trying to close ServerSocket: \n&quot; + Util.getStackTrace(e)); }
+		finally {
+			super.interrupt();
+		}
+		this.logger.warning(&quot;Shutting down...&quot;);
+	}
+
+	@Override
+	public Logger getLogger() { return this.logger; }
+
+	private void close() {
+		try {
+			if (socket != null &amp;&amp; !socket.isClosed()){
+				socket.close();
+				logger.info(&quot;Closing socket&quot;);
+			}
+		} catch (Exception ignore) { }
+		try {
+			if (serverSocket != null &amp;&amp; !serverSocket.isClosed()) {
+				serverSocket.close();
+				logger.info(&quot;Closing ServerSocket&quot;);
+			}
+		} catch (Exception ignore) { }
+	}
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>
