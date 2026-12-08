@@ -1295,6 +1295,34 @@ console.log('HTMX App initializing... [v2025-02-09-header-summary]');
         console.log('Profile processing complete');
     }
     
+    // One row per profile for the dashboard year, with the Type and Status the grid
+    // displays. Students with no job_search record for this cycle are FT (graduating
+    // this cycle) or IN (graduating later) with status 'No'; students not looking
+    // have status 'N/A'. The grid, checkbox filters, column filters, stats and CSV
+    // export all read these values, so they agree with what the grid shows.
+    function dashboardProfilesSql(gradYear) {
+        const y = currentDashboardYear;
+        return `
+            SELECT p.repo, p.student_name, p.yuid, p.graduation_year, p.cs_track, p.email, p.whatsapp,
+                CASE
+                    WHEN COALESCE(js.seeking, '') <> '' THEN js.seeking
+                    WHEN p.graduation_year = ${y} THEN 'FT'
+                    WHEN p.graduation_year > ${y} THEN 'IN'
+                    ELSE ''
+                END AS job_type,
+                CASE
+                    WHEN js.seeking = 'None' THEN 'N/A'
+                    WHEN COALESCE(js.seeking, '') = '' AND p.graduation_year >= ${y} THEN 'No'
+                    WHEN js.job_status = 'YES' THEN 'Yes'
+                    WHEN js.job_status = 'NO' THEN 'No'
+                    ELSE COALESCE(js.job_status, '')
+                END AS job_status,
+                CASE WHEN js.full_time_company IS NULL OR js.full_time_company = 'None' THEN '' ELSE js.full_time_company END AS job
+            FROM profiles p
+            LEFT JOIN job_search js ON p.yuid = js.yuid AND js.recruiting_year = ${y}
+            WHERE p.graduation_year = ${gradYear} AND p.cs_track IN ('AI', 'DIS', 'BA')`;
+    }
+
     async function loadGridData() {
         console.log('Querying profiles from database...');
         console.log('Filtering by dashboard year:', currentDashboardYear);
@@ -1313,32 +1341,8 @@ console.log('HTMX App initializing... [v2025-02-09-header-summary]');
         }
         populateGradYearDropdown(availableGradYears);
 
-        const csTracksClause = "AND p.cs_track IN ('AI', 'DIS', 'BA')";
-
         const result = await conn.query(`
-            SELECT
-                p.repo,
-                p.student_name,
-                p.yuid,
-                p.graduation_year,
-                p.cs_track,
-                p.email,
-                p.whatsapp,
-                COALESCE(js.seeking, '') as job_type,
-                CASE
-                    WHEN js.job_status = 'YES' THEN 'Yes'
-                    WHEN js.job_status = 'NO' THEN 'No'
-                    ELSE COALESCE(js.job_status, '')
-                END as job_status,
-                CASE
-                    WHEN js.full_time_company IS NULL OR js.full_time_company = 'None' THEN ''
-                    ELSE js.full_time_company
-                END as job
-            FROM profiles p
-            LEFT JOIN job_search js ON p.yuid = js.yuid AND js.recruiting_year = ${currentDashboardYear}
-            WHERE p.graduation_year = ${selectedGradYear}
-            ${csTracksClause}
-            ORDER BY p.student_name
+            SELECT * FROM (${dashboardProfilesSql(selectedGradYear)}) ORDER BY student_name
         `);
 
         const profiles = result.toArray();
@@ -1672,7 +1676,7 @@ console.log('HTMX App initializing... [v2025-02-09-header-summary]');
             {
                 field: 'ftJobStatus',
                 headerName: 'FT Job',
-                filter: 'agSetColumnFilter',
+                filter: 'agTextColumnFilter',
                 cellRenderer: (params) => {
                     if (!params.value) return '';
                     let statusClass = 'status-na';
@@ -1685,7 +1689,7 @@ console.log('HTMX App initializing... [v2025-02-09-header-summary]');
             {
                 field: 'bestStatus',
                 headerName: 'Best Status',
-                filter: 'agSetColumnFilter',
+                filter: 'agTextColumnFilter',
                 comparator: (valueA, valueB) => {
                     const order = { Accepted: 1, Pending: 2, Rejected: 3, 'Did Not Apply': 4 };
                     return (order[valueA] || 999) - (order[valueB] || 999);
@@ -2015,13 +2019,13 @@ console.log('HTMX App initializing... [v2025-02-09-header-summary]');
             {
                 field: 'cs_track',
                 headerName: 'Track',
-                filter: 'agSetColumnFilter',
+                filter: 'agTextColumnFilter',
                 width: 100
             },
             {
                 field: 'job_type',
                 headerName: 'Type',
-                filter: 'agSetColumnFilter',
+                filter: 'agTextColumnFilter',
                 cellRenderer: (params) => {
                     if (params.value === 'None') return '--';
                     if (!params.value && params.data) {
@@ -2036,7 +2040,7 @@ console.log('HTMX App initializing... [v2025-02-09-header-summary]');
             {
                 field: 'job_status',
                 headerName: 'Status',
-                filter: 'agSetColumnFilter',
+                filter: 'agTextColumnFilter',
                 cellRenderer: (params) => {
                     if (params.data && params.data.job_type === 'None') {
                         return '<span class="status-badge status-na">N/A</span>';
@@ -2158,7 +2162,7 @@ console.log('HTMX App initializing... [v2025-02-09-header-summary]');
             {
                 field: 'status',
                 headerName: 'Profile Status',
-                filter: 'agSetColumnFilter',
+                filter: 'agTextColumnFilter',
                 comparator: (valueA, valueB) => {
                     // Sort order: Missing, Failed, Success
                     const order = { 'Missing': 1, 'Failed': 2, 'Success': 3 };
@@ -2181,7 +2185,7 @@ console.log('HTMX App initializing... [v2025-02-09-header-summary]');
             {
                 field: 'resumeStatus',
                 headerName: 'Resume Status',
-                filter: 'agSetColumnFilter',
+                filter: 'agTextColumnFilter',
                 cellRenderer: (params) => {
                     if (!params.value) return '';
                     let statusClass = 'status-no-job';
@@ -2477,47 +2481,27 @@ console.log('HTMX App initializing... [v2025-02-09-header-summary]');
                 selectedGradYear = parseInt(gradYearSelect.value) || selectedGradYear;
             }
 
-            let query = `
-                SELECT p.repo, p.student_name, p.yuid, p.graduation_year, p.cs_track, p.email, p.whatsapp,
-                    COALESCE(js.seeking, '') as job_type,
-                    CASE WHEN js.job_status = 'YES' THEN 'Yes' WHEN js.job_status = 'NO' THEN 'No' ELSE COALESCE(js.job_status, '') END as job_status,
-                    CASE WHEN js.full_time_company IS NULL OR js.full_time_company = 'None' THEN '' ELSE js.full_time_company END as job
-                FROM profiles p
-                LEFT JOIN job_search js ON p.yuid = js.yuid AND js.recruiting_year = ${currentDashboardYear}
-                WHERE p.graduation_year = ${selectedGradYear} AND p.cs_track IN ('AI', 'DIS', 'BA')`;
+            let query = `SELECT * FROM (${dashboardProfilesSql(selectedGradYear)}) WHERE TRUE`;
 
             // Add track filter if not all are selected
             if (tracks.length > 0 && tracks.length < 3) {
-                const trackConditions = tracks.map(t => `p.cs_track = '${t.replace(/'/g, "''")}'`).join(' OR ');
+                const trackConditions = tracks.map(t => `cs_track = '${t.replace(/'/g, "''")}'`).join(' OR ');
                 query += ` AND (${trackConditions})`;
             }
 
-            // Students with no job_search record for this cycle are shown with an
-            // inferred Type (FT for this cycle's graduates, IN for later ones) and
-            // Status "No" (see the Type/Status cell renderers); filter on the same values.
-            const effectiveSeeking = `COALESCE(NULLIF(js.seeking, ''), CASE
-                WHEN p.graduation_year = ${currentDashboardYear} THEN 'FT'
-                WHEN p.graduation_year > ${currentDashboardYear} THEN 'IN' END)`;
-            const effectiveJobStatus = `CASE
-                WHEN COALESCE(js.seeking, '') = '' AND p.graduation_year >= ${currentDashboardYear} THEN 'NO'
-                ELSE js.job_status END`;
-
-            // Add job status filter if not all are selected
+            // Add job status filter if not all are selected (N/A rows match neither)
             if (jobStatuses.length > 0 && jobStatuses.length < 2) {
-                const statusConditions = jobStatuses.map(s => {
-                    const dbVal = s === 'Yes' ? 'YES' : 'NO';
-                    return `${effectiveJobStatus} = '${dbVal}'`;
-                }).join(' OR ');
+                const statusConditions = jobStatuses.map(st => `job_status = '${st.replace(/'/g, "''")}'`).join(' OR ');
                 query += ` AND (${statusConditions})`;
             }
 
             // Add job type filter if not all are selected
             if (jobTypes.length > 0 && jobTypes.length < 2) {
-                const typeConditions = jobTypes.map(t => `${effectiveSeeking} = '${t.replace(/'/g, "''")}'`).join(' OR ');
+                const typeConditions = jobTypes.map(t => `job_type = '${t.replace(/'/g, "''")}'`).join(' OR ');
                 query += ` AND (${typeConditions})`;
             }
 
-            query += ' ORDER BY p.student_name';
+            query += ' ORDER BY student_name';
 
             const result = await conn.query(query);
             const filteredProfiles = result.toArray();
@@ -2527,17 +2511,10 @@ console.log('HTMX App initializing... [v2025-02-09-header-summary]');
             }
 
             // For statistics, only apply track filter
-            let statsQuery = `
-                SELECT p.repo, p.student_name, p.yuid, p.graduation_year, p.cs_track, p.email, p.whatsapp,
-                    COALESCE(js.seeking, '') as job_type,
-                    CASE WHEN js.job_status = 'YES' THEN 'Yes' WHEN js.job_status = 'NO' THEN 'No' ELSE COALESCE(js.job_status, '') END as job_status,
-                    CASE WHEN js.full_time_company IS NULL OR js.full_time_company = 'None' THEN '' ELSE js.full_time_company END as job
-                FROM profiles p
-                LEFT JOIN job_search js ON p.yuid = js.yuid AND js.recruiting_year = ${currentDashboardYear}
-                WHERE p.graduation_year = ${selectedGradYear} AND p.cs_track IN ('AI', 'DIS', 'BA')`;
+            let statsQuery = `SELECT * FROM (${dashboardProfilesSql(selectedGradYear)}) WHERE TRUE`;
 
             if (tracks.length > 0 && tracks.length < 3) {
-                const trackConditions = tracks.map(t => `p.cs_track = '${t.replace(/'/g, "''")}'`).join(' OR ');
+                const trackConditions = tracks.map(t => `cs_track = '${t.replace(/'/g, "''")}'`).join(' OR ');
                 statsQuery += ` AND (${trackConditions})`;
             }
 
