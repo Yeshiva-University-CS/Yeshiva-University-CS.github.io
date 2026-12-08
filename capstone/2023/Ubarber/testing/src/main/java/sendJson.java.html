@@ -46,8 +46,8 @@
     <main>
         <div class="container content repo-browser">
             <p class="breadcrumbs"><a href="../../../../../index.html">2023 archive</a> / <a href="../../../../index.html">Ubarber</a> / <a href="../../../index.html">testing</a> / <a href="../../index.html">src</a> / <a href="../index.html">main</a> / <a href="index.html">java</a> / <span>sendJson.java</span></p>
-            <p class="archive-notice">Archived copy of <a href="https://github.com/YCCS-DS-Capstone-Group-B/Ubarber" target="_blank" rel="noopener">YCCS-DS-Capstone-Group-B/Ubarber</a>, commit <code>f6c4396d0b90</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
-            <p class="file-actions">68 lines · 2.6 KB · <a href="sendJson.java">View raw file</a></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/YCCS-DS-Capstone-Group-B/Ubarber" target="_blank" rel="noopener">YCCS-DS-Capstone-Group-B/Ubarber</a>, commit <code>9ebf6d176a83</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">70 lines · 2.7 KB · <a href="sendJson.java">View raw file</a></p>
             <pre class="code-view"><code>import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -58,24 +58,25 @@ import org.json.JSONObject;
 public class sendJson {
 
     public static void main(String[] args) throws Exception {
-//        String jsonFilePath = &quot;src/main/java/barbers.json&quot;;
-//        String urlString = &quot;http://localhost:8081/registerBarber&quot;; // Replace with the URL you want to send the requests to
-//
-//        BufferedReader reader = new BufferedReader(new FileReader(jsonFilePath));
-//        StringBuilder jsonBuilder = new StringBuilder();
-//        String line = reader.readLine();
-//        while (line != null) {
-//            jsonBuilder.append(line);
-//            line = reader.readLine();
-//        }
-//        reader.close();
-//
-//        JSONArray jsonArray = new JSONArray(jsonBuilder.toString());
-//        for (int i = 0; i &lt; jsonArray.length(); i++) {
-//            JSONObject jsonObject = jsonArray.getJSONObject(i);
-//            System.out.println(jsonObject.toString());
-//            sendRequest(urlString, jsonObject.toString());
-//        }
+        String jsonFilePath = &quot;src/main/java/barbers.json&quot;;
+        String urlString = &quot;http://service-env-1.us-east-2.elasticbeanstalk.com/registerBarber&quot;; // Replace with the URL you want to send the requests to
+
+        BufferedReader reader = new BufferedReader(new FileReader(jsonFilePath));
+        StringBuilder jsonBuilder = new StringBuilder();
+        String line = reader.readLine();
+        while (line != null) {
+            jsonBuilder.append(line);
+            line = reader.readLine();
+        }
+        reader.close();
+
+        JSONArray jsonArray = new JSONArray(jsonBuilder.toString());
+        for (int i = 0; i &lt; jsonArray.length(); i++) {
+            JSONObject jsonObject = jsonArray.getJSONObject(i);
+            System.out.println(jsonObject.toString());
+            sendRequest(urlString, jsonObject.toString());
+            Thread.sleep(2000);
+        }
         getNearMe();
     }
 
@@ -91,6 +92,7 @@ public class sendJson {
         writer.close();
         int responseCode = connection.getResponseCode();
         System.out.println(&quot;Response code: &quot; + responseCode);
+        System.out.println(connection.getResponseMessage());
     }
 
     public static void getNearMe() throws IOException {

@@ -46,8 +46,8 @@
     <main>
         <div class="container content repo-browser">
             <p class="breadcrumbs"><a href="../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../index.html">Ubarber</a> / <a href="../../../../../../index.html">backend</a> / <a href="../../../../../index.html">src</a> / <a href="../../../../index.html">main</a> / <a href="../../../index.html">java</a> / <a href="../../index.html">com</a> / <a href="../index.html">ubarber</a> / <a href="index.html">backend</a> / <span>NodeController.java</span></p>
-            <p class="archive-notice">Archived copy of <a href="https://github.com/YCCS-DS-Capstone-Group-B/Ubarber" target="_blank" rel="noopener">YCCS-DS-Capstone-Group-B/Ubarber</a>, commit <code>f6c4396d0b90</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
-            <p class="file-actions">276 lines · 16.7 KB · <a href="NodeController.java">View raw file</a></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/YCCS-DS-Capstone-Group-B/Ubarber" target="_blank" rel="noopener">YCCS-DS-Capstone-Group-B/Ubarber</a>, commit <code>9ebf6d176a83</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">276 lines · 18.1 KB · <a href="NodeController.java">View raw file</a></p>
             <pre class="code-view"><code>package com.ubarber.backend;
 
 
@@ -75,7 +75,7 @@ import java.util.logging.Logger;
 public class NodeController {
 
 
-//	DatabaseLeader databaseLeader = new DatabaseLeader();
+	DatabaseLeader databaseLeader = new DatabaseLeader(true);
 	Map&lt;Integer, String&gt; servers = new HashMap&lt;&gt;();
 	Map&lt;Integer, String&gt; replicas = new HashMap&lt;&gt;();
 	Logger logger = Logger.getLogger(NodeController.class.getName());
@@ -84,10 +84,10 @@ public class NodeController {
 
 	@PostConstruct
 	public void makeMap(){
-//		this.servers = databaseLeader.getServers();
-//		this.replicas = databaseLeader.getReplicas();
-		this.servers = Map.of(0, &quot;http://localhost:5050&quot;, 1, &quot;http://localhost:5050&quot;, 2, &quot;http://localhost:5050&quot;);
-		this.replicas = Map.of(0, &quot;http://localhost:5050&quot;, 1, &quot;http://localhost:5050&quot;, 2, &quot;http://localhost:5050&quot;);
+		this.servers = databaseLeader.getServers();
+		this.replicas = databaseLeader.getReplicas();
+		//this.servers = Map.of(0, &quot;http://localhost:5050&quot;, 1, &quot;http://localhost:5050&quot;, 2, &quot;http://localhost:5050&quot;);
+		//this.replicas = Map.of(0, &quot;http://localhost:5050&quot;, 1, &quot;http://localhost:5050&quot;, 2, &quot;http://localhost:5050&quot;);
 	}
 
 	@Value(&quot;${database.uri}&quot;)
@@ -100,16 +100,16 @@ public class NodeController {
 		barber.setLongitude(latLong[1]);
 		barber.setGeoHash(ShardingUtils.getGeoHash(barber.getLatitude(),barber.getLongitude()));
 		int bucket = ShardingUtils.getBucket(barber.getLocation(),servers.size());
-		ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; response = ProfileService.registerBarberProfile(servers.get(bucket), barber); //databaseLeader.getServers().get(bucket)
+		ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; response = ProfileService.registerBarberProfile(databaseLeader.getServers().get(bucket), barber);
 		if(response.getStatusCodeValue() == 200){ //phase 1 main passed successfully
-			ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; response2 = ProfileService.registerBarberProfile(replicas.get(bucket), barber); //databaseLeader.getReplicas().get(bucket)
-			if(!servers.get(bucket).equals(replicas.get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) { //phase 1 replica passed successfully
-				ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; responseCommited = ProfileService.registerBarberProfile(servers.get(bucket), barber); //phase 2 main
-				ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; responseCommited2 = ProfileService.registerBarberProfile(replicas.get(bucket), barber); //phase 2 replica
+			ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; response2 = ProfileService.registerBarberProfile(databaseLeader.getReplicas().get(bucket), barber);
+			if(!databaseLeader.getServers().get(bucket).equals(databaseLeader.getReplicas().get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) { //phase 1 replica passed successfully
+				ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; responseCommited = ProfileService.registerBarberProfile(databaseLeader.getServers().get(bucket), barber); //phase 2 main
+				ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; responseCommited2 = ProfileService.registerBarberProfile(databaseLeader.getReplicas().get(bucket), barber); //phase 2 replica
 			}
 
 		}
-        logger.info(&quot;Registering barber with id: &quot; + barber.getId() + &quot; to server: &quot; + servers.get(bucket) + &quot; &quot; + response.getStatusCodeValue());
+        logger.info(&quot;Registering barber with id: &quot; + barber.getId() + &quot; to server: &quot; + databaseLeader.getServers().get(bucket) + &quot; &quot; + response.getStatusCodeValue());
 		return response;
 	}
 	@PostMapping(&quot;/registerClient&quot;)
@@ -119,25 +119,25 @@ public class NodeController {
 		client.setLongitude(latLong[1]);
 		client.setGeoHash(ShardingUtils.getGeoHash(client.getLatitude(),client.getLongitude()));
 		int bucket = ShardingUtils.getBucket(client.getLocation(),servers.size());
-		ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; response = ProfileService.registerClientProfile(servers.get(bucket), client);
+		ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; response = ProfileService.registerClientProfile(databaseLeader.getServers().get(bucket), client);
 		if(response.getStatusCodeValue() == 200){ //phase 1 main passed successfully
 			logger.info(&quot;phase 1 main staged&quot;);
-			ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; response2 = ProfileService.registerClientProfile(replicas.get(bucket), client);
+			ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; response2 = ProfileService.registerClientProfile(databaseLeader.getReplicas().get(bucket), client);
 			logger.info(&quot;phase 1 replica staged&quot;);
-			if(!servers.get(bucket).equals(replicas.get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) { //phase 1 replica passed successfully
-				ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; responseCommited = ProfileService.registerClientProfile(servers.get(bucket), client); //phase 2 main
-				ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; responseCommited2 = ProfileService.registerClientProfile(replicas.get(bucket), client); //phase 2 replica
+			if(!databaseLeader.getServers().get(bucket).equals(databaseLeader.getReplicas().get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) { //phase 1 replica passed successfully
+				ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; responseCommited = ProfileService.registerClientProfile(databaseLeader.getServers().get(bucket), client); //phase 2 main
+				ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; responseCommited2 = ProfileService.registerClientProfile(databaseLeader.getReplicas().get(bucket), client); //phase 2 replica
 				logger.info(&quot;phase 2 main and replica call sent to commit&quot;);
 			}
 
 		}
-		logger.info(&quot;Registering client with id: &quot; + client.getId() + &quot; to server: &quot; + servers.get(bucket) + &quot; &quot; + response.getStatusCodeValue());
+		logger.info(&quot;Registering client with id: &quot; + client.getId() + &quot; to server: &quot; + databaseLeader.getServers().get(bucket) + &quot; &quot; + response.getStatusCodeValue());
 		return response;
 	}
 	@GetMapping(&quot;/getBarber/{barberId}/{zip}&quot;)
 	public ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; getBarber(@PathVariable long barberId, @PathVariable String zip) throws JsonProcessingException {
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
-		ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; response = BrowseBarberService.getBarberProfile(servers.get(bucket) , barberId);
+		ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; response = BrowseBarberService.getBarberProfile(databaseLeader.getServers().get(bucket) , barberId);
 		return response;
 	}
 
@@ -148,7 +148,7 @@ public class NodeController {
 		String geoHash = ShardingUtils.getGeoHash(latLong[0],latLong[1]);
 		List&lt;CollectionModel&lt;Barber&gt;&gt; barberCollections = new ArrayList&lt;&gt;();
 		for (Integer bucket : buckets) {
-			ResponseEntity&lt;CollectionModel&lt;Barber&gt;&gt; response = BrowseBarberService.getBarbersNearMe(servers.get(bucket), geoHash.substring(0, 4));
+			ResponseEntity&lt;CollectionModel&lt;Barber&gt;&gt; response = BrowseBarberService.getBarbersNearMe(databaseLeader.getServers().get(bucket), geoHash.substring(0, 4));
 			barberCollections.add(response.getBody());
 		}
 		List&lt;Barber&gt; allBarbers = new ArrayList&lt;&gt;();
@@ -162,24 +162,24 @@ public class NodeController {
 	@GetMapping(&quot;/barber/myAppointments/{barberId}/{zip}&quot;)
 	public ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; allAppointmentsByBarber(@PathVariable long barberId, @PathVariable String zip){
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
-		ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; response = BarberSideServices.allAppointmentsByBarber(servers.get(bucket), barberId);
-		ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; response2 = BarberSideServices.allAppointmentsByBarber(servers.get(bucket), barberId);
+		ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; response = BarberSideServices.allAppointmentsByBarber(databaseLeader.getServers().get(bucket), barberId);
+		ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; response2 = BarberSideServices.allAppointmentsByBarber(databaseLeader.getServers().get(bucket), barberId);
 		return response;
 	}
 
 	@GetMapping(&quot;/barber/myAppointmentSlots/{barberId}/{zip}&quot;)
 	public ResponseEntity&lt;CollectionModel&lt;AppointmentSlot&gt;&gt; allAppointmentSlotsByBarber(@PathVariable long barberId, @PathVariable String zip){
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
-		ResponseEntity&lt;CollectionModel&lt;AppointmentSlot&gt;&gt; response = BarberSideServices.allAppointmentSlotsByBarber(servers.get(bucket), barberId);
-		ResponseEntity&lt;CollectionModel&lt;AppointmentSlot&gt;&gt; response2 = BarberSideServices.allAppointmentSlotsByBarber(servers.get(bucket), barberId);
+		ResponseEntity&lt;CollectionModel&lt;AppointmentSlot&gt;&gt; response = BarberSideServices.allAppointmentSlotsByBarber(databaseLeader.getServers().get(bucket), barberId);
+		ResponseEntity&lt;CollectionModel&lt;AppointmentSlot&gt;&gt; response2 = BarberSideServices.allAppointmentSlotsByBarber(databaseLeader.getServers().get(bucket), barberId);
 		return response;
 	}
 
 	@GetMapping(&quot;/client/myAppointments/{clientId}/{zip}&quot;)
 	public ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; allAppointmentsByClient(@PathVariable long clientId, @PathVariable String zip){
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
-		ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; response = BookingService.allAppointmentsByClient(servers.get(bucket), clientId);
-		ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; response2 = BookingService.allAppointmentsByClient(servers.get(bucket), clientId);
+		ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; response = BookingService.allAppointmentsByClient(databaseLeader.getServers().get(bucket), clientId);
+		ResponseEntity&lt;CollectionModel&lt;Appointment&gt;&gt; response2 = BookingService.allAppointmentsByClient(databaseLeader.getServers().get(bucket), clientId);
 		return response;
 	}
 
@@ -187,12 +187,12 @@ public class NodeController {
 	public ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; addAppointmentSlot(@RequestBody AppointmentSlot appointmentSlot, @PathVariable String zip) {
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
 		appointmentSlot.setAppointmentSlotId(++appointmentSlotId);
-		ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; response = BarberSideServices.newAppointmentSlot(servers.get(bucket), appointmentSlot);
+		ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; response = BarberSideServices.newAppointmentSlot(databaseLeader.getServers().get(bucket), appointmentSlot);
 		if(response.getStatusCodeValue() == 200) {
-			ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; response2 = BarberSideServices.newAppointmentSlot(replicas.get(bucket), appointmentSlot);
-			if(!servers.get(bucket).equals(replicas.get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) {
-				ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; responseCommited = BarberSideServices.newAppointmentSlot(servers.get(bucket), appointmentSlot);
-				ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; responseCommited2 = BarberSideServices.newAppointmentSlot(replicas.get(bucket), appointmentSlot);
+			ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; response2 = BarberSideServices.newAppointmentSlot(databaseLeader.getReplicas().get(bucket), appointmentSlot);
+			if(!databaseLeader.getServers().get(bucket).equals(databaseLeader.getReplicas().get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) {
+				ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; responseCommited = BarberSideServices.newAppointmentSlot(databaseLeader.getServers().get(bucket), appointmentSlot);
+				ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; responseCommited2 = BarberSideServices.newAppointmentSlot(databaseLeader.getReplicas().get(bucket), appointmentSlot);
 			}
 		}
 
@@ -202,12 +202,12 @@ public class NodeController {
 	@PutMapping(&quot;/updateAppointmentSlot/{appointmentSlotId}/{zip}&quot;)
 	public ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; updateAppointmentSlot(@RequestBody AppointmentSlot appointmentSlot, @PathVariable long appointmentSlotId, @PathVariable String zip) {
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
-		ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; response = BarberSideServices.updateAppointmentSlot(servers.get(bucket), appointmentSlotId, appointmentSlot);
+		ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; response = BarberSideServices.updateAppointmentSlot(databaseLeader.getServers().get(bucket), appointmentSlotId, appointmentSlot);
 		if(response.getStatusCodeValue() == 200) {
-			ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; response2 = BarberSideServices.updateAppointmentSlot(replicas.get(bucket), appointmentSlotId, appointmentSlot);
-			if(!servers.get(bucket).equals(replicas.get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) {
-				ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; responseCommited = BarberSideServices.updateAppointmentSlot(servers.get(bucket), appointmentSlotId, appointmentSlot);
-				ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; responseCommited2 = BarberSideServices.updateAppointmentSlot(replicas.get(bucket), appointmentSlotId, appointmentSlot);
+			ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; response2 = BarberSideServices.updateAppointmentSlot(databaseLeader.getReplicas().get(bucket), appointmentSlotId, appointmentSlot);
+			if(!databaseLeader.getServers().get(bucket).equals(databaseLeader.getReplicas().get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) {
+				ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; responseCommited = BarberSideServices.updateAppointmentSlot(databaseLeader.getServers().get(bucket), appointmentSlotId, appointmentSlot);
+				ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; responseCommited2 = BarberSideServices.updateAppointmentSlot(databaseLeader.getReplicas().get(bucket), appointmentSlotId, appointmentSlot);
 			}
 		}
 		return response;
@@ -216,12 +216,12 @@ public class NodeController {
 	@PutMapping(&quot;/updateAppointment/{appointmentId}/{zip}&quot;)
 	public ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; updateAppointment(@RequestBody Appointment appointment, @PathVariable long appointmentId, @PathVariable String zip) {
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
-		ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response = BookingService.updateAppointment(servers.get(bucket), appointmentId, appointment);
+		ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response = BookingService.updateAppointment(databaseLeader.getServers().get(bucket), appointmentId, appointment);
 		if(response.getStatusCodeValue() == 200) {
-			ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response2 = BookingService.updateAppointment(replicas.get(bucket), appointmentId, appointment);
-			if(!servers.get(bucket).equals(replicas.get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) {
-				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited = BookingService.updateAppointment(servers.get(bucket), appointmentId, appointment);
-				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited2 = BookingService.updateAppointment(replicas.get(bucket), appointmentId, appointment);
+			ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response2 = BookingService.updateAppointment(databaseLeader.getReplicas().get(bucket), appointmentId, appointment);
+			if(!databaseLeader.getServers().get(bucket).equals(databaseLeader.getReplicas().get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) {
+				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited = BookingService.updateAppointment(databaseLeader.getServers().get(bucket), appointmentId, appointment);
+				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited2 = BookingService.updateAppointment(databaseLeader.getReplicas().get(bucket), appointmentId, appointment);
 			}
 		}
 		return response;
@@ -230,12 +230,12 @@ public class NodeController {
 	@DeleteMapping(&quot;/deleteAppointmentSlot/{appointmentId}/{zip}&quot;)
 	public ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; deleteAppointmentSlot(@PathVariable long appointmentId, @PathVariable String zip) {
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
-		ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; response = BarberSideServices.deleteAppointmentSlot(servers.get(bucket), appointmentId);
+		ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; response = BarberSideServices.deleteAppointmentSlot(databaseLeader.getServers().get(bucket), appointmentId);
 		if(response.getStatusCodeValue() == 200){
-			ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; response2 = BarberSideServices.deleteAppointmentSlot(replicas.get(bucket), appointmentId);
-			if(!servers.get(bucket).equals(replicas.get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200){
-				ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; responseCommited = BarberSideServices.deleteAppointmentSlot(servers.get(bucket), appointmentId);
-				ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; responseCommited2 = BarberSideServices.deleteAppointmentSlot(replicas.get(bucket), appointmentId);
+			ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; response2 = BarberSideServices.deleteAppointmentSlot(databaseLeader.getReplicas().get(bucket), appointmentId);
+			if(!databaseLeader.getServers().get(bucket).equals(databaseLeader.getReplicas().get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200){
+				ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; responseCommited = BarberSideServices.deleteAppointmentSlot(databaseLeader.getServers().get(bucket), appointmentId);
+				ResponseEntity&lt;EntityModel&lt;AppointmentSlot&gt;&gt; responseCommited2 = BarberSideServices.deleteAppointmentSlot(databaseLeader.getReplicas().get(bucket), appointmentId);
 			}
 		}
 		return response;
@@ -244,12 +244,12 @@ public class NodeController {
 	@DeleteMapping(&quot;/barberCancelAppointment/{appointmentId}/{zip}&quot;)
 	public ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; cancelAppointment(@PathVariable long appointmentId, @PathVariable String zip) {
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
-		ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response =  BarberSideServices.cancelAppointment(servers.get(bucket), appointmentId);
+		ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response =  BarberSideServices.cancelAppointment(databaseLeader.getServers().get(bucket), appointmentId);
 		if(response.getStatusCodeValue() == 200){
-			ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response2 =  BarberSideServices.cancelAppointment(replicas.get(bucket), appointmentId);
-			if(!servers.get(bucket).equals(replicas.get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200){
-				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited =  BarberSideServices.cancelAppointment(servers.get(bucket), appointmentId);
-				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited2 =  BarberSideServices.cancelAppointment(replicas.get(bucket), appointmentId);
+			ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response2 =  BarberSideServices.cancelAppointment(databaseLeader.getReplicas().get(bucket), appointmentId);
+			if(!databaseLeader.getServers().get(bucket).equals(databaseLeader.getReplicas().get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200){
+				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited =  BarberSideServices.cancelAppointment(databaseLeader.getServers().get(bucket), appointmentId);
+				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited2 =  BarberSideServices.cancelAppointment(databaseLeader.getReplicas().get(bucket), appointmentId);
 			}
 		}
 		return response;
@@ -258,12 +258,12 @@ public class NodeController {
 	@PutMapping(&quot;/barberUpdateProfile/{barberId}/{zip}&quot;)
 	public ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; updateProfile(@RequestBody Barber barber, @PathVariable long barberId, @PathVariable String zip) {
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
-		ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; response =  ProfileService.updateProfile(servers.get(bucket), barberId, barber);
+		ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; response =  ProfileService.updateProfile(databaseLeader.getServers().get(bucket), barberId, barber);
 		if(response.getStatusCodeValue() == 200) {
-			ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; response2 =  ProfileService.updateProfile(replicas.get(bucket), barberId, barber);
-			if(!servers.get(bucket).equals(replicas.get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) {
-				ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; responseCommited =  ProfileService.updateProfile(servers.get(bucket), barberId, barber);
-				ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; responseCommited2 =  ProfileService.updateProfile(replicas.get(bucket), barberId, barber);
+			ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; response2 =  ProfileService.updateProfile(databaseLeader.getReplicas().get(bucket), barberId, barber);
+			if(!databaseLeader.getServers().get(bucket).equals(databaseLeader.getReplicas().get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) {
+				ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; responseCommited =  ProfileService.updateProfile(databaseLeader.getServers().get(bucket), barberId, barber);
+				ResponseEntity&lt;EntityModel&lt;Barber&gt;&gt; responseCommited2 =  ProfileService.updateProfile(databaseLeader.getReplicas().get(bucket), barberId, barber);
 			}
 		}
 		return response;
@@ -272,12 +272,12 @@ public class NodeController {
 	@PutMapping(&quot;/clientUpdateProfile/{clientId}/{zip}&quot;)
 	public ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; updateProfile(@RequestBody Client client, @PathVariable long clientId, @PathVariable String zip) {
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
-		ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; response =  ProfileService.updateProfile(servers.get(bucket), clientId, client);
+		ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; response =  ProfileService.updateProfile(databaseLeader.getServers().get(bucket), clientId, client);
 		if(response.getStatusCodeValue() == 200) {
-			ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; response2 =  ProfileService.updateProfile(replicas.get(bucket), clientId, client);
-			if(!servers.get(bucket).equals(replicas.get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) {
-				ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; responseCommited =  ProfileService.updateProfile(servers.get(bucket), clientId, client);
-				ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; responseCommited2 =  ProfileService.updateProfile(replicas.get(bucket), clientId, client);
+			ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; response2 =  ProfileService.updateProfile(databaseLeader.getReplicas().get(bucket), clientId, client);
+			if(!databaseLeader.getServers().get(bucket).equals(databaseLeader.getReplicas().get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) {
+				ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; responseCommited =  ProfileService.updateProfile(databaseLeader.getServers().get(bucket), clientId, client);
+				ResponseEntity&lt;EntityModel&lt;Client&gt;&gt; responseCommited2 =  ProfileService.updateProfile(databaseLeader.getReplicas().get(bucket), clientId, client);
 			}
 		}
 		return response;
@@ -286,7 +286,7 @@ public class NodeController {
 	@GetMapping(&quot;/barberSchedule/{barberId}/{zip}&quot;)
 	public ResponseEntity&lt;CollectionModel&lt;AppointmentSlot&gt;&gt; getBarberSchedule(@PathVariable long barberId, @PathVariable String zip){
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
-		return BookingService.getBarberSchedule(servers.get(bucket), barberId);
+		return BookingService.getBarberSchedule(databaseLeader.getServers().get(bucket), barberId);
 	}
 
 	@PostMapping(&quot;/newAppointment/{barberId}/{zip}&quot;)
@@ -298,12 +298,12 @@ public class NodeController {
 		int slotId = jsonObject.get(&quot;appointmentSlotId&quot;).getAsInt();
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
 		long apptId = ++appointmentId;
-		ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response = BookingService.newAppointment(servers.get(bucket), barberId, clientId, slotId, apptId);
+		ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response = BookingService.newAppointment(databaseLeader.getServers().get(bucket), barberId, clientId, slotId, apptId);
 		if(response.getStatusCodeValue() == 200) {
-			ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response2 = BookingService.newAppointment(replicas.get(bucket), barberId, clientId, slotId, apptId);
-			if(!servers.get(bucket).equals(replicas.get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) {
-				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited = BookingService.newAppointment(servers.get(bucket), barberId, clientId, slotId, apptId);
-				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited2 = BookingService.newAppointment(replicas.get(bucket), barberId, clientId, slotId, apptId);
+			ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response2 = BookingService.newAppointment(databaseLeader.getReplicas().get(bucket), barberId, clientId, slotId, apptId);
+			if(!databaseLeader.getServers().get(bucket).equals(databaseLeader.getReplicas().get(bucket)) &amp;&amp; response2.getStatusCodeValue() == 200) {
+				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited = BookingService.newAppointment(databaseLeader.getServers().get(bucket), barberId, clientId, slotId, apptId);
+				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited2 = BookingService.newAppointment(databaseLeader.getReplicas().get(bucket), barberId, clientId, slotId, apptId);
 			}
 		}
 		return response;
@@ -312,12 +312,12 @@ public class NodeController {
 	@DeleteMapping(&quot;/clientCancelAppointment/{appointmentId}/{zip}&quot;)
 	public ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; cancelAppointmentClientSide(@PathVariable long appointmentId, @PathVariable String zip){
 		int bucket = ShardingUtils.getBucket(zip,servers.size());
-		ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response = BookingService.cancelAppointment(servers.get(bucket), appointmentId);
+		ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response = BookingService.cancelAppointment(databaseLeader.getServers().get(bucket), appointmentId);
 		if(response.getStatusCode().value() == 200){
-			ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response2 = BookingService.cancelAppointment(replicas.get(bucket), appointmentId);
-			if(!servers.get(bucket).equals(replicas.get(bucket)) &amp;&amp; response2.getStatusCode().value() == 200){
-				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited = BookingService.cancelAppointment(servers.get(bucket), appointmentId);
-				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited2 = BookingService.cancelAppointment(replicas.get(bucket), appointmentId);
+			ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; response2 = BookingService.cancelAppointment(databaseLeader.getReplicas().get(bucket), appointmentId);
+			if(!databaseLeader.getServers().get(bucket).equals(databaseLeader.getReplicas().get(bucket)) &amp;&amp; response2.getStatusCode().value() == 200){
+				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited = BookingService.cancelAppointment(databaseLeader.getServers().get(bucket), appointmentId);
+				ResponseEntity&lt;EntityModel&lt;Appointment&gt;&gt; responseCommited2 = BookingService.cancelAppointment(databaseLeader.getReplicas().get(bucket), appointmentId);
 			}
 		}
 		return response;

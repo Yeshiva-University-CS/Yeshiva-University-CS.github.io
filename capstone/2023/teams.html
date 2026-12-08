@@ -53,15 +53,15 @@
                 <div class="row">
                     <div class="col-lg-8">
                         <h4>The Problem</h4>
-                        <p class="summary">Distributed programs are hard to test: their bugs often appear only when nodes fail or messages are delayed, dropped or reordered, conditions that are difficult to reproduce on a developer&#x27;s machine.</p>
+                        <p class="summary">Distributed-systems assignments, such as implementing ZooKeeper-style leader election, are hard to test and grade: their bugs appear only when nodes fail or messages are delayed, dropped or reordered, conditions that are difficult to reproduce on a single machine.</p>
                         <h4>The Solution</h4>
-                        <p class="summary">A platform for testing a user&#x27;s distributed program on a real cluster. DistribuTest packages the user&#x27;s code into containers, generates and launches a multi-node Docker Compose cluster, and places a proxy between the nodes so network traffic can be observed and controlled. Along the way the team built reusable building blocks: a JAR packager, a Docker Compose generator, ZooKeeper and Kafka cluster setups, and a filtering proxy server.</p>
+                        <p class="summary">DistribuTest lets a professor submit a student&#x27;s server code to a cluster entry point. A Docker leader builds a cluster from the submitted code and a node configuration, starting each student server in its own container with a proxy in front of it. Each node&#x27;s traffic is redirected through its proxy with iptables, so the proxies see every TCP and UDP message between nodes and apply filter rules to them. Results and logs flow back to the professor. To get there, the team built a set of reusable building blocks: a JAR packager, a Docker Compose generator, ZooKeeper and Kafka cluster setups, and proxy prototypes.</p>
                         <h4>Distributed-Systems Challenges</h4>
                         <ul class="highlights">
-                            <li>A proxy server intercepts traffic between cluster nodes and applies filter rules to messages.</li>
-                            <li>Docker Compose clusters are generated automatically from the user&#x27;s node configuration.</li>
-                            <li>Logs from every node are aggregated centrally, using Kafka for messaging.</li>
-                            <li>A gateway server and cluster manager orchestrate test runs.</li>
+                            <li>Proxies in front of every node intercept all inter-node traffic, which is redirected with iptables, and apply filters. Messages can be accepted, frozen (queued) or dropped, and a filter can target the proxy itself, the next sender or the next receiver.</li>
+                            <li>Docker Compose clusters are generated automatically from the professor&#x27;s node configuration, including ZooKeeper-style peer, observer and epoch settings.</li>
+                            <li>Commands and logs travel between the gateway, the proxies and the cluster manager over Kafka, and logs from every node are aggregated centrally.</li>
+                            <li>A gateway server and cluster manager receive test requests, create clusters and return cluster information.</li>
                         </ul>
                     </div>
                     <div class="col-lg-4">
@@ -90,8 +90,10 @@
                         </ul>
                         <p class="eyebrow">Key Documents</p>
                         <ul class="resource-list">
+                            <li><a href="demo-java-server-proxy/README.md.html">Architecture overview (demo)</a></li>
+                            <li><a href="demo-zookeeper-proxy-cluster/README.md.html">Proxy design and control flow</a></li>
                             <li><a href="docker-compose-generator/README.md.html">Docker Compose generator</a></li>
-                            <li><a href="DistribuTest-Development/intro-zookeeper/README.md.html">ZooKeeper setup</a></li>
+                            <li><a href="DistribuTest-Development/intro-zookeeper/README.md.html">ZooKeeper-style cluster setup</a></li>
                         </ul>
                         </aside>
                     </div>
@@ -107,15 +109,15 @@
                 <div class="row">
                     <div class="col-lg-8">
                         <h4>The Problem</h4>
-                        <p class="summary">Finding a barber and booking a cut means juggling phone calls and calendars. A booking service has to stay available and keep barbers&#x27; calendars consistent while many clients browse and book at once.</p>
+                        <p class="summary">Finding a barber and booking a cut means juggling phone calls and calendars. A booking service has to stay available and keep barbers&#x27; schedules consistent, so that two clients can&#x27;t book the same slot, while many clients browse and book at once.</p>
                         <h4>The Solution</h4>
-                        <p class="summary">A barber-finding and scheduling application. Barbers create accounts, publish and update their calendars, upload photos of their work, and accept bookings. Clients browse barbers near them, book appointments, confirm their cut and leave ratings. The design favors availability: a stateless service tier with eventual consistency, a sharded and replicated data tier, and a load-balanced, health-monitored deployment on AWS.</p>
+                        <p class="summary">A barber-finding and scheduling application. Barbers create profiles, publish and update their schedules, upload photos, and accept bookings; clients find barbers by location, book time slots, confirm their cut and leave ratings. A web front end calls the Ubarber server, where a leader node takes API calls, assigns tasks to worker nodes, tracks them with heartbeats and handles worker registration. Data is sharded into buckets, each held by a main database and a replica. The final version, demonstrated from the team&#x27;s deployable branch, ran on AWS.</p>
                         <h4>Distributed-Systems Challenges</h4>
                         <ul class="highlights">
-                            <li>A stateless service tier designed for availability and eventual consistency.</li>
-                            <li>A sharded data tier with heartbeat-based failure detection and database leader election.</li>
-                            <li>Location-aware barber search using geohashing.</li>
-                            <li>A load-balanced, health-monitored service cluster on AWS.</li>
+                            <li>Writes use a two-phase commit: each change is staged on the bucket&#x27;s main database and its replica, then committed on both, so the copies stay consistent.</li>
+                            <li>Data is sharded across database buckets, with location-aware barber search using geohashing.</li>
+                            <li>A leader node distributes work to worker nodes, with heartbeat monitoring, worker registration and leader election among the workers.</li>
+                            <li>Bookings are confirmed in steps: the barber is asked to confirm, then the client is notified, and only confirmed clients can leave ratings.</li>
                         </ul>
                     </div>
                     <div class="col-lg-4">
@@ -134,9 +136,9 @@
                         </ul>
                         <p class="eyebrow">Key Documents</p>
                         <ul class="resource-list">
-                            <li><a href="Ubarber/Goals%20and%20Breakdown.docx">Goals and breakdown (Word)</a></li>
+                            <li><a href="Ubarber/C4%20Diagram.pptx">C4 diagrams (PowerPoint)</a></li>
                             <li><a href="Ubarber/API%20and%20System%20Diagrams.pptx">API and system diagrams (PowerPoint)</a></li>
-                            <li><a href="Ubarber/C4%20Diagram.pptx">C4 diagram (PowerPoint)</a></li>
+                            <li><a href="Ubarber/Goals%20and%20Breakdown.docx">Goals and breakdown (Word)</a></li>
                         </ul>
                         </aside>
                     </div>
@@ -148,19 +150,19 @@
             <div id="distribox" class="team">
                 <h2>DistriBox</h2>
                 <h3>C.S. Track: Distributed Systems</h3>
-                <h3>Members: Elie Benzaquen, Michael Berk, Yonatan Berner, Y. Olshin</h3>
+                <h3>Members: Elie Benzaquen, Michael Berk, Yonatan Berner, Yonatan Olshin</h3>
                 <div class="row">
                     <div class="col-lg-8">
                         <h4>The Problem</h4>
-                        <p class="summary">A file storage service that keeps each file on a single server loses access to it, or loses it outright, when that server goes down.</p>
+                        <p class="summary">People want to store files in the cloud and get them back quickly and reliably, like Dropbox or Google Drive. A file kept on a single server is lost, or at least unavailable, when that server fails.</p>
                         <h4>The Solution</h4>
-                        <p class="summary">A Dropbox-style distributed file service. Separate save, retrieve, list, rename and delete services handle client requests. File metadata and the list of storage servers live in a managed PostgreSQL database (AWS RDS). Each file is saved to several file-storage servers, a heartbeat service tracks which servers are alive, and retrieval falls back to another server when the first one is down.</p>
+                        <p class="summary">A distributed remote file system built from scratch to learn the fundamentals behind cloud storage. Separate save, retrieve, list, rename and delete services handle client requests. A save asks the file-server leader for the list of live servers, sends the file to them, waits for acknowledgments from three servers, and only then records the file&#x27;s locations in a managed PostgreSQL database (AWS RDS) and confirms to the client. Retrieves look up the locations and fetch the file from a live replica. Renames and deletes change only the metadata, and the file-server leader later garbage-collects deleted files. Sharing files was out of scope, files have a maximum size, and updating a file replaces it completely.</p>
                         <h4>Distributed-Systems Challenges</h4>
                         <ul class="highlights">
-                            <li>Files are replicated across multiple storage servers.</li>
-                            <li>A heartbeat service detects failed storage servers.</li>
-                            <li>Reads fail over to another replica when a server is unavailable.</li>
-                            <li>ZooKeeper coordinates leader election among the application services.</li>
+                            <li>Every file is replicated on three file servers and acknowledged by all three before the save is confirmed.</li>
+                            <li>A heartbeat service tracks which file servers are alive, and the file-server leader hands out the list of live servers.</li>
+                            <li>Retrieval fails over to another replica when a server is down.</li>
+                            <li>Deletes are metadata-first, followed by asynchronous garbage collection on the file servers. ZooKeeper provides leader election.</li>
                         </ul>
                     </div>
                     <div class="col-lg-4">
@@ -179,6 +181,7 @@
                         </ul>
                         <p class="eyebrow">Key Documents</p>
                         <ul class="resource-list">
+                            <li><a href="https://docs.google.com/document/d/1V9GnJXalVGfnQvvUjFUUEp_9mmJL6oBa/edit" target="_blank" rel="noopener">Project proposal (Google Doc)</a></li>
                             <li><a href="DistriBox/README.md.html">README with API diagram</a></li>
                         </ul>
                         </aside>

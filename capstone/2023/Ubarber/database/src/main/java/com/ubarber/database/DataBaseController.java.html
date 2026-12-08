@@ -46,10 +46,12 @@
     <main>
         <div class="container content repo-browser">
             <p class="breadcrumbs"><a href="../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../index.html">Ubarber</a> / <a href="../../../../../../index.html">database</a> / <a href="../../../../../index.html">src</a> / <a href="../../../../index.html">main</a> / <a href="../../../index.html">java</a> / <a href="../../index.html">com</a> / <a href="../index.html">ubarber</a> / <a href="index.html">database</a> / <span>DataBaseController.java</span></p>
-            <p class="archive-notice">Archived copy of <a href="https://github.com/YCCS-DS-Capstone-Group-B/Ubarber" target="_blank" rel="noopener">YCCS-DS-Capstone-Group-B/Ubarber</a>, commit <code>f6c4396d0b90</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
-            <p class="file-actions">754 lines · 32.7 KB · <a href="DataBaseController.java">View raw file</a></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/YCCS-DS-Capstone-Group-B/Ubarber" target="_blank" rel="noopener">YCCS-DS-Capstone-Group-B/Ubarber</a>, commit <code>9ebf6d176a83</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">774 lines · 33.5 KB · <a href="DataBaseController.java">View raw file</a></p>
             <pre class="code-view"><code>package com.ubarber.database;
 
+import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.hateoas.CollectionModel;
 import org.springframework.hateoas.EntityModel;
 import org.springframework.hateoas.Link;
@@ -90,25 +92,38 @@ public class DataBaseController {
     private final AtomicBoolean batchCatchUp = new AtomicBoolean(false);
     private final HashMap&lt;Integer, String&gt; undoneLogs = new HashMap&lt;&gt;();
     private final HashMap&lt;String, Integer&gt; stagedCommits = new HashMap&lt;&gt;();
+    @Value(&quot;${server.logs}&quot;)
+    private String logFile;
 
-
-
-    public DataBaseController(BarberRepository barberRepository, ClientRepository clientRepository, AppointmentsRepository appointmentsRepository, AppointmentSlotRepository appointmentSlotRepository) {
-        this.barberRepository = barberRepository;
-        this.clientRepository = clientRepository;
-        this.appointmentsRepository = appointmentsRepository;
-        this.appointmentSlotRepository = appointmentSlotRepository;
+    @PostConstruct
+    public void init() {
         FileHandler fh = null;
         try {
-            fh = new FileHandler(&quot;h2Logs.txt&quot;, true);
+            fh = new FileHandler(this.logFile, true);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
         logger.addHandler(fh);
         SimpleFormatter formatter = new SimpleFormatter();
         fh.setFormatter(formatter);
+    }
+
+    public DataBaseController(BarberRepository barberRepository, ClientRepository clientRepository, AppointmentsRepository appointmentsRepository, AppointmentSlotRepository appointmentSlotRepository) {
+        this.barberRepository = barberRepository;
+        this.clientRepository = clientRepository;
+        this.appointmentsRepository = appointmentsRepository;
+        this.appointmentSlotRepository = appointmentSlotRepository;
+//        FileHandler fh = null;
+//        try {
+//            fh = new FileHandler(this.logFile, true);
+//        } catch (IOException e) {
+//            throw new RuntimeException(e);
+//        }
+//        logger.addHandler(fh);
+//        SimpleFormatter formatter = new SimpleFormatter();
+//        fh.setFormatter(formatter);
         try {
-            List&lt;String&gt; logs = LogHandler.readLogFile();
+            List&lt;String&gt; logs = LogHandler.readLogFile(this.logFile);
             String latestLog = logs.get(logs.size() -1);
             String[] splitLog = latestLog.split(&quot; &quot;, 3);
             logCounter.set(Integer.parseInt(splitLog[1]));
@@ -599,6 +614,7 @@ public class DataBaseController {
 
     @PutMapping(&quot;/updateDatabase/{url}&quot;)
     public List&lt;String&gt; updateDatabase(@PathVariable String url){
+        consoleLogger.info(&quot;was told to update database&quot;);
         String uri = &quot;http://&quot; + url + &quot;/getDatabaseLogs/&quot; + logCounter.get();
         HttpRequest request = HttpRequest.newBuilder().
                 GET()
@@ -643,12 +659,15 @@ public class DataBaseController {
         String request = details[2];
         switch (request){
             case &quot;post&quot; -&gt; {
+                handlePost(details[3], details[4]);
                 return handlePost(details[3], details[4]);
             }
             case &quot;put&quot; -&gt; {
+                handlePut(details[3], details[4]);
                 return handlePut(details[3], details[4]);
             }
             case &quot;delete&quot; -&gt; {
+                handleDelete(details[3]);
                 return handleDelete(details[3]);
             }
         }
@@ -733,7 +752,7 @@ public class DataBaseController {
     public ResponseEntity&lt;List&lt;String&gt;&gt; getDatabaseLogs(@PathVariable int id){
         List&lt;String&gt; collectionModel;
         try {
-            collectionModel = LogHandler.readLogFile();
+            collectionModel = LogHandler.readLogFile(this.logFile);
         } catch (IOException e) {
             return ResponseEntity.notFound().build();
         }
@@ -749,7 +768,7 @@ public class DataBaseController {
     public ResponseEntity&lt;String&gt; getOneLog(@PathVariable int id){
         List&lt;String&gt; collectionModel;
         try {
-            collectionModel = LogHandler.readLogFile();
+            collectionModel = LogHandler.readLogFile(this.logFile);
         } catch (IOException e) {
             return ResponseEntity.notFound().build();
         }
@@ -760,6 +779,7 @@ public class DataBaseController {
 
     @GetMapping(&quot;/checkStaged/{url}&quot;)
     public ResponseEntity&lt;Boolean&gt; checkStaged(@PathVariable String url) {
+        consoleLogger.info(&quot;checking staged commits&quot;);
         if(!stagedCommits.isEmpty()){
             for(String log: stagedCommits.keySet()){
                 int logNum = stagedCommits.get(log);

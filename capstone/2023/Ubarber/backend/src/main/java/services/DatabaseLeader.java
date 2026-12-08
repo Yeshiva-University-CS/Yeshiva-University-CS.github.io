@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 
 public class DatabaseLeader extends Thread {
-    ConcurrentHashMap<String, String> databases;
+    ConcurrentHashMap<String, String> databases = new ConcurrentHashMap<>();
     ConcurrentHashMap<Integer, String> idToServers = new ConcurrentHashMap<>(); // map of ids to server ip addresses
     ConcurrentHashMap<Integer, String> idToReplicas = new ConcurrentHashMap<>(); // map of ids to replica ip addresses
     ConcurrentHashMap<String, Integer> ipToId = new ConcurrentHashMap<>(); // map of ip addresses to its id
@@ -24,13 +24,28 @@ public class DatabaseLeader extends Thread {
     Logger logger;
     AtomicInteger counter = new AtomicInteger(0);
 
-    public DatabaseLeader(){
-        this.databases = ListEBSEnvironmentInstances.getAllDatabase(); //get all the databases upon creation
+    public DatabaseLeader(boolean test){
+        if(test){
+            this.databases.put("0", "http://localhost:5050");
+            this.databases.put("1", "http://localhost:5050");
+            this.databases.put("2", "http://localhost:5050");
+            this.databases.put("3", "http://localhost:5051");
+            this.databases.put("4", "http://localhost:5051");
+            this.databases.put("5", "http://localhost:5051");
+        }
+        else {
+            this.databases = ListEBSEnvironmentInstances.getAllDatabase(); //get all the databases upon creation
+        }
         numDatabases = databases.size() / 2; //half of the databases are servers and the other half are replicas
         setIdToServers();
         setIdToReplicas();
+        if(!test){
+            awsTalker.start();
+        }
+        else {
+            testSimulation.start();
+        }
         this.logger = Logger.getLogger(String.valueOf(DatabaseLeader.class));
-        awsTalker.start();
         validateStaged.start();
     }
 
@@ -150,10 +165,12 @@ public class DatabaseLeader extends Thread {
 
     private void setIdToServers(){
         int i = 1;
+        int j = 0;
         for(String url: databases.values()){
             if(i <= databases.size() / 2){ //first half of the databases are servers
-                idToServers.put(i, url);
-                ipToId.put(url, i);
+                idToServers.put(j, url);
+                ipToId.put(url, j);
+                j++;
             }
             i++;
         }
@@ -161,7 +178,7 @@ public class DatabaseLeader extends Thread {
 
     private void setIdToReplicas(){
         int i = 1;
-        int j = 1;
+        int j = 0;
         for(String url: databases.values()){ //second half of the databases are replicas
             if(i > databases.size() / 2){
                 idToReplicas.put(j, url);
@@ -175,12 +192,17 @@ public class DatabaseLeader extends Thread {
     private void validatesStaged(){
         Random rand = new Random();
         int randomNum = rand.nextInt((idToServers.size()) +1);
-        String serverUrl = idToServers.get(randomNum);
-        String replicaUrl = idToReplicas.get(randomNum);
+        String serverFull = idToServers.get(randomNum);
+        String replicaFull = idToReplicas.get(randomNum);
+        if(serverFull == null || replicaFull == null) return;
+        String serverUrl = serverFull.split("//")[1];
+        String replicaUrl = replicaFull.split("//")[1];
         //TODO send a request to the server to check staged of the replica
         Http.get("http://" + serverUrl + "/checkStaged/" + replicaUrl);
+        logger.info("sent a request to main " + randomNum + " to compare staged with replica " + randomNum);
         //TODO send a request to replica to check staged of the server
         Http.get("http://" + replicaUrl + "/checkStaged/" + serverUrl);
+        logger.info("sent a request to replica " + randomNum + " to compare staged with main " + randomNum);
     }
 
     Thread validateStaged = new Thread(){
@@ -189,13 +211,69 @@ public class DatabaseLeader extends Thread {
             while(true){
                 validatesStaged();
                 try {
-                    Thread.sleep(2100);
+                    Thread.sleep(21000);
                 } catch (InterruptedException e) {
                     e.printStackTrace();
                 }
             }
         }
     };
+
+
+    Thread testSimulation = new Thread(){
+        @Override
+        public void run() {
+            //TODO wait for 1 min
+            try {
+                Thread.sleep(60000);
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+            //TODO shut down a server remove it from the database map and server map and add it to the down servers list
+            logger.info("Database " + ipToId.get(databases.get("0")) + " at " + databases.get("0") + " is down");
+            //TODO log that this server is down and its replica is now the main for that geohash
+            downServers.add(ipToId.get(databases.get("0"))); //add the id of the down server to the list of down servers
+            idToServers.put(ipToId.get(databases.get("0")), idToReplicas.get(ipToId.get(databases.get("0")))); //server is down so only send to its replica,
+            ///TODO wait for 1 min
+            try {
+                Thread.sleep(60000);
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+            //TODO bring back up the server and log that it is back
+            int serverId = downServers.poll();
+            String myUrl = "localhost:5050";
+            String repurl = "localhost:5051";
+            idToServers.put(serverId, myUrl); //add the new database to the list of servers to replace the down server
+            ipToId.put(myUrl, 0);
+            //tell the new server up to get the data from the replica (/the main) while it was down
+//            Http.p("http://" + url + "/updateDatabase/" + url);
+            HttpRequest request = HttpRequest.newBuilder()
+                    .PUT(HttpRequest.BodyPublishers.ofString(""))
+                    .uri(java.net.URI.create("http://" + myUrl + "/updateDatabase/" + repurl))
+                    .build();
+
+            HttpResponse<String> response = null;
+            try {
+                response = HttpClient.newBuilder()
+                        .build()
+                        .send(request, HttpResponse.BodyHandlers.ofString());
+            } catch (IOException | InterruptedException e) {
+                logger.warning("problem in sending the updateDatabase request");
+                e.printStackTrace();
+            }
+            if (response != null) {
+                logger.info(response.body());
+            } else {
+                logger.warning("the update Database response was null");
+            }
+            logger.info("Database " + serverId + " is up at " + myUrl);
+        }
+            //then can look at the database logs and see the call to update data
+
+    };
+
+
     public ConcurrentHashMap<Integer, String> getReplicas() {
         return idToReplicas;
     }
