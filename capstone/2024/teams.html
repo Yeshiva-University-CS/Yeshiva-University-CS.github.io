@@ -258,12 +258,12 @@
                         <h4>The Problem</h4>
                         <p class="summary">For playback quality to adapt to a viewer&#x27;s bandwidth, every video must first be transcoded into several resolutions and bitrates. That is compute-heavy work that has to keep up with uploads and survive worker failures.</p>
                         <h4>The Solution</h4>
-                        <p class="summary">A distributed transcoding pipeline. V3&#x27;s task orchestrator sends transcoding requests for videos stored in V1&#x27;s object store. V2 retrieves each video, transcodes it into the requested resolutions and bitrates, and uploads the results back to the object store, handling many videos concurrently.</p>
+                        <p class="summary">A distributed transcoding pipeline. V3&#x27;s task orchestrator publishes transcoding tasks to RabbitMQ for videos stored in V1&#x27;s object store. V2&#x27;s workers, running as containers in a Docker Swarm, pull each task, fetch the video, transcode it into the requested resolutions and bitrates with FFmpeg, and upload the results back to the object store. A scaler service grows and shrinks the swarm with the workload, and task events are logged to MongoDB.</p>
                         <h4>Distributed-Systems Challenges</h4>
                         <ul class="highlights">
-                            <li>Transcoding tasks are distributed through RabbitMQ.</li>
-                            <li>An autoscaling workflow scales transcoding workers with the load.</li>
-                            <li>Both functional errors and container failures are detected and recovered from.</li>
+                            <li>Two-level autoscaling: the scaler adds or removes worker containers based on the queue length, then adds or removes swarm nodes when the ratio of containers to machines gets too high or too low.</li>
+                            <li>A task is acknowledged to RabbitMQ only after it finishes processing, so work on a crashed or scaled-down container is automatically redelivered to another worker.</li>
+                            <li>Failures are classified: Docker Swarm replaces dead containers, transient storage errors are retried with exponential backoff, and failed transcodes are logged as failed tasks.</li>
                             <li>Output is H.264 / HLS, produced with FFmpeg.</li>
                         </ul>
                     </div>
@@ -275,6 +275,7 @@
                             <li>RabbitMQ</li>
                             <li>FFmpeg</li>
                             <li>HLS</li>
+                            <li>MongoDB</li>
                             <li>Docker Swarm</li>
                             <li>Docker</li>
                         </ul>

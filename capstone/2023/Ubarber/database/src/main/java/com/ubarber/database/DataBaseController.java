@@ -1,5 +1,7 @@
 package com.ubarber.database;
 
+import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.hateoas.CollectionModel;
 import org.springframework.hateoas.EntityModel;
 import org.springframework.hateoas.Link;
@@ -40,25 +42,38 @@ public class DataBaseController {
     private final AtomicBoolean batchCatchUp = new AtomicBoolean(false);
     private final HashMap<Integer, String> undoneLogs = new HashMap<>();
     private final HashMap<String, Integer> stagedCommits = new HashMap<>();
+    @Value("${server.logs}")
+    private String logFile;
 
-
-
-    public DataBaseController(BarberRepository barberRepository, ClientRepository clientRepository, AppointmentsRepository appointmentsRepository, AppointmentSlotRepository appointmentSlotRepository) {
-        this.barberRepository = barberRepository;
-        this.clientRepository = clientRepository;
-        this.appointmentsRepository = appointmentsRepository;
-        this.appointmentSlotRepository = appointmentSlotRepository;
+    @PostConstruct
+    public void init() {
         FileHandler fh = null;
         try {
-            fh = new FileHandler("h2Logs.txt", true);
+            fh = new FileHandler(this.logFile, true);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
         logger.addHandler(fh);
         SimpleFormatter formatter = new SimpleFormatter();
         fh.setFormatter(formatter);
+    }
+
+    public DataBaseController(BarberRepository barberRepository, ClientRepository clientRepository, AppointmentsRepository appointmentsRepository, AppointmentSlotRepository appointmentSlotRepository) {
+        this.barberRepository = barberRepository;
+        this.clientRepository = clientRepository;
+        this.appointmentsRepository = appointmentsRepository;
+        this.appointmentSlotRepository = appointmentSlotRepository;
+//        FileHandler fh = null;
+//        try {
+//            fh = new FileHandler(this.logFile, true);
+//        } catch (IOException e) {
+//            throw new RuntimeException(e);
+//        }
+//        logger.addHandler(fh);
+//        SimpleFormatter formatter = new SimpleFormatter();
+//        fh.setFormatter(formatter);
         try {
-            List<String> logs = LogHandler.readLogFile();
+            List<String> logs = LogHandler.readLogFile(this.logFile);
             String latestLog = logs.get(logs.size() -1);
             String[] splitLog = latestLog.split(" ", 3);
             logCounter.set(Integer.parseInt(splitLog[1]));
@@ -549,6 +564,7 @@ public class DataBaseController {
 
     @PutMapping("/updateDatabase/{url}")
     public List<String> updateDatabase(@PathVariable String url){
+        consoleLogger.info("was told to update database");
         String uri = "http://" + url + "/getDatabaseLogs/" + logCounter.get();
         HttpRequest request = HttpRequest.newBuilder().
                 GET()
@@ -593,12 +609,15 @@ public class DataBaseController {
         String request = details[2];
         switch (request){
             case "post" -> {
+                handlePost(details[3], details[4]);
                 return handlePost(details[3], details[4]);
             }
             case "put" -> {
+                handlePut(details[3], details[4]);
                 return handlePut(details[3], details[4]);
             }
             case "delete" -> {
+                handleDelete(details[3]);
                 return handleDelete(details[3]);
             }
         }
@@ -683,7 +702,7 @@ public class DataBaseController {
     public ResponseEntity<List<String>> getDatabaseLogs(@PathVariable int id){
         List<String> collectionModel;
         try {
-            collectionModel = LogHandler.readLogFile();
+            collectionModel = LogHandler.readLogFile(this.logFile);
         } catch (IOException e) {
             return ResponseEntity.notFound().build();
         }
@@ -699,7 +718,7 @@ public class DataBaseController {
     public ResponseEntity<String> getOneLog(@PathVariable int id){
         List<String> collectionModel;
         try {
-            collectionModel = LogHandler.readLogFile();
+            collectionModel = LogHandler.readLogFile(this.logFile);
         } catch (IOException e) {
             return ResponseEntity.notFound().build();
         }
@@ -710,6 +729,7 @@ public class DataBaseController {
 
     @GetMapping("/checkStaged/{url}")
     public ResponseEntity<Boolean> checkStaged(@PathVariable String url) {
+        consoleLogger.info("checking staged commits");
         if(!stagedCommits.isEmpty()){
             for(String log: stagedCommits.keySet()){
                 int logNum = stagedCommits.get(log);

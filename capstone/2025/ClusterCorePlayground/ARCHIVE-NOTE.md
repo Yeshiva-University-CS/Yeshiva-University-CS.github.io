@@ -20,3 +20,7 @@ The code will not run without restoring the removed configuration.
 - `docker-compose-cp1.yml`
 - `docker-compose-cp2.yml`
 - `docker-compose-cp3.yml`
+
+## Left out
+
+- `pm_db_data/database.db`: runtime database file

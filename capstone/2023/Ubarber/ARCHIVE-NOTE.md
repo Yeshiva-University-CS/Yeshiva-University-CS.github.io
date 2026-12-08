@@ -1,6 +1,6 @@
 # Archive note: Ubarber
 
-This folder is an archived copy of the `main` branch of `YCCS-DS-Capstone-Group-B/Ubarber`, commit `f6c4396d0b90`, taken on 2026-12-08 for the Y.C. C.S. capstone archive.
+This folder is an archived copy of the `deployable` branch of `YCCS-DS-Capstone-Group-B/Ubarber`, commit `9ebf6d176a83`, taken on 2026-12-08 for the Y.C. C.S. capstone archive.
 
 Git history and other branches are not included. To make the copy suitable for publication:
 
@@ -14,8 +14,9 @@ The code will not run without restoring the removed configuration.
 
 - `backend/src/main/java/services/ListEBSEnvironmentInstances.java`
 - `backend/src/main/java/utils/ShardingUtils.java`
-- `database/files/db.trace.db`
 - `database/h2Logs.txt`
+- `database/h2Logs.txt.1`
+- `database/h2logs2.txt`
 - `testing/src/main/java/barbers.json`
 
 ## Left out
@@ -24,3 +25,9 @@ The code will not run without restoring the removed configuration.
 - `backend/node_modules/`: node_modules directory (generated or local tooling)
 - `backend.zip`: zip archive (duplicate of source)
 - `database/.mvn/wrapper/maven-wrapper.jar`: compiled JAR
+- `database/files/db.mv.db`: runtime database file
+- `database/files/db.trace.db`: runtime database file
+- `database/files/db1.mv.db`: runtime database file
+- `database/files/db1.trace.db`: runtime database file
+- `database/files/db2.mv.db`: runtime database file
+- `database/files/db2.trace.db`: runtime database file
