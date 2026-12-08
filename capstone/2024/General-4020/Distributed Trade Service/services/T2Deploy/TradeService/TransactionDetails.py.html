@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../index.html">
+                    <img src="../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../index.html">2024 archive</a> / <a href="../../../../index.html">General-4020</a> / <a href="../../../index.html">Distributed Trade Service</a> / <a href="../../index.html">services</a> / <a href="../index.html">T2Deploy</a> / <a href="index.html">TradeService</a> / <span>TransactionDetails.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">75 lines · 2.8 KB · <a href="TransactionDetails.py">View raw file</a></p>
+            <pre class="code-view"><code>import struct
+from enum import Enum
+
+class TransactionType(Enum):
+    BUY = 0
+    SELL = 1
+    NEW_CLIENT = 2
+
+class CompletionType(Enum):
+    SUCCESS = 0
+    FAILURE = 1
+    UNFINISHED = 2
+
+class TransactionDetails:
+    def __init__(self, client_id, ticker, stock_amount, transaction_type, lockin_price, transaction_id):
+        self.client_id = client_id
+        self.ticker = ticker
+        self.stock_amount = stock_amount
+        self.transaction_type = transaction_type
+        self.lockin_price = lockin_price
+        self.transaction_id = transaction_id
+        self.completion_status = CompletionType.UNFINISHED
+
+    def get_dollar_value(self):
+        return self.lockin_price * self.stock_amount
+    
+    def getTicker(self):
+        return self.ticker
+
+    def serialize(self):
+        ticker_bytes = self.ticker.encode(&#x27;utf-8&#x27;)
+        ticker_length = len(ticker_bytes)
+        format_str = f&#x27;&gt;i i {ticker_length}s i i i q i&#x27;
+        return struct.pack(format_str,
+                           self.client_id,
+                           ticker_length,
+                           ticker_bytes,
+                           self.stock_amount,
+                           self.transaction_type.value,
+                           self.lockin_price,
+                           self.transaction_id,
+                           self.completion_status.value)
+
+    @staticmethod
+    def deserialize(data_bytes):
+        header_format = &#x27;&gt;i i&#x27;
+        header_size = struct.calcsize(header_format)
+        client_id, ticker_length = struct.unpack(header_format, data_bytes[:header_size])
+        ticker_start = header_size
+        ticker_end = ticker_start + ticker_length
+        ticker_bytes = data_bytes[ticker_start:ticker_end]
+        ticker = ticker_bytes.decode(&#x27;utf-8&#x27;)
+        body_start = ticker_end
+        body_format = &#x27;&gt;i i i q i&#x27;
+        stock_amount, transaction_type, lockin_price, transaction_id, completion_status = struct.unpack(body_format, data_bytes[body_start:])
+        return TransactionDetails(client_id, ticker, stock_amount, TransactionType(transaction_type),
+                                  lockin_price, transaction_id)
+
+    def __str__(self):
+        return (f&quot;TransactionDetails(Client ID: {self.client_id}, Stock ID: {self.ticker}, &quot;
+                f&quot;Stock Amount: {self.stock_amount}, Transaction Type: {self.transaction_type.name}, &quot;
+                f&quot;Lock-in Price: ${self.lockin_price:.2f}, Transaction ID: {self.transaction_id}, &quot;
+                f&quot;Completion Status: {self.completion_status.name})&quot;)
+
+
+    def __len__(self):
+        # Calculate the length of the serialized data
+        return len(self.serialize())
+
+&quot;&quot;&quot;
+# Example Usage
+transaction = TransactionDetails(123, &quot;AAPL&quot;, 50, TransactionType.BUY, 100, 7890, CompletionType.UNFINISHED)
+serialized_data = transaction.serialize()
+deserialized_transaction = TransactionDetails.deserialize(serialized_data)
+&quot;&quot;&quot;</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">General-4020</a> / <a href="../index.html">Video Streaming Platform</a> / <a href="index.html">group-v2</a> / <span>challenges.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="challenges.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="distributed-system-design-overview">Distributed System Design Overview</h1>
+<h2 id="use-cases-for-distribution">Use Cases for Distribution</h2>
+<ul>
+<li>Efficient handling of large volumes of video transcoding tasks</li>
+<li>Improved scalability and availability</li>
+<li>Fault tolerance and resilience against component failures</li>
+</ul>
+<h2 id="reasons-for-distribution">Reasons for Distribution</h2>
+<ul>
+<li>Without distribution, processing multiple videos concurrently or dealing with exceptionally large video files could lead to significant delays, potentially rendering the service unusable.</li>
+<li>In a non-distributed system, if one component breaks, the whole system goes down. Distribution mitigates this risk by spreading the workload across multiple instances or nodes.</li>
+<li>Having multiple containers all working on transcoding reduces overall processing time and improves scalability and availability.</li>
+</ul>
+<h2 id="distributed-system-challenges">Distributed System Challenges</h2>
+<ol>
+<li>
+<p><strong>Fault Detection and Recovery</strong>
+   - Potential transient or permanent failure when trying to pull, transcode, or push
+   - Potential full container failure
+   - Prompt detection and requeuing of failed tasks without data loss or duplication</p>
+</li>
+<li>
+<p><strong>Autoscaling</strong>
+   - Dynamically adjusting the number of video processing containers and nodes based on workload and resource utilization
+   - Ensuring optimal performance and resource efficiency</p>
+</li>
+<li>
+<p><strong>Redundancy</strong>
+   - Deploy RabbitMQ as a cluster, improving availibility and fault tolerance</p>
+</li>
+</ol>
+<h2 id="approach-to-address-challenges">Approach to Address Challenges</h2>
+<h3 id="fault-detection-and-recovery">Fault Detection and Recovery</h3>
+<ul>
+<li>Take advantage of the fact that Docker Swarm automatically restarts failed containers.</li>
+<li>Don't send RabbitMQ "ack" until task is complete, ensuring that it gets done.</li>
+<li>For transient errors, retry a few times before escalating.</li>
+<li>Escalatate non-recoverable errors immediately.</li>
+</ul>
+<h3 id="autoscaling">Autoscaling</h3>
+<ul>
+<li>Scale number of containers based on queue length.</li>
+<li>Scale number of nodes based on numbers of containers.</li>
+</ul>
+<h3 id="redundancy">Redundancy</h3>
+<ul>
+<li>Deploy RabbitMQ as a cluster and handle the logistic issues that this presents, such as dynamically scaling the number of containers and coordinating which ports are used.</li>
+</ul>
+<h2 id="phase-two-enhancements">Phase Two Enhancements</h2>
+<ul>
+<li>Network latency optimization. As long as the system works in a normal amount of time, that is good enough for now. In stage 2 we could work on optimizing the system and making it work even faster.</li>
+<li>Deploy RabbitMQ as a cluster and handle the logistic issues that this presents, such as dynamically scaling the number of containers and coordinating which ports are used.</li>
+<li>Configure graceful shutdowns of Docker containers.</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

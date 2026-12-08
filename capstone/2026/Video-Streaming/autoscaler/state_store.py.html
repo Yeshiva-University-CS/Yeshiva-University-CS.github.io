@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">autoscaler</a> / <span>state_store.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">62 lines · 2.8 KB · <a href="state_store.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+state_store.py — In-memory autoscaler state. Thread-safe for single-leader use.
+&quot;&quot;&quot;
+import time
+from typing import Dict, Optional
+
+
+class StateStore:
+    def __init__(self):
+        self._last_scale_time: float = 0.0
+        self._last_published_node_states: Optional[Dict] = None
+        self._became_leader_bootstrapped: bool = False
+        self._idle_poll_count: int = 0
+        self._restore_active_nodes: Optional[int] = None
+
+    # ── Cooldown ─────────────────────────────────────────────────────────────
+
+    def is_cooldown_active(self, cooldown_seconds: int) -&gt; bool:
+        return (time.monotonic() - self._last_scale_time) &lt; cooldown_seconds
+
+    def record_scale_event(self) -&gt; None:
+        self._last_scale_time = time.monotonic()
+
+    # ── Idle tracking ───────────────────────────────────────────────────────
+
+    def record_queue_depth(self, queue_depth: int, idle_threshold: int) -&gt; int:
+        if queue_depth &lt;= idle_threshold:
+            self._idle_poll_count += 1
+        else:
+            self._idle_poll_count = 0
+        return self._idle_poll_count
+
+    # ── Autoscaling on/off restore state ─────────────────────────────────────
+
+    def record_autoscaling_off_active_nodes(self, active_nodes: int) -&gt; None:
+        self._restore_active_nodes = active_nodes if active_nodes &gt; 0 else None
+
+    def get_restore_active_nodes(self) -&gt; Optional[int]:
+        return self._restore_active_nodes
+
+    # ── Publish deduplication ────────────────────────────────────────────────
+
+    def node_states_changed(self, current_states: Dict) -&gt; bool:
+        &quot;&quot;&quot;Returns True if current_states differs from the last published states.&quot;&quot;&quot;
+        return current_states != self._last_published_node_states
+
+    def record_publish(self, states: Dict) -&gt; None:
+        self._last_published_node_states = dict(states)
+
+    # ── Leader bootstrap ─────────────────────────────────────────────────────
+
+    def has_bootstrapped(self) -&gt; bool:
+        return self._became_leader_bootstrapped
+
+    def mark_bootstrapped(self) -&gt; None:
+        self._became_leader_bootstrapped = True
+
+    def reset_bootstrap(self) -&gt; None:
+        &quot;&quot;&quot;Call when leadership is lost so next election triggers a fresh bootstrap.&quot;&quot;&quot;
+        self._became_leader_bootstrapped = False
+        self._last_published_node_states = None
+        self._idle_poll_count = 0
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

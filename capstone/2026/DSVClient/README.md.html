@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DSVClient · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DSVClient from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DSVClient · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DSVClient from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2026 archive</a> / <a href="index.html">DSVClient</a> / <span>README.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DSVClient" target="_blank" rel="noopener">S26-Distributed-Capstone/DSVClient</a>, commit <code>e68f9189914a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="README.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="distributed-secrets-vault-client">Distributed Secrets Vault Client</h1>
+<p><code>DSVClient</code> is the command-line client for interacting with the Distributed
+Secrets Vault gateway.</p>
+<h2 id="requirements">Requirements</h2>
+<ul>
+<li>Python 3.10 or later</li>
+<li>A running Distributed Secrets Vault server</li>
+<li><code>curl</code> and <code>sh</code> (for install/uninstall scripts)</li>
+</ul>
+<h2 id="install">Install</h2>
+<p>Install directly from GitHub (works whether your login shell is bash or zsh):</p>
+<pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/S26-Distributed-Capstone/DSVClient/main/scripts/install.sh | sh
+</code></pre>
+<p>To download the script first instead of piping:</p>
+<pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/S26-Distributed-Capstone/DSVClient/main/scripts/install.sh -o /tmp/install-dsvc.sh
+sh /tmp/install-dsvc.sh
+</code></pre>
+<p>The installer:</p>
+<ul>
+<li>Downloads <code>cli.py</code>, <code>client.py</code>, and <code>config.py</code></li>
+<li>Installs runtime files into <code>~/.local/share/dsvc</code></li>
+<li>Installs <code>dsvc</code> into <code>/usr/local/bin</code> (if writable) or <code>~/.local/bin</code></li>
+<li>Prompts for initial <code>base_url</code> and <code>username</code></li>
+<li>Writes config to <code>~/.dsv_client/config.json</code></li>
+<li>When installing to <code>~/.local/bin</code>, adds it to your shell config (<code>~/.zshrc</code>, <code>~/.bashrc</code>, or <code>~/.profile</code>) if needed</li>
+</ul>
+<p>If <code>dsvc</code> is not found after install, reload your shell config (for example <code>source ~/.zshrc</code>) or open a new terminal.</p>
+<h2 id="usage">Usage</h2>
+<p>Run command help:</p>
+<pre><code class="language-bash">dsvc help
+</code></pre>
+<h3 id="authentication-commands">Authentication commands</h3>
+<pre><code class="language-bash">dsvc login &lt;username&gt;
+dsvc logout
+</code></pre>
+<p>Notes:</p>
+<ul>
+<li>You must be logged in before running API commands.</li>
+<li>You must run <code>logout</code> before logging in as a different user.</li>
+</ul>
+<h3 id="api-commands">API commands</h3>
+<pre><code class="language-bash">dsvc ping
+dsvc create &lt;secretName&gt; &lt;secretValue&gt;
+dsvc get &lt;secretName&gt;
+dsvc get &lt;secretName&gt; --all
+dsvc get &lt;secretName&gt; --version &lt;versionNumber&gt;
+dsvc update &lt;secretName&gt; &lt;updatedValue&gt;
+dsvc delete &lt;secretName&gt;
+dsvc env &lt;envFile&gt;
+</code></pre>
+<p>Examples:</p>
+<pre><code class="language-bash">dsvc login alice
+dsvc ping
+dsvc create db-password hunter2
+dsvc get db-password
+dsvc get db-password --all
+dsvc get db-password --version 1
+dsvc update db-password new-value
+dsvc delete db-password
+dsvc env secrets.env
+dsvc logout
+</code></pre>
+<h4 id="get-command-options">Get command options</h4>
+<p>The <code>get</code> command supports retrieving secret versions:</p>
+<ul>
+<li><code>dsvc get &lt;secretName&gt;</code> - Retrieve the current version of a secret</li>
+<li><code>dsvc get &lt;secretName&gt; --all</code> - Retrieve all versions of a secret</li>
+<li><code>dsvc get &lt;secretName&gt; --version &lt;versionNumber&gt;</code> - Retrieve a specific version of a secret</li>
+</ul>
+<p>Examples:</p>
+<pre><code class="language-bash"># Get the current version
+dsvc get db-password
+
+# Get all versions (returns a list)
+dsvc get db-password --all
+
+# Get a specific version
+dsvc get db-password --version 2
+</code></pre>
+<p>With no arguments, <code>dsvc</code> prints help and exits.</p>
+<h4 id="env-file-command"><code>.env</code> file command</h4>
+<p>Use <code>env</code> to process a <code>.env</code> file containing secret operations:</p>
+<pre><code class="language-bash">dsvc env secrets.env
+</code></pre>
+<p>Example <code>secrets.env</code>:</p>
+<pre><code class="language-env">Key1=new:{val}
+Key2=update:{val}
+Key3=delete
+Key4=get
+Key5=get:{version}
+</code></pre>
+<p>The server rejects files containing duplicate keys.</p>
+<h2 id="batch-mode">Batch mode</h2>
+<p>Use <code>--script &lt;file&gt;</code> to run commands from a file:</p>
+<pre><code class="language-bash">dsvc --script commands.txt
+</code></pre>
+<p>Rules:</p>
+<ul>
+<li>One command per line</li>
+<li>Blank lines are ignored</li>
+<li>Lines starting with <code>#</code> are ignored</li>
+</ul>
+<p>Example <code>commands.txt</code>:</p>
+<pre><code class="language-text"># start session
+login alice
+
+# health check
+ping
+
+# create a secret
+create db-password hunter2
+
+# retrieve it
+get db-password
+
+# update it
+update db-password new-value
+
+# remove it
+delete db-password
+
+# end session
+logout
+</code></pre>
+<h2 id="configuration">Configuration</h2>
+<p><code>~/.dsv_client/config.json</code> stores:</p>
+<ul>
+<li><code>base_url</code>: gateway base URL</li>
+<li><code>username</code>: current logged-in username</li>
+</ul>
+<p>HTTP timeout, retry, and debug behavior are hardcoded in the client with
+internal defaults.</p>
+<h2 id="run-tests">Run tests</h2>
+<p>From the repo root:</p>
+<pre><code class="language-bash">python3 -m unittest tests/test_cli.py
+</code></pre>
+<p>Or discover all tests under <code>tests/</code>:</p>
+<pre><code class="language-bash">python3 -m unittest discover -s tests -p &quot;test_*.py&quot;
+</code></pre>
+<h2 id="uninstall">Uninstall</h2>
+<pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/S26-Distributed-Capstone/DSVClient/main/scripts/uninstall.sh | sh
+</code></pre>
+<p>The uninstall script removes:</p>
+<ul>
+<li><code>dsvc</code> launcher symlink</li>
+<li>Installed runtime directory</li>
+<li>Client config file (<code>~/.dsv_client/config.json</code>)</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V1 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V1 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../../index.html">V1</a> / <a href="../../../../../../../../index.html">Full System</a> / <a href="../../../../../../../index.html">Common</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">cs</a> / <a href="../index.html">capstone</a> / <a href="index.html">v1</a> / <span>ServerRing.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V1</code>, commit <code>ae239434c9a9</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">115 lines · 3.6 KB · <a href="ServerRing.java">View raw file</a></p>
+            <pre class="code-view"><code>package yu.cs.capstone.v1;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.TreeMap;
+
+public class ServerRing {
+
+    public static final int RANGE = 1000000; // number of possible hash values
+
+    /**
+     * Number of virtual nodes used to represent each server in the ring.
+     */
+//    private final int numVirtualNodes;
+    private final TreeMap&lt;Integer, Server&gt; ring = new TreeMap&lt;&gt;();
+//    private final HashMap&lt;Server, Set&lt;Integer&gt;&gt; serverHashes = new HashMap&lt;&gt;(); // this is for virtual nodes
+
+
+    //TODO: implement virtual Nodes commented out code is for virtual nodes
+//    private ServerRing(int numVirtualNodes) {
+//        if (numVirtualNodes &lt;= 0) {
+//            throw new IllegalArgumentException(&quot;Number of virtual nodes must be greater than 0&quot;);
+//        }
+//        this.numVirtualNodes = numVirtualNodes;
+//    }
+//
+//    public ServerRing() {
+//        this(1);
+//    }
+
+    public synchronized void addServer(Server s) {
+        ring.put(s.getServerHash(), s);
+//        Set&lt;Integer&gt; hashes = new HashSet&lt;&gt;();
+//        for (int i = 0; i &lt; numVirtualNodes; i++) {
+//            int hash = s.getServerHash();
+//            ring.put(hash, s);
+//            hashes.add(hash);
+//        }
+//        serverHashes.put(s, hashes);
+    }
+
+    public synchronized void removeServer(Server s) {
+        ring.remove(s.getServerHash());
+//        for (int hash : serverHashes.get(s)) {
+//            ring.remove(hash);
+//        }
+//        serverHashes.remove(s);
+    }
+
+    /**
+     * Get the next k servers in the ring starting from the given hash.
+     *
+     * @param hash the hash value to start from
+     * @param k the number of servers to get
+     * @return the next k servers after the given hash
+     */
+    public synchronized List&lt;Server&gt; getNextKServers(int hash, int k) {
+        if (k &lt;= 0) {
+            throw new IllegalArgumentException(&quot;k must be greater than 0&quot;);
+        }
+        if (k &gt; ring.size()) {
+            throw new IllegalArgumentException(&quot;k must be less than or equal to the number of servers in the ring&quot;);
+        }
+        if (hash &lt; 0 || hash &gt;= RANGE) {
+            throw new IllegalArgumentException(&quot;hash must be between 0 and &quot; + RANGE);
+        }
+
+        // get the first server whose hash is greater than or equal to the given hash
+        var entry = ring.ceilingEntry(hash);
+
+        // if no such server exists, loop back to the first server in the ring
+        if (entry == null) {
+            entry = ring.firstEntry();
+        }
+
+        List&lt;Server&gt; servers = new ArrayList&lt;&gt;();
+
+        servers.add(entry.getValue());
+
+        // get the next k-1 servers
+        for (int i = 1; i &lt; k; i++) {
+            // get the next server in the ring looping back to the first server if we reach the end
+            if ((entry = ring.higherEntry(entry.getKey())) == null) {
+                entry = ring.firstEntry();
+            }
+            servers.add(entry.getValue());
+        }
+
+        return servers;
+    }
+
+    public synchronized Server getServer(int hash) {
+        if (hash &lt; 0 || hash &gt;= RANGE) {
+            throw new IllegalArgumentException(&quot;hash must be between 0 and &quot; + RANGE);
+        }
+        var entry = ring.ceilingEntry(hash);
+        if (entry == null) {
+            entry = ring.firstEntry();
+        }
+        return entry.getValue();
+    }
+
+    public synchronized Server getServerAfter(Server s) {
+        int hash = s.getServerHash();
+        var entry = ring.higherEntry(hash);
+        if (entry == null) {
+            entry = ring.firstEntry();
+        }
+        return entry.getValue();
+    }
+
+    public synchronized int getNumServers() {
+        return ring.size();
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

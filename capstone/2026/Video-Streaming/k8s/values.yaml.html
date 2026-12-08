@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">k8s</a> / <span>values.yaml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">224 lines · 9.9 KB · <a href="values.yaml">View raw file</a></p>
+            <pre class="code-view"><code># ─── App image ──────────────────────────────────────────────────
+image:
+  repository: tanigross/video-streaming-app
+  tag: &quot;10-recovery-fix-20260514-1432&quot;
+  pullPolicy: IfNotPresent
+
+# ─── Replica counts ────────────────────────────────────────────
+uploadService:
+  replicas: 1
+  resources:
+    requests: { memory: &quot;512Mi&quot;, cpu: &quot;250m&quot; }
+    limits:   { memory: &quot;1Gi&quot;,   cpu: &quot;1000m&quot; }
+
+statusService:
+  replicas: 1
+  resources:
+    requests: { memory: &quot;512Mi&quot;, cpu: &quot;250m&quot; }
+    limits:   { memory: &quot;1Gi&quot;,   cpu: &quot;1000m&quot; }
+
+processingService:
+  # Temporary replica count before the autoscaler leader bootstraps. Autoscaling OFF
+  # then pins processing pods to minActiveNodes nodes filled with 1-CPU pods,
+  # without cordoning any Kubernetes nodes.
+  replicas: 2
+  spoolStorageSize: 5Gi
+  resources:
+    requests: { memory: &quot;1Gi&quot;,  cpu: &quot;1000m&quot; }
+    limits:   { memory: &quot;2Gi&quot;,  cpu: &quot;1000m&quot; }
+
+
+streamingService:
+  replicas: 1
+  resources:
+    requests: { memory: &quot;512Mi&quot;, cpu: &quot;250m&quot; }
+    limits:   { memory: &quot;1Gi&quot;,   cpu: &quot;1000m&quot; }
+
+# ─── Autoscaler ─────────────────────────────────────────────────
+autoscaler:
+  image:
+    repository: tanigross/video-streaming-autoscaler
+    tag: &quot;1.6-upload-task-recovery-20260517&quot;
+    pullPolicy: IfNotPresent
+  # 2 replicas on CP nodes — only the leader acts via k8s Lease
+  replicas: 2
+  # Cluster topology — adjust to match your actual node count
+  totalNodes: 12
+  minActiveNodes: 2          # always keep at least this many nodes uncordoned
+  replicasPerNode: 1         # minimum processing pods per node (floor)
+  replicasPerCpu: 1.0        # with 1 CPU requests/limits on processing pods, this means 1 processing pod per allocatable CPU core
+  # Queue depth thresholds
+  scaleUpThreshold: 20       # uncordon node(s) when queue &gt;= this value
+  scaleDownThreshold: 5      # cordon a node when queue &lt;= this value
+  # Multi-node burst scaling: nodes activated = min(maxScaleUpStep, ceil(queueDepth / scaleUpThreshold))
+  # e.g. queue=60 → ceil(60/20)=3 nodes activated at once (capped at maxScaleUpStep)
+  maxScaleUpStep: 3          # max nodes to activate per poll cycle
+  maxScaleDownStep: 1        # max nodes to deactivate per poll cycle (conservative)
+  # Timing
+  pollIntervalSeconds: 10
+  scaleCooldownSeconds: 10   # minimum seconds between successive scale actions
+  scaleDownIdlePolls: 6      # require 6 idle polls before scale-down so emptyDir spool uploads can drain
+  # Autoscaling starts OFF. In OFF mode, the leader pins only the processing
+  # StatefulSet to minActiveNodes nodes filled with 1-CPU pods; it does not
+  # cordon worker nodes. Turning it ON enables queue-based node cordon/uncordon.
+  # Node selector label for worker nodes (must match your node labels)
+  nodeLabelSelector: &quot;workload-role=app&quot;
+  statefulsetName: &quot;&quot;        # leave blank to default to &lt;release&gt;-processing
+  rabbitmqManagementPort: &quot;15672&quot;
+  uploadTaskRecoveryStaleMillis: &quot;60000&quot;
+  resources:
+    requests: { cpu: &quot;100m&quot;, memory: &quot;128Mi&quot; }
+    limits:   { cpu: &quot;500m&quot;, memory: &quot;256Mi&quot; }
+
+# ─── Scheduling ────────────────────────────────────────────────
+scheduling:
+  infra:
+    nodeSelector:
+      workload-role: infra
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      - key: node-role.kubernetes.io/master
+        operator: Exists
+        effect: NoSchedule
+
+  app:
+    {}
+
+  processing:
+    nodeSelector:
+      workload-role: app
+
+# ─── Infrastructure ────────────────────────────────────────────
+postgres:
+  storageSize: 5Gi
+  # Explicit max_connections for the Postgres pod.
+  # With PgBouncer enabled this only needs to cover pgbouncer.serverPoolSize
+  # plus a small admin buffer (~10). Without PgBouncer raise this to:
+  #   total_nodes × max_replicas_per_node × pgPoolSize + 20
+  maxConnections: 100
+
+# PgBouncer — connection pooler that decouples pod count from Postgres connections.
+#
+# How the math works with autoscaling:
+#   Without PgBouncer:  connections = pods × pgPoolSize
+#                       e.g. 72 pods × 10 = 720  (&gt;&gt; postgres max_connections)
+#
+#   With PgBouncer:     connections Postgres sees = serverPoolSize (fixed, e.g. 25)
+#                       pods can have large HikariCP pools without limit concerns
+#                       e.g. 72 pods × 10 app connections → PgBouncer → 25 real PG connections
+#
+# Tuning guide:
+#   serverPoolSize: set to ~80% of postgres.maxConnections, leaving headroom for
+#                   admin tools and the other services (upload, streaming, status).
+#                   Recommended: maxConnections=100, serverPoolSize=25 leaves 75 for others.
+#   maxClientConn:  must be &gt;= total_nodes × max_replicas_per_node × config.pgPoolSize
+#                   e.g. 12 nodes × 8 replicas × 10 pool = 960 → set to 1000.
+#   pgPoolSize:     with PgBouncer, set this freely per-pod (10–20 is fine); PgBouncer
+#                   queues excess requests rather than opening new Postgres connections.
+#
+pgbouncer:
+  enabled: true
+  image:
+    repository: edoburu/pgbouncer
+    tag: &quot;latest&quot;
+    pullPolicy: IfNotPresent
+  serverPoolSize: 25       # real Postgres connections maintained by PgBouncer
+  minPoolSize: 5           # minimum warm connections even when idle
+  maxClientConn: 1000      # max inbound app connections across ALL pods
+  resources:
+    requests: { cpu: &quot;50m&quot;,  memory: &quot;64Mi&quot; }
+    limits:   { cpu: &quot;200m&quot;, memory: &quot;128Mi&quot; }
+
+rabbitmq:
+  replicas: 1
+  storageSize: 2Gi
+
+minio:
+  storageSize: 10Gi
+  resources:
+    # First tuning step for suspected storage pressure: give the single MinIO pod
+    # stronger guaranteed CPU/memory so it is less likely to fall behind while
+    # many processing pods flush local spool files concurrently.
+    requests: { cpu: &quot;1000m&quot;, memory: &quot;1Gi&quot; }
+    limits:   { cpu: &quot;2000m&quot;, memory: &quot;2Gi&quot; }
+  # Pin MinIO to a specific IP from your MetalLB address pool.
+  # Once set, MINIO_PUBLIC_ENDPOINT is auto-derived — no manual helm upgrade needed.
+  # Pick any free IP from your MetalLB range, e.g. 192.168.1.200
+  loadBalancerIP: &quot;&quot;
+
+# ─── Credentials ────────────────────────────────────────────────
+# DO NOT put real secrets here — this file is committed to git.
+# Override via: helm install vs ./k8s -f k8s/values.secret.yaml
+# Or inline:   helm install vs ./k8s --set secrets.pgPassword=xxx
+secrets:
+  REDACTED &quot;admin&quot;
+  pgPassword: &quot;REDACTED&quot;
+  rabbitmqUser: &quot;admin&quot;
+  rabbitmqPass: &quot;REDACTED&quot;
+  rabbitmqErlangCookie: &quot;some_long_random_shared_secret&quot;
+  minioAccessKey: &quot;REDACTED&quot;
+  minioSecretKey: &quot;REDACTED&quot;
+
+# ─── App config ─────────────────────────────────────────────────
+config:
+  minioEndpoint: &quot;http://minio:9000&quot;
+  # minioPublicEndpoint is auto-derived from minio.loadBalancerIP when that is set.
+  # Only override this manually if you are NOT using minio.loadBalancerIP.
+  minioPublicEndpoint: &quot;&quot;
+  minioBucketName: &quot;uploads&quot;
+  minioRegion: &quot;us-east-1&quot;
+  chunkDuration: &quot;6&quot;
+  pgDb: &quot;videostreaming&quot;
+  rabbitmqHost: &quot;rabbitmq&quot;
+  rabbitmqPort: &quot;5672&quot;
+  rabbitmqVhost: &quot;/&quot;
+  rabbitmqExchange: &quot;upload.events&quot;
+  rabbitmqStatusQueue: &quot;upload.status.queue&quot;
+  rabbitmqStatusBinding: &quot;upload.status.*&quot;
+  rabbitmqStatusQueueProcessing: &quot;processing.events.queue&quot;
+  rabbitmqTaskQueue: &quot;upload.task.queue&quot;
+  rabbitmqTaskBinding: &quot;upload.task.*&quot;
+  statusPort: &quot;8081&quot;
+  processingPort: &quot;8082&quot;
+  streamingPort: &quot;8083&quot;
+  # Explicitly pin one transcoding worker per processing pod so each pod stays a
+  # single-core worker and the autoscaler can pack one pod per allocatable CPU.
+  # Postgres connection pool size per pod (HikariCP).
+  # With pgbouncer.enabled=true: set freely — PgBouncer absorbs the load.
+  #   Recommended: 10 (gives each pod headroom for concurrent workers)
+  # Without PgBouncer: must satisfy  pods × pgPoolSize &lt;= postgres.maxConnections - 20
+  #   e.g. maxConnections=100, max pods=12 → pgPoolSize &lt;= 6
+  pgPoolSize: &quot;10&quot;
+  workerPoolSize: &quot;1&quot;
+  # Number of concurrent segment uploads to MinIO from the upload-service.
+  # Default formula: max(2, min(4, CPUs/2)) — hard-capped at 4 regardless of CPUs.
+  # Since uploads are pure network I/O, this is NOT CPU-bound — raise it freely.
+  # Recommended: 8–16 for fast MinIO. Leave blank to use the default formula.
+  uploadThreadPoolSize: &quot;16&quot;
+  # Max segments queued in-flight at once (default: uploadThreadPoolSize * 2).
+  # Leave blank to use the default.
+  maxInFlightSegmentUploads: &quot;&quot;
+  processingRecoveryReconciliationMillis: &quot;15000&quot;
+  processingRecoveryQueuedStaleMillis: &quot;45000&quot;
+  localUploadWorkerCount: &quot;6&quot;
+  # Keep one FFmpeg thread per worker unless benchmarks prove otherwise.
+  threadsPerWorker: &quot;1&quot;
+  ffmpegPreset: &quot;superfast&quot;
+  processingSpoolRoot: &quot;/app/processing-spool&quot;
+  storageRetryInitialDelayMs: &quot;500&quot;
+  storageRetryMaxDelayMs: &quot;5000&quot;
+  storageRetryMaxAttempts: &quot;3&quot;
+  devLogMaxPeek: &quot;100&quot;
+
+# ─── Service exposure ──────────────────────────────────────────
+# LoadBalancer + &quot;minikube tunnel&quot; exposes services on localhost at their
+# real ports (8080, 8081, 8083, 9000) — no port-forward needed.
+service:
+  type: LoadBalancer
+  uploadNodePort: 30080       # only used when type=NodePort
+  statusNodePort: 30081
+  streamingNodePort: 30083
+  autoscalerNodePort: 30084
+  minioNodePort: 30090        # only used when type=NodePort; set config.minioPublicEndpoint to http://&lt;node-ip&gt;:30090
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

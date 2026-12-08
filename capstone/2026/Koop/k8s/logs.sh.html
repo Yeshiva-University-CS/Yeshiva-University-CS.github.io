@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Koop</a> / <a href="index.html">k8s</a> / <span>logs.sh</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">73 lines · 2.6 KB · <a href="logs.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/bin/bash
+# Tail logs for a koopdb pod, with optional log-category filtering.
+#
+# Usage:
+#   bash k8s/logs.sh &lt;pod-name&gt; [options]
+#
+# Options:
+#   -f              Follow (stream) the log
+#   --tail N        Number of lines to show (default: 200)
+#   --app           Show only application logs (com.github.koop.*)
+#   --infra         Show only infrastructure logs (Jetty, Kafka, Javalin, Netty)
+#   --jetty         Show only Jetty logs
+#   --kafka         Show only Kafka logs
+#
+# Examples:
+#   bash k8s/logs.sh query-processor-abc123 --app
+#   bash k8s/logs.sh query-processor-abc123 --app -f
+#   bash k8s/logs.sh query-processor-abc123 --infra --tail 500
+#   bash k8s/logs.sh storage-node-set1-0 --jetty
+#
+# How filtering works:
+#   log4j2 embeds the abbreviated logger name (package) in every line via %logger{36}.
+#   Application loggers contain &quot;koop&quot;; framework loggers contain &quot;jetty&quot;, &quot;kafka&quot;, etc.
+#   Because Jetty/Kafka are suppressed to WARN in log4j2.xml, --infra only shows
+#   warnings and errors from those libraries — not their normal chatter.
+#   To see DEBUG app logs, set LOG_LEVEL=DEBUG in the deployment env.
+
+set -e
+
+SCRIPT_DIR=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)&quot;
+source &quot;${SCRIPT_DIR}/config.sh&quot;
+
+POD=&quot;${1:?usage: logs.sh &lt;pod-name&gt; [--app|--infra|--jetty|--kafka] [--tail N] [-f]}&quot;
+shift
+
+FOLLOW=false
+TAIL=200
+FILTER=&quot;&quot;
+
+while [[ $# -gt 0 ]]; do
+    case &quot;$1&quot; in
+        -f)           FOLLOW=true ;;
+        --tail)       TAIL=&quot;$2&quot;; shift ;;
+        --app)        FILTER=&quot;app&quot; ;;
+        --infra)      FILTER=&quot;infra&quot; ;;
+        --jetty)      FILTER=&quot;jetty&quot; ;;
+        --kafka)      FILTER=&quot;kafka&quot; ;;
+        *)            echo &quot;Unknown option: $1&quot;; exit 1 ;;
+    esac
+    shift
+done
+
+# Build the grep pipe based on the requested filter.
+# The logger name column in the pattern &quot;%logger{36}&quot; always contains the
+# abbreviated package, so these patterns reliably distinguish app vs. framework.
+case &quot;$FILTER&quot; in
+    app)   GREP_CMD=&#x27;grep &quot;koop&quot;&#x27; ;;
+    infra) GREP_CMD=&#x27;grep -E &quot;jetty|kafka|javalin|netty&quot;&#x27; ;;
+    jetty) GREP_CMD=&#x27;grep &quot;jetty&quot;&#x27; ;;
+    kafka) GREP_CMD=&#x27;grep &quot;kafka&quot;&#x27; ;;
+    *)     GREP_CMD=&#x27;cat&#x27; ;;
+esac
+
+if [ &quot;$FOLLOW&quot; = true ]; then
+    sshpass -p &quot;${SSH_PASS}&quot; ssh ${SSH_OPTS} -t &quot;${SERVER}&quot; \
+        &quot;doas k3s kubectl logs -n koopdb ${POD} -f | ${GREP_CMD}&quot;
+else
+    sshpass -p &quot;${SSH_PASS}&quot; ssh ${SSH_OPTS} &quot;${SERVER}&quot; \
+        &quot;echo &#x27;=== logs (tail ${TAIL}) ===&#x27;; \
+         doas k3s kubectl logs -n koopdb ${POD} --tail=${TAIL} | ${GREP_CMD}; \
+         echo; echo &#x27;=== describe (last 40 lines) ===&#x27;; \
+         doas k3s kubectl describe pod -n koopdb ${POD} | tail -40&quot;
+fi
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

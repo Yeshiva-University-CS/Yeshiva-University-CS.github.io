@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">exchange</a> / <span>FillOrderDispatcherTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">348 lines · 13.9 KB · <a href="FillOrderDispatcherTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.exchange;
+
+import edu.yu.velocitytrading.memory.Repository;
+import edu.yu.velocitytrading.model.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+/**
+ * Tests for FillOrderDispatcher
+ *
+ * From requirements.md and components.md:
+ *   - External BUY → executes against the market maker&#x27;s ASK (buyer buys FROM MM)
+ *   - External SELL → executes against the market maker&#x27;s BID (seller sells TO MM)
+ *   - An order executes only if it crosses the active quote
+ *   - Orders may partially fill against remaining quote quantity
+ *   - An expired quote is not eligible for execution
+ *   - Fills reference the quote_id that was executed
+ *   - Partial fills decrement the remaining executable quantity
+ *   - A fill is immutable once created
+ */
+class FillOrderDispatcherTest {
+
+    private Repository&lt;String, Quote&gt; quoteRepository;
+    private FillSender fillSender;
+    private FillOrderDispatcher dispatcher;
+
+    @SuppressWarnings(&quot;unchecked&quot;)
+    @BeforeEach
+    void setUp() {
+        quoteRepository = mock(Repository.class);
+        fillSender = mock(FillSender.class);
+        dispatcher = new FillOrderDispatcher(quoteRepository, fillSender);
+    }
+
+    // BUY orders match against ASK
+
+    @Test
+    void buyOrderFillsAtAskPrice() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 101.0, Side.BUY);
+        dispatcher.dispatchOrder(order);
+
+        ArgumentCaptor&lt;Fill&gt; captor = ArgumentCaptor.forClass(Fill.class);
+        verify(fillSender).sendFill(captor.capture());
+        assertEquals(101.0, captor.getValue().price(), &quot;BUY fills at ask price&quot;);
+    }
+
+    @Test
+    void buyOrderAcceptedWhenLimitAboveAsk() {
+        // Buyer willing to pay more than ask -&gt; still fills at ask
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 110.0, Side.BUY);
+        dispatcher.dispatchOrder(order);
+
+        ArgumentCaptor&lt;Fill&gt; captor = ArgumentCaptor.forClass(Fill.class);
+        verify(fillSender).sendFill(captor.capture());
+        assertEquals(101.0, captor.getValue().price(), &quot;Fills at ask, not at limit&quot;);
+    }
+
+    @Test
+    void buyOrderRejectedWhenLimitBelowAsk() {
+        // Buyer only willing to pay 100, but ask is 101 -&gt; no cross
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 100.0, Side.BUY);
+
+        assertThrows(OrderValidationException.class, () -&gt; dispatcher.dispatchOrder(order));
+        verify(fillSender, never()).sendFill(any());
+    }
+
+    @Test
+    void buyFillDecrementsAskQuantityOnly() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 4, 101.0, Side.BUY);
+        dispatcher.dispatchOrder(order);
+
+        ArgumentCaptor&lt;Quote&gt; captor = ArgumentCaptor.forClass(Quote.class);
+        verify(quoteRepository).put(captor.capture());
+        assertEquals(6, captor.getValue().askQuantity(), &quot;Ask consumed: 10 - 4 = 6&quot;);
+        assertEquals(10, captor.getValue().bidQuantity(), &quot;Bid untouched&quot;);
+    }
+
+    // SELL orders match against BID
+    @Test
+    void sellOrderFillsAtBidPrice() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 99.0, Side.SELL);
+        dispatcher.dispatchOrder(order);
+
+        ArgumentCaptor&lt;Fill&gt; captor = ArgumentCaptor.forClass(Fill.class);
+        verify(fillSender).sendFill(captor.capture());
+        assertEquals(99.0, captor.getValue().price(), &quot;SELL fills at bid price&quot;);
+    }
+
+    @Test
+    void sellOrderAcceptedWhenLimitBelowBid() {
+        // Seller willing to accept less than bid -&gt; still fills at bid
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 90.0, Side.SELL);
+        dispatcher.dispatchOrder(order);
+
+        ArgumentCaptor&lt;Fill&gt; captor = ArgumentCaptor.forClass(Fill.class);
+        verify(fillSender).sendFill(captor.capture());
+        assertEquals(99.0, captor.getValue().price(), &quot;Fills at bid, not at limit&quot;);
+    }
+
+    @Test
+    void sellOrderRejectedWhenLimitAboveBid() {
+        // Seller wants at least 100, but bid is only 99 -&gt; no cross
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 100.0, Side.SELL);
+
+        assertThrows(OrderValidationException.class, () -&gt; dispatcher.dispatchOrder(order));
+        verify(fillSender, never()).sendFill(any());
+    }
+
+    @Test
+    void sellFillDecrementsBidQuantityOnly() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 7, 99.0, Side.SELL);
+        dispatcher.dispatchOrder(order);
+
+        ArgumentCaptor&lt;Quote&gt; captor = ArgumentCaptor.forClass(Quote.class);
+        verify(quoteRepository).put(captor.capture());
+        assertEquals(3, captor.getValue().bidQuantity(), &quot;Bid consumed: 10 - 7 = 3&quot;);
+        assertEquals(10, captor.getValue().askQuantity(), &quot;Ask untouched&quot;);
+    }
+
+    // Partial fills — &quot;Orders may partially fill against the remaining quote quantity&quot;
+
+    @Test
+    void buyPartialFillWhenOrderExceedsAskQuantity() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 3);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 10, 101.0, Side.BUY);
+        dispatcher.dispatchOrder(order);
+
+        ArgumentCaptor&lt;Fill&gt; captor = ArgumentCaptor.forClass(Fill.class);
+        verify(fillSender).sendFill(captor.capture());
+        assertEquals(3, captor.getValue().quantity(), &quot;Capped at remaining ask qty&quot;);
+    }
+
+    @Test
+    void sellPartialFillWhenOrderExceedsBidQuantity() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 3, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 10, 99.0, Side.SELL);
+        dispatcher.dispatchOrder(order);
+
+        ArgumentCaptor&lt;Fill&gt; captor = ArgumentCaptor.forClass(Fill.class);
+        verify(fillSender).sendFill(captor.capture());
+        assertEquals(3, captor.getValue().quantity(), &quot;Capped at remaining bid qty&quot;);
+    }
+
+    @Test
+    void exactFillWhenOrderEqualsQuoteQuantity() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 5);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 101.0, Side.BUY);
+        dispatcher.dispatchOrder(order);
+
+        ArgumentCaptor&lt;Fill&gt; fillCaptor = ArgumentCaptor.forClass(Fill.class);
+        verify(fillSender).sendFill(fillCaptor.capture());
+        assertEquals(5, fillCaptor.getValue().quantity());
+
+        ArgumentCaptor&lt;Quote&gt; quoteCaptor = ArgumentCaptor.forClass(Quote.class);
+        verify(quoteRepository).put(quoteCaptor.capture());
+        assertEquals(0, quoteCaptor.getValue().askQuantity(), &quot;Ask fully consumed&quot;);
+    }
+
+    // Expiration
+
+    @Test
+    void expiredQuoteRejectsBuyOrder() {
+        Quote expired = new Quote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10,
+                UUID.randomUUID(), System.currentTimeMillis() - 1000);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(expired));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 101.0, Side.BUY);
+
+        assertThrows(OrderValidationException.class, () -&gt; dispatcher.dispatchOrder(order));
+        verify(fillSender, never()).sendFill(any());
+    }
+
+    @Test
+    void expiredQuoteRejectsSellOrder() {
+        Quote expired = new Quote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10,
+                UUID.randomUUID(), System.currentTimeMillis() - 1000);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(expired));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 99.0, Side.SELL);
+
+        assertThrows(OrderValidationException.class, () -&gt; dispatcher.dispatchOrder(order));
+        verify(fillSender, never()).sendFill(any());
+    }
+
+    // No quote, no actuve symbol
+
+    @Test
+    void noQuoteRejectsBuyOrder() {
+        when(quoteRepository.get(&quot;NOPE&quot;)).thenReturn(Optional.empty());
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;NOPE&quot;, 5, 101.0, Side.BUY);
+
+        assertThrows(OrderValidationException.class, () -&gt; dispatcher.dispatchOrder(order));
+        verify(fillSender, never()).sendFill(any());
+    }
+
+    @Test
+    void noQuoteRejectsSellOrder() {
+        when(quoteRepository.get(&quot;NOPE&quot;)).thenReturn(Optional.empty());
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;NOPE&quot;, 5, 99.0, Side.SELL);
+
+        assertThrows(OrderValidationException.class, () -&gt; dispatcher.dispatchOrder(order));
+        verify(fillSender, never()).sendFill(any());
+    }
+
+    // Zero remaining quantity, side already fully consumed
+
+    @Test
+    void zeroAskQuantityRejectsBuy() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 0);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 101.0, Side.BUY);
+
+        assertThrows(OrderValidationException.class, () -&gt; dispatcher.dispatchOrder(order));
+        verify(fillSender, never()).sendFill(any());
+    }
+
+    @Test
+    void zeroBidQuantityRejectsSell() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 0, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 99.0, Side.SELL);
+
+        assertThrows(OrderValidationException.class, () -&gt; dispatcher.dispatchOrder(order));
+        verify(fillSender, never()).sendFill(any());
+    }
+
+    // Fill metadata, &quot;Fills reference the quote_id that was executed&quot; and contain correct fields
+
+    @Test
+    void fillReferencesQuoteId() {
+        UUID quoteId = UUID.randomUUID();
+        Quote quote = new Quote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10, quoteId,
+                System.currentTimeMillis() + 30_000);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 101.0, Side.BUY);
+        dispatcher.dispatchOrder(order);
+
+        ArgumentCaptor&lt;Fill&gt; captor = ArgumentCaptor.forClass(Fill.class);
+        verify(fillSender).sendFill(captor.capture());
+        assertEquals(quoteId, captor.getValue().quoteId(), &quot;Fill must reference the executed quote&quot;);
+    }
+
+    @Test
+    void fillContainsCorrectOrderId() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        UUID orderId = UUID.randomUUID();
+        ExternalOrder order = new ExternalOrder(orderId, &quot;AAPL&quot;, 5, 101.0, Side.BUY);
+        dispatcher.dispatchOrder(order);
+
+        ArgumentCaptor&lt;Fill&gt; captor = ArgumentCaptor.forClass(Fill.class);
+        verify(fillSender).sendFill(captor.capture());
+        assertEquals(orderId, captor.getValue().orderId());
+    }
+
+    @Test
+    void fillContainsCorrectSymbolAndSide() {
+        Quote quote = makeQuote(&quot;GOOG&quot;, 99.0, 10, 101.0, 10);
+        when(quoteRepository.get(&quot;GOOG&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;GOOG&quot;, 5, 99.0, Side.SELL);
+        dispatcher.dispatchOrder(order);
+
+        ArgumentCaptor&lt;Fill&gt; captor = ArgumentCaptor.forClass(Fill.class);
+        verify(fillSender).sendFill(captor.capture());
+        assertEquals(&quot;GOOG&quot;, captor.getValue().symbol());
+        assertEquals(Side.BUY, captor.getValue().side());
+    }
+
+    @Test
+    void fillHasTimestamp() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        long before = System.currentTimeMillis();
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 101.0, Side.BUY);
+        dispatcher.dispatchOrder(order);
+        long after = System.currentTimeMillis();
+
+        ArgumentCaptor&lt;Fill&gt; captor = ArgumentCaptor.forClass(Fill.class);
+        verify(fillSender).sendFill(captor.capture());
+        assertTrue(captor.getValue().createdAt() &gt;= before &amp;&amp; captor.getValue().createdAt() &lt;= after);
+    }
+
+    // Quote update happens before fill is sent
+
+    @Test
+    void quoteUpdatedBeforeFillSent() {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 101.0, Side.BUY);
+        dispatcher.dispatchOrder(order);
+
+        InOrder inOrder = inOrder(quoteRepository, fillSender);
+        inOrder.verify(quoteRepository).put(any(Quote.class));
+        inOrder.verify(fillSender).sendFill(any(Fill.class));
+    }
+
+
+    private Quote makeQuote(String symbol, double bid, int bidQty, double ask, int askQty) {
+        return new Quote(symbol, bid, bidQty, ask, askQty, UUID.randomUUID(),
+                System.currentTimeMillis() + 30_000);
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

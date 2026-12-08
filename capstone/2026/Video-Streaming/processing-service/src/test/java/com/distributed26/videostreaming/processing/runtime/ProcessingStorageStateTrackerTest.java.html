@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">processing-service</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">processing</a> / <a href="index.html">runtime</a> / <span>ProcessingStorageStateTrackerTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">95 lines · 3.9 KB · <a href="ProcessingStorageStateTrackerTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.processing.runtime;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.distributed26.videostreaming.processing.db.VideoProcessingRepository;
+import com.distributed26.videostreaming.shared.upload.JobEventListener;
+import com.distributed26.videostreaming.shared.upload.StatusEventBus;
+import com.distributed26.videostreaming.shared.upload.events.JobEvent;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class ProcessingStorageStateTrackerTest {
+
+    @Test
+    void transitionsVideoIntoWaitingAndBackToProcessing() {
+        RecordingVideoProcessingRepository repository = new RecordingVideoProcessingRepository();
+        RecordingStatusEventBus statusEventBus = new RecordingStatusEventBus();
+        ProcessingStorageStateTracker tracker = new ProcessingStorageStateTracker(repository, statusEventBus, null);
+
+        tracker.beginStorageWait(&quot;video-1&quot;, &quot;storage down&quot;);
+
+        assertTrue(tracker.isVideoWaiting(&quot;video-1&quot;));
+        assertFalse(tracker.isServiceReady());
+        assertTrue(repository.statusUpdates.contains(&quot;video-1:WAITING_FOR_STORAGE&quot;));
+        assertEquals(&quot;WAITING&quot;, statusEventBus.states.get(0));
+
+        tracker.endStorageWait(&quot;video-1&quot;);
+
+        assertFalse(tracker.isVideoWaiting(&quot;video-1&quot;));
+        assertTrue(tracker.isServiceReady());
+        assertTrue(repository.statusUpdates.contains(&quot;video-1:PROCESSING&quot;));
+        assertEquals(&quot;AVAILABLE&quot;, statusEventBus.states.get(1));
+    }
+
+    @Test
+    void repeatedWaitSignalsForSameVideoDoNotAccumulate() {
+        RecordingVideoProcessingRepository repository = new RecordingVideoProcessingRepository();
+        RecordingStatusEventBus statusEventBus = new RecordingStatusEventBus();
+        ProcessingStorageStateTracker tracker = new ProcessingStorageStateTracker(repository, statusEventBus, null);
+
+        tracker.beginStorageWait(&quot;video-1&quot;, &quot;storage down&quot;);
+        tracker.beginStorageWait(&quot;video-1&quot;, &quot;storage still down&quot;);
+        tracker.endStorageWait(&quot;video-1&quot;);
+
+        assertFalse(tracker.isVideoWaiting(&quot;video-1&quot;));
+        assertTrue(tracker.isServiceReady());
+        assertEquals(1, repository.countStatus(&quot;video-1:WAITING_FOR_STORAGE&quot;));
+        assertEquals(1, statusEventBus.states.stream().filter(&quot;WAITING&quot;::equals).count());
+        assertEquals(1, repository.countStatus(&quot;video-1:PROCESSING&quot;));
+        assertEquals(1, statusEventBus.states.stream().filter(&quot;AVAILABLE&quot;::equals).count());
+    }
+
+    private static final class RecordingVideoProcessingRepository extends VideoProcessingRepository {
+        private final List&lt;String&gt; statusUpdates = new ArrayList&lt;&gt;();
+
+        private RecordingVideoProcessingRepository() {
+            super(null); // all methods are overridden; DataSource is never used
+        }
+
+        @Override
+        public void updateStatus(String videoId, String status) {
+            statusUpdates.add(videoId + &quot;:&quot; + status);
+        }
+
+        @Override
+        public boolean markProcessingIfPending(String videoId) {
+            statusUpdates.add(videoId + &quot;:PROCESSING&quot;);
+            return true;
+        }
+
+        private int countStatus(String entry) {
+            return (int) statusUpdates.stream().filter(entry::equals).count();
+        }
+    }
+
+    private static final class RecordingStatusEventBus implements StatusEventBus {
+        private final List&lt;String&gt; states = new ArrayList&lt;&gt;();
+
+        @Override
+        public void publish(JobEvent event) {
+            states.add(((com.distributed26.videostreaming.shared.upload.events.UploadStorageStatusEvent) event).getState());
+        }
+
+        @Override
+        public void subscribe(String jobId, JobEventListener listener) {
+        }
+
+        @Override
+        public void unsubscribe(String jobId, JobEventListener listener) {
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

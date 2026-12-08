@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../../../../../index.html">General-4020</a> / <a href="../../../../../../../../../../../index.html">Distributed Trade Service</a> / <a href="../../../../../../../../../../index.html">services</a> / <a href="../../../../../../../../../index.html">T2Deploy</a> / <a href="../../../../../../../../index.html">Java_Orchestrator_Node</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">capstone</a> / <a href="../index.html">T2</a> / <a href="index.html">backend</a> / <span>TransactionDetails.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">122 lines · 4.0 KB · <a href="TransactionDetails.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.T2.backend;
+
+import java.io.*;
+
+public class TransactionDetails {
+
+    public enum TransactionType {
+        BUY, SELL
+    }
+
+    public enum CompletionType{
+        SUCCESS, FAILURE, UNFINISHED, RECOVERED, COMMITTED
+    }
+
+    private int clientID;
+    private String ticker;
+    private int stockAmount;
+    private TransactionType transactionType;
+    private CompletionType completionStatus;
+    private int dollarValue;
+    private long transactionID;
+    private int lockinPrice;
+
+    /**
+     * Basic constructor
+     * @param clientID id of the client being transacted upon
+     * @param ticker id of the stock being transacted upon
+     * @param stockAmount units of stock being transferred
+     * @param transactionType enum of the type of transaciton occuring
+     * @param lockinPrice individual price of each unit at lockin time
+     * @param transactionID txnID of the transaction
+     * @param completionStatus the status of the transaction
+     */
+    public TransactionDetails(int clientID, String ticker, int stockAmount, TransactionType transactionType, int lockinPrice, long transactionID, CompletionType completionStatus){
+        this.clientID = clientID;
+        this.ticker = ticker;
+        this.stockAmount = stockAmount;
+        this.transactionType = transactionType;
+        this.dollarValue = lockinPrice * stockAmount;
+        this.transactionID = transactionID;
+        this.lockinPrice = lockinPrice;
+        this.completionStatus = completionStatus;
+    }
+
+    public byte[] serialize() throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        DataOutputStream dos = new DataOutputStream(baos);
+
+        dos.writeInt(clientID);
+        dos.writeInt(ticker.length());
+        dos.writeBytes(ticker);
+        dos.writeInt(stockAmount);
+        dos.writeInt(transactionType.ordinal());
+        dos.writeInt(lockinPrice);
+        dos.writeLong(transactionID);
+        dos.writeInt(completionStatus.ordinal());
+
+        dos.flush();
+        return baos.toByteArray();
+    }
+
+    public static TransactionDetails deserialize(byte[] data) throws IOException {
+        ByteArrayInputStream bais = new ByteArrayInputStream(data);
+        DataInputStream dis = new DataInputStream(bais);
+
+        int clientID = dis.readInt();
+        int tickerLength = dis.readInt();
+        byte[] tickerBytes = new byte[tickerLength];
+        dis.readFully(tickerBytes);
+        String ticker = new String(tickerBytes);
+
+        int stockAmount = dis.readInt();
+        TransactionType transactionType = TransactionType.values()[dis.readInt()];
+        int lockinPrice = dis.readInt();
+        long transactionID = dis.readLong();
+        CompletionType completionStatus = CompletionType.values()[dis.readInt()];
+
+        return new TransactionDetails(clientID, ticker, stockAmount, transactionType, lockinPrice, transactionID, completionStatus);
+    }
+
+
+    // Getters
+    public int getClientID() {
+        return clientID;
+    }
+    public String getTicker() {
+        return ticker;
+    }
+    public int getStockAmount() {
+        return stockAmount;
+    }
+    public int getLockinPrice() {return lockinPrice;}
+    public TransactionType getTransactionType() {
+        return transactionType;
+    }
+    public int getDollarValue() {
+        return dollarValue;
+    }
+    public long getTransactionID() {
+        return transactionID;
+    }
+    public void setCompletionStatus(CompletionType completionStatus){
+        this.completionStatus = completionStatus;
+    }
+
+    public CompletionType getCompletionStatus(){return completionStatus;}
+
+    @Override
+    public String toString() {
+        return &quot;TransactionDetails{&quot; +
+                &quot;clientID=&quot; + clientID +
+                &quot;, ticker=&#x27;&quot; + ticker + &#x27;\&#x27;&#x27; +
+                &quot;, stockAmount=&quot; + stockAmount +
+                &quot;, transactionType=&quot; + transactionType +
+                &quot;, completionStatus=&quot; + completionStatus +
+                &quot;, dollarValue=&quot; + dollarValue +
+                &quot;, transactionID=&quot; + transactionID +
+                &quot;, lockinPrice=&quot; + lockinPrice +
+                &#x27;}&#x27;;
+    }
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

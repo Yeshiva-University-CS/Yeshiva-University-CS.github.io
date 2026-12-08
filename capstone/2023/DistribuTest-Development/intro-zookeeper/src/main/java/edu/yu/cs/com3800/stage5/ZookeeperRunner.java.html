@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../../../../../index.html">intro-zookeeper</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">cs</a> / <a href="../index.html">com3800</a> / <a href="index.html">stage5</a> / <span>ZookeeperRunner.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">86 lines · 2.7 KB · <a href="ZookeeperRunner.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.cs.com3800.stage5;
+
+import java.io.File;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.util.HashMap;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Map;
+
+public class ZookeeperRunner {
+
+	public static final long gatewayServerID = 7L;
+	public static final int[] ports = {8000, 8010, 8020, 8030, 8040, 8050, 8060, 8070};
+	public static final long[] ids = {0L, 1L, 2L, 3L, 4L, 5L, 6L, 7L};
+	public static final int httpPort = 8888;
+
+	private final long id;
+	private final int port;
+
+	private Map&lt;Long,InetSocketAddress&gt; peerIDsToAddress;
+
+	public static void main(String[] args) {
+		try {
+			ZookeeperRunner runner = new ZookeeperRunner(Integer.parseInt(args[0]), Long.parseLong(args[1]));
+			Thread.sleep(5000);
+			runner.createRunner();
+		} catch (Exception e){
+			e.printStackTrace();
+		}
+	}
+
+	private ZookeeperRunner(int port, long id) {
+		this.id = id;
+		this.port = port;
+		this.peerIDsToAddress = new HashMap&lt;&gt;();
+		for (int i = 0; i &lt; ports.length; i++) {
+			peerIDsToAddress.put(Integer.valueOf(i).longValue(), new InetSocketAddress(ports[i]));
+		}
+		this.peerIDsToAddress.remove(this.id);
+	}
+
+	private void createRunner() throws IOException {
+		if (this.id != gatewayServerID) {
+			ZooKeeperPeerServerImpl server = new ZooKeeperPeerServerImpl(port, 0, id, this.peerIDsToAddress, gatewayServerID, 1);
+			server.start();
+		}
+		else {
+			GatewayPeerServerImpl gatewayPeerServer = new GatewayPeerServerImpl(port, 0L, gatewayServerID, peerIDsToAddress, 1);
+			gatewayPeerServer.start();
+
+			GatewayServer server = new GatewayServer(httpPort, gatewayPeerServer);
+			server.start();
+		}
+	}
+
+	public static Process exec(int index) throws IOException {
+		String javaHome = System.getProperty(&quot;java.home&quot;);
+		String javaBin = javaHome + File.separator + &quot;bin&quot; + File.separator + &quot;java&quot;;
+		String classpath = System.getProperty(&quot;java.class.path&quot;);
+		String className = ZookeeperRunner.class.getName();
+		List&lt;String&gt; command = new LinkedList&lt;&gt;();
+		command.add(javaBin);
+		command.add(&quot;-cp&quot;);
+		command.add(classpath);
+		command.add(className);
+
+		int port = ports[index];
+		long id = ids[index];
+
+		command.add(Integer.toString(port));
+		command.add(Long.toString(id));
+
+		ProcessBuilder builder = new ProcessBuilder(command);
+		Process zookeeper = builder.inheritIO().start();
+
+		if (id == gatewayServerID)System.out.println(&quot;executing process: &quot; + ZookeeperRunner.class.getSimpleName() + &quot; GatewayServer-ID-&quot; + id + &quot;-on-port-&quot; + port);
+		else System.out.println(&quot;executing process: &quot; + ZookeeperRunner.class.getSimpleName() + &quot; ZooKeeperPeerServer-ID-&quot; + id + &quot;-on-port-&quot; + port);
+		pause();
+		return zookeeper;
+	}
+
+	private static void pause(){
+		try { Thread.sleep(200); } catch (InterruptedException e) {}
+	}
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

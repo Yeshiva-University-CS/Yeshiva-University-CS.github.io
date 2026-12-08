@@ -1,0 +1,121 @@
+version: '3.9'
+
+services:
+  etcd:
+    image: bitnami/etcd:latest
+    container_name: etcd
+    environment:
+      - ALLOW_NONE_AUTHENTICATION=yes
+      - ETCD_NAME=cp3
+      - ETCD_ADVERTISE_CLIENT_URLS=http://192.168.8.103:2379,http://192.168.8.200:2379
+      - ETCD_LISTEN_CLIENT_URLS=http://0.0.0.0:2379
+      - ETCD_INITIAL_ADVERTISE_PEER_URLS=http://192.168.8.103:2380
+      - ETCD_LISTEN_PEER_URLS=http://0.0.0.0:2380
+      - ETCD_INITIAL_CLUSTER=cp1=http://192.168.8.101:2380,cp2=http://192.168.8.102:2380,cp3=http://192.168.8.103:2380
+      - ETCD_INITIAL_CLUSTER_STATE=new
+      - ETCD_INITIAL_CLUSTER_TOKEN=REDACTED
+    ports:
+      - "2379:2379"
+      - "2380:2380"
+    volumes:
+      - etcd-data:/bitnami/etcd
+    networks:
+      - app-network
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    restart: always
+    hostname: rabbitmq
+    ports:
+      - "5672:5672"  # RabbitMQ default port
+      - "15672:15672"  # RabbitMQ management UI
+    networks:
+      - app-network
+
+  api-gateway:
+    image: alinzer1/clustercore:latest
+    container_name: api-gateway
+    depends_on:
+      - etcd
+      - rabbitmq
+      - config-service
+    ports:
+      - 8001:80
+    environment:
+      # - RABBITMQ_HOST=rabbitmq
+      - CP_IP=192.168.8.200
+      - HOST=0.0.0.0
+      - PORT=80
+    networks:
+      - app-network
+    pull_policy: always
+    command: ["python", "api_gateway/api_gateway.py"]
+
+  config-service:
+    image: alinzer1/clustercore:latest
+    container_name: config-service
+    environment:
+      - HOST=0.0.0.0
+      - PORT=80
+    ports:
+      - 8002:80
+    networks:
+      - app-network
+    pull_policy: always
+    command: ["python", "configuration_service/configuration_service.py"]
+
+  cp-heartbeat:
+    image: alinzer1/clustercore:latest
+    container_name: cp-heartbeat
+    depends_on:
+      - etcd
+    environment:
+      - HOST=0.0.0.0
+      - PORT=80
+      - CP_IP=192.168.8.200
+      - STORAGE=etcd
+    ports:
+      - 8003:80
+    networks:
+      - app-network
+    pull_policy: always
+    command: ["python", "heartbeat_system/cluster_manager_heartbeat.py", "--storage", "etcd"]
+
+  haproxy:
+    image: haproxy:latest
+    container_name: haproxy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "8404:8404"  # For stats page
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks:
+      - app-network
+    depends_on:
+      - api-gateway
+      - config-service
+      - cp-heartbeat
+
+  keepalived:
+    image: osixia/keepalived:2.0.20
+    container_name: keepalived
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_BROADCAST
+      - NET_RAW
+    volumes:
+      - ./keepalived/keepalived.conf:/usr/local/etc/keepalived/keepalived.conf:ro
+    environment:
+      - KEEPALIVED_INTERFACE=enp0s31f6
+      - KEEPALIVED_CONFIG_FILE=/keepalived.conf
+
+
+volumes:
+  etcd-data:
+
+networks:
+  app-network:
+    driver: bridge

@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">ClusterCorePlayground</a> / <a href="index.html">heartbeat_system</a> / <span>cluster_manager_heartbeat.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">194 lines · 6.6 KB · <a href="cluster_manager_heartbeat.py">View raw file</a></p>
+            <pre class="code-view"><code>import argparse
+import os
+import threading
+import time
+from datetime import datetime, timedelta
+from typing import Dict, Any
+
+import uvicorn
+from fastapi import FastAPI, HTTPException
+
+# Import the correct model from models
+from models.heartbeat_model import HeartbeatModel
+
+# Import the storage wrapper from the storage folder
+from models.resources import Resources
+from storage_interface.storage_service_wrapper import EtcdStorage, StorageFactory, StorageService
+
+app = FastAPI()
+
+# Timeout in seconds after which a node is considered dead
+HEARTBEAT_TIMEOUT = 30
+
+# In-memory registry for heartbeat data:
+# { worker_id: { &quot;last_seen&quot;: datetime, &quot;heartbeat&quot;: HeartbeatModel, &quot;status&quot;: &quot;healthy&quot;/&quot;not connected&quot; } }
+heartbeats: Dict[str, Dict[str, Any]] = {}
+
+storage: StorageService = None
+
+def connect_to_storage(storage_type: str, cp_ip: str, etcd_port: int, max_retries=30, retry_delay=5):
+    &quot;&quot;&quot;
+    Connect to the storage service with retry logic.
+    
+    Args:
+        storage_type: Type of storage (&#x27;etcd&#x27; or &#x27;test&#x27;)
+        cp_ip: Control plane IP or hostname
+        etcd_port: etcd port
+        max_retries: Maximum number of connection attempts
+        retry_delay: Delay between retries in seconds
+    &quot;&quot;&quot;
+    global storage
+    
+    for attempt in range(1, max_retries + 1):
+        try:
+            print(f&quot;Connecting to etcd at {cp_ip}:{etcd_port} (attempt {attempt}/{max_retries})&quot;)
+            storage = EtcdStorage(host=cp_ip, port=etcd_port)
+            
+            # Test the connection by making a simple request
+            storage.get(&quot;/test-key&quot;)
+            
+            print(f&quot;Successfully connected to etcd at {cp_ip}:{etcd_port}&quot;)
+            return
+        except Exception as e:
+            print(f&quot;Failed to connect to etcd: {e}&quot;)
+            if attempt &lt; max_retries:
+                print(f&quot;Retrying in {retry_delay} seconds...&quot;)
+                time.sleep(retry_delay)
+            else:
+                print(f&quot;Failed to connect after {max_retries} attempts. Giving up.&quot;)
+                raise
+
+def store_heartbeat_in_etcd(heartbeat: HeartbeatModel):
+    &quot;&quot;&quot;
+    Store the node&#x27;s resource usage and status into etcd.
+    Expected structure:
+      /nodes/&lt;node_id&gt;/node_metrics/current_usage -&gt; current usage data
+      /nodes/&lt;node_id&gt;/node_metrics/specs -&gt; total capacity data
+      /nodes/&lt;node_id&gt;/status -&gt; node status (HEALTHY/DISCONNECTED)
+      /nodeMetrics/&lt;node_id&gt;/last_heartbeat -&gt; timestamp
+    &quot;&quot;&quot;
+    node_id = heartbeat.get_node_id
+
+    # Store current usage at the correct path
+    storage.put(f&quot;/nodes/{node_id}/node_metrics/current_usage&quot;, heartbeat.get_current_usage.to_json_dict())
+
+    # Store last heartbeat timestamp
+    storage.put(f&quot;/nodeMetrics/{node_id}/last_heartbeat&quot;, str(int(time.time() * 1000)))
+
+    # Update node status
+    storage.put(f&quot;/nodes/{node_id}/status&quot;, &quot;HEALTHY&quot;)
+
+@app.post(&quot;/heartbeat&quot;)
+def receive_heartbeat(data: dict):
+    &quot;&quot;&quot;
+    Receives resource usage data from a worker node and creates a HeartbeatModel.
+    Expected payload:
+    {
+        &quot;node_id&quot;: str,
+        &quot;current_usage&quot;: {
+            &quot;cpu&quot;: int,
+            &quot;ram&quot;: int,
+            &quot;disk&quot;: int
+        }
+    }
+    &quot;&quot;&quot;
+    try:
+        node_id = data[&quot;node_id&quot;]
+        current_time = int(time.time() * 1000)  # Current time in milliseconds
+        current_usage = Resources(
+            **data[&quot;current_usage&quot;],
+        )
+
+        heartbeat = HeartbeatModel(
+            node_id=node_id,
+            current_usage=current_usage
+        )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f&quot;Invalid heartbeat data: {e}&quot;)
+
+    now = datetime.utcnow()
+
+    # If we receive a heartbeat, the node is alive regardless of previous state
+    heartbeats[node_id] = {
+        &quot;last_seen&quot;: now,
+        &quot;heartbeat&quot;: heartbeat,
+        &quot;status&quot;: &quot;HEALTHY&quot;  # Standardizing on uppercase status
+    }
+
+    # Store in etcd and update node status
+    store_heartbeat_in_etcd(heartbeat)
+
+    return {&quot;message&quot;: f&quot;Heartbeat received from {node_id} at {now.isoformat()}&quot;}
+
+def evaluate_heartbeats():
+    &quot;&quot;&quot;
+    Iterates over the in-memory registry and marks nodes as disconnected if no heartbeat
+    has been received within HEARTBEAT_TIMEOUT seconds.
+    &quot;&quot;&quot;
+    now = datetime.utcnow()
+    for worker_id, record in heartbeats.items():
+        last_seen = record.get(&quot;last_seen&quot;)
+        if last_seen and (now - last_seen).total_seconds() &gt; HEARTBEAT_TIMEOUT:
+            record[&quot;status&quot;] = &quot;DISCONNECTED&quot;
+            storage.put(f&quot;/nodes/{worker_id}/status&quot;, &quot;DISCONNECTED&quot;)
+            # Instead of just updating status, mark the node as dead
+            storage.mark_node_dead(worker_id)
+        else:
+            record[&quot;status&quot;] = &quot;HEALTHY&quot;
+            storage.put(f&quot;/nodes/{worker_id}/status&quot;, &quot;HEALTHY&quot;)
+
+@app.get(&quot;/workers/alive&quot;)
+def get_alive_workers():
+    &quot;&quot;&quot;Get all workers that are currently healthy.&quot;&quot;&quot;
+    evaluate_heartbeats()
+    alive = {wid: rec for wid, rec in heartbeats.items() if rec[&quot;status&quot;] == &quot;HEALTHY&quot;}
+    return {&quot;alive_workers&quot;: alive}
+
+@app.get(&quot;/workers/dead&quot;)
+def get_dead_workers():
+    &quot;&quot;&quot;Get all workers that are currently disconnected.&quot;&quot;&quot;
+    evaluate_heartbeats()
+    dead = {wid: rec for wid, rec in heartbeats.items() if rec[&quot;status&quot;] == &quot;DISCONNECTED&quot;}
+    return {&quot;dead_workers&quot;: dead}
+
+@app.post(&quot;/workers/mark-dead&quot;)
+def mark_worker_dead(worker_id: str):
+    &quot;&quot;&quot;
+    Manually mark a worker node as dead and remove its data from etcd.
+    &quot;&quot;&quot;
+    if worker_id not in heartbeats:
+        raise HTTPException(status_code=404, detail=f&quot;Worker {worker_id} not found&quot;)
+
+    # Update both etcd and in-memory status
+    if storage.mark_node_dead(worker_id):
+        heartbeats[worker_id][&quot;status&quot;] = &quot;DISCONNECTED&quot;
+        heartbeats[worker_id][&quot;last_seen&quot;] = datetime.utcnow() - timedelta(seconds=HEARTBEAT_TIMEOUT + 1)
+        return {&quot;message&quot;: f&quot;Worker {worker_id} marked as dead&quot;}
+    else:
+        raise HTTPException(status_code=500, detail=&quot;Failed to mark node as dead&quot;)
+
+def heartbeat_monitor_loop():
+    &quot;&quot;&quot;
+    Background thread that periodically evaluates node heartbeats.
+    &quot;&quot;&quot;
+    while True:
+        evaluate_heartbeats()
+        # time.sleep(HEARTBEAT_TIMEOUT / 2)
+        time.sleep(5)
+
+if __name__ == &quot;__main__&quot;:
+    host = os.environ.get(&quot;HOST&quot;, &quot;0.0.0.0&quot;)
+    port = int(os.environ.get(&quot;PORT&quot;, 80003))
+    storage_type = os.environ.get(&quot;STORAGE&quot;, &quot;etcd&quot;)
+
+    # Use the VIP for etcd connections
+    cp_ip = os.environ.get(&quot;CP_IP&quot;, &quot;localhost&quot;)
+    etcd_port = 2379
+
+    print(f&quot;Using control plane IP: {cp_ip} for etcd connection&quot;)
+    connect_to_storage(storage_type, cp_ip, etcd_port)
+    threading.Thread(target=heartbeat_monitor_loop, daemon=True).start()
+
+    print(f&quot;Starting server on {host}:{port}&quot;)
+    uvicorn.run(app, host=host, port=port)
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

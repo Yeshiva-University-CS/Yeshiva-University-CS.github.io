@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Distributed-Secrets-Vault</a> / <span>api.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="api.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="distributed-secrets-vault-api-reference">Distributed Secrets Vault API Reference</h1>
+<p>The DSV API provides endpoints to securely create, retrieve, update, and delete secret shards.</p>
+<p>This API is intended for use when making a client to communicate with the DSV cluster. See the <a href="../../DSVClient/index.html">DSV Client</a> for a ready-made client for users to interact with the DSV system.</p>
+<blockquote>
+<p>[!NOTE]
+All requests are routed through the Traefik ingress gateway and handled by a DSV Worker acting as a Coordinating Node.</p>
+</blockquote>
+<h2 id="base-url">Base URL</h2>
+<p>All endpoints are relative to the <code>/api/v1/secrets</code> path.</p>
+<hr>
+<h2 id="endpoints">Endpoints</h2>
+<h3 id="1-create-a-secret">1. Create a Secret</h3>
+<p>Creates a new secret and distributes its shards across the cluster.</p>
+<p><strong>POST</strong> <code>/api/v1/secrets</code></p>
+<p><strong>Request Body</strong> (application/json):</p>
+<pre><code class="language-json">{
+  &quot;user&quot;: &quot;string&quot;,
+  &quot;secretName&quot;: &quot;string&quot;,
+  &quot;secretValue&quot;: &quot;string&quot;
+}
+</code></pre>
+<p><strong>Responses:</strong>
+- <code>200 OK</code>: Secret created successfully. Returns the version number.
+- <code>409 Conflict</code>: A secret with this name already exists for the user, or a concurrent create request arrived first.
+- <code>503 Service Unavailable</code>: Failed to reach quorum during the write phase.</p>
+<hr>
+<h3 id="2-update-a-secret">2. Update a Secret</h3>
+<p>Creates a new version of an existing secret. </p>
+<p><strong>PUT</strong> <code>/api/v1/secrets</code></p>
+<p><strong>Request Body</strong> (application/json):</p>
+<pre><code class="language-json">{
+  &quot;user&quot;: &quot;string&quot;,
+  &quot;secretCurrentName&quot;: &quot;string&quot;,
+  &quot;secretUpdatedValue&quot;: &quot;string&quot;
+}
+</code></pre>
+<p><strong>Responses:</strong>
+- <code>200 OK</code>: Secret updated successfully. Returns the new version number.
+- <code>404 Not Found</code>: The secret does not exist.
+- <code>409 Conflict</code>: A concurrent update arrived first. Retry required.
+- <code>503 Service Unavailable</code>: Failed to reach quorum during the write phase.</p>
+<hr>
+<h3 id="3-retrieve-latest-or-specific-version">3. Retrieve Latest or Specific Version</h3>
+<p>Retrieves the plaintext value of a secret by fetching <code>k</code> shards from the cluster and reconstructing them in memory.</p>
+<p><strong>GET</strong> <code>/api/v1/secrets/{id}</code></p>
+<p><strong>Query Parameters:</strong>
+- <code>user</code> (Required): The owner of the secret.
+- <code>version</code> (Optional): The specific historical version to retrieve. If omitted, the latest version is returned.</p>
+<p><strong>Responses:</strong>
+- <code>200 OK</code>: Returns the plaintext secret string.
+- <code>404 Not Found</code>: The secret (or specified version) does not exist.
+- <code>503 Service Unavailable</code>: Insufficient shards available to reconstruct the secret (fewer than <code>k</code> shards).</p>
+<hr>
+<h3 id="4-retrieve-all-versions">4. Retrieve All Versions</h3>
+<p>Retrieves a map of all historical versions and their plaintext values for a given secret.</p>
+<p><strong>GET</strong> <code>/api/v1/secrets/{id}/all</code></p>
+<p><strong>Query Parameters:</strong>
+- <code>user</code> (Required): The owner of the secret.</p>
+<p><strong>Responses:</strong>
+- <code>200 OK</code>: Returns a JSON map of versions to their plaintext values.
+  <code>json
+  {
+    "1": "old-value",
+    "2": "new-value"
+  }</code>
+- <code>404 Not Found</code>: The secret does not exist.
+- <code>503 Service Unavailable</code>: Insufficient shards available to reconstruct the secret.</p>
+<hr>
+<h3 id="5-delete-a-secret">5. Delete a Secret</h3>
+<p>Broadcasts a delete command to permanently remove all shards of a secret from the cluster.</p>
+<p><strong>DELETE</strong> <code>/api/v1/secrets</code></p>
+<p><strong>Request Body</strong> (application/json):</p>
+<pre><code class="language-json">{
+  &quot;user&quot;: &quot;string&quot;,
+  &quot;deleteName&quot;: &quot;string&quot;
+}
+</code></pre>
+<p><strong>Responses:</strong>
+- <code>204 No Content</code>: The secret shards were successfully deleted from at least <code>m-k+1</code> nodes.
+- <code>404 Not Found</code>: The secret does not exist.</p>
+<hr>
+<h3 id="6-process-a-env-file">6. Process a <code>.env</code> File</h3>
+<p>Processes a client-supplied <code>.env</code> file containing create, update, retrieve, and delete operations.</p>
+<p><strong>POST</strong> <code>/api/v1/secrets/env</code></p>
+<p>Each non-empty line must use:</p>
+<pre><code class="language-env">Key1=new:val
+Key2=update:val
+Key3=get
+Key4=get:2
+Key5=delete
+</code></pre>
+<p>The action must be <code>new</code>, <code>update</code>, <code>get</code>, or <code>delete</code>. <code>new</code> and <code>update</code> require a value after <code>:</code>.
+<code>get</code> retrieves the latest value; <code>get:version</code> retrieves a specific version. Retrieving all versions is not supported
+through <code>.env</code> files. <code>delete</code> only needs the key name and action. Keys must be unique within the file; duplicate keys
+fail the request before any write is attempted.</p>
+<p>Successful responses return one <code>KEY=value</code> line for each <code>new</code>, <code>update</code>, and <code>get</code> operation, in request order.
+<code>delete</code> operations return no line.</p>
+<p>Supported request formats:</p>
+<ul>
+<li><code>text/plain</code> body with <code>user</code> as a query parameter.</li>
+<li><code>multipart/form-data</code> with <code>user</code> and a <code>file</code> part.</li>
+<li><code>application/json</code> with <code>user</code> and <code>envFileContent</code> fields. The content field also accepts aliases <code>content</code>, <code>env</code>, or <code>envFile</code>.</li>
+</ul>
+<p><strong>Responses:</strong>
+- <code>200 OK</code>: The file was processed. Returns resolved <code>KEY=value</code> lines.
+- <code>400 Bad Request</code>: The file is malformed, has duplicate keys, or is missing a user.
+- <code>404 Not Found</code>: An <code>update</code>, <code>get</code>, or <code>delete</code> key does not exist.
+- <code>409 Conflict</code>: A <code>new</code> key already exists.
+- <code>503 Service Unavailable</code>: Failed to reach quorum during one of the write phases.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

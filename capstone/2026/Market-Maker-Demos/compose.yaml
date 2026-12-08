@@ -1,0 +1,54 @@
+services:
+  exchange: &default-service
+    environment:
+      - SPRING_PROFILES_ACTIVE=exchange
+    image: market-maker
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+  trading-state:
+    <<: *default-service
+    environment:
+      - SPRING_PROFILES_ACTIVE=trading-state
+    ports:
+      - "7000:7000"
+  market-maker:
+    <<: *default-service
+    environment:
+      - SPRING_PROFILES_ACTIVE=market-maker-node,production-quote-generator
+    ports: []
+    depends_on:
+      postgres:
+        condition: service_healthy
+      trading-state:
+        condition: service_healthy
+  exposure-reservation:
+    <<: *default-service
+    environment:
+      - SPRING_PROFILES_ACTIVE=exposure-reservation
+    ports: []
+    depends_on:
+      postgres:
+        condition: service_healthy
+  postgres:
+    image: postgres
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=REDACTED
+      - POSTGRES_DB=marketmaker
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d marketmaker"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s

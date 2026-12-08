@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>T2 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/T2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="T2 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/T2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../../../index.html">T2</a> / <a href="../../../../../../../../../index.html">CodeBase</a> / <a href="../../../../../../../../index.html">Java_Orchestrator_Node</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">capstone</a> / <a href="../index.html">T2</a> / <a href="index.html">backend</a> / <span>Orchestrator_Spinup.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/T2</code>, commit <code>df8d8b567232</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">108 lines · 3.5 KB · <a href="Orchestrator_Spinup.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.T2.backend;
+
+import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.Connection;
+import com.rabbitmq.client.ConnectionFactory;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.serialization.LongSerializer;
+
+import java.util.Properties;
+
+public class Orchestrator_Spinup {
+
+    public static void main(String[] args){
+        String kafkaTopicName = System.getenv(&quot;KAFKA_TOPIC_NAME&quot;);
+        String kafkaBootstrapServers = System.getenv(&quot;KAFKA_BOOTSTRAP_SERVERS&quot;);
+        String rabbitURI = System.getenv(&quot;RABBITMQ_URI&quot;);
+        String serviceQueueName = System.getenv(&quot;SERVICE_QUEUE_NAME&quot;);
+        String portfolioQueueName = System.getenv(&quot;PORTFOLIO_QUEUE_NAME&quot;);
+        String stockQueueName = System.getenv(&quot;STOCK_QUEUE_NAME&quot;);
+        String routingKeyStart = System.getenv(&quot;ROUTING_KEY_START&quot;);
+        String exchangeName = System.getenv(&quot;EXCHANGE_NAME&quot;);
+        String rabbitmq_host = System.getenv(&quot;RABBITMQ_HOST&quot;);
+        String outside_docker = System.getenv(&quot;OUTSIDE_DOCKER&quot;);
+
+        if (kafkaTopicName == null
+                || kafkaBootstrapServers == null
+                || rabbitURI == null
+                || serviceQueueName == null
+                || portfolioQueueName == null
+                || stockQueueName == null
+                || routingKeyStart == null
+                || exchangeName == null) {
+            System.out.println(&quot;Missing required arguments.&quot;);
+            System.exit(1);
+        }
+
+        // Now let&#x27;s create the RabbitMQ connection and consume messages from the Trade Service
+        ConnectionFactory connectionFactory = new ConnectionFactory();
+        try {
+            //2 producers, 3 consumers
+
+            if (outside_docker != null){
+                connectionFactory.setPort(5672);
+                connectionFactory.setHost(&quot;localhost&quot;);
+                connectionFactory.setUsername(&quot;guest&quot;);
+                connectionFactory.setPassword(&quot;guest&quot;);
+                System.out.println(&quot;Rabbit Trade-service Factory setup for outside docker&quot;);
+            } else {
+                connectionFactory.setPort(5672);
+                connectionFactory.setHost(rabbitmq_host);
+                connectionFactory.setUsername(&quot;guest&quot;);
+                connectionFactory.setPassword(&quot;guest&quot;);
+                System.out.println(&quot;Rabbit Trade-service Factory setup for inside docker&quot;);
+            }
+
+
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+            System.exit(1);
+        }
+
+        
+        //Configure Kafka producer
+        Properties kafkaProps = new Properties();
+        kafkaProps.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaBootstrapServers); // Replace with your servers
+        kafkaProps.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, LongSerializer.class.getName());
+        kafkaProps.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, TransactionDetailsSerializer.class.getName());
+
+        // Create the Kafka Producer
+        KafkaProducer&lt;Long, TransactionDetails&gt; kafkaProducer = null;// = new KafkaProducer&lt;&gt;(kafkaProps);
+
+        Orchestrator_Node node = new Orchestrator_Node(
+                connectionFactory,
+                serviceQueueName,
+                stockQueueName,
+                portfolioQueueName,
+                routingKeyStart,
+                kafkaProducer,
+                kafkaTopicName,
+                exchangeName);
+
+        node.run();
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

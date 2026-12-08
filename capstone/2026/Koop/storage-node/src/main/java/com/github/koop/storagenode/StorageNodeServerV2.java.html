@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../index.html">storage-node</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">github</a> / <a href="../index.html">koop</a> / <a href="index.html">storagenode</a> / <span>StorageNodeServerV2.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">918 lines · 39.0 KB · <a href="StorageNodeServerV2.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.storagenode;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.channels.Channels;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import com.github.koop.common.metadata.*;
+import com.github.koop.storagenode.db.*;
+import com.github.koop.storagenode.gc.ActiveReadTracker;
+import com.github.koop.storagenode.gc.BlobDeletionWorker;
+import com.github.koop.storagenode.gc.GarbageCollectorWorker;
+import com.github.koop.storagenode.gc.GossipService;
+import com.github.koop.storagenode.gc.PartitionWatermarks;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import com.github.koop.common.erasure.ErasureCoder;
+import com.github.koop.common.messages.Message;
+import com.github.koop.common.pubsub.CommitTopics;
+import com.github.koop.common.pubsub.PubSubClient;
+
+import io.javalin.Javalin;
+import io.javalin.http.Context;
+import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.util.component.LifeCycle;
+
+public class StorageNodeServerV2 {
+
+    private final int port;
+    private final String ip;
+    private final StorageNodeV2 storageNode;
+    private final MetadataClient metadataClient;
+    private final PubSubClient pubSubClient;
+    private final RepairWorkerPool repairWorkerPool;
+    private final RocksDbRepairQueue repairQueue;
+    private final Database db;
+    private final ActiveReadTracker activeReads;
+    private final PartitionWatermarks watermarks;
+    private final GossipService gossipService;
+    private final GarbageCollectorWorker gcWorker;
+    private final BlobDeletionWorker blobDeletionWorker;
+    private final ErasureCoder erasureCoder;
+
+    /** Eviction window: peers silent for longer than this are excluded from the watermark. */
+    static final long GOSSIP_STALE_AFTER_MS = 30_000L;
+    /** Frequency of outbound gossip broadcasts. */
+    static final long GOSSIP_INTERVAL_MS = 2_000L;
+    /** Frequency of background GC passes. */
+    static final long GC_INTERVAL_MS = 10_000L;
+    /** Frequency of disk reconciliation passes draining the pending-deletes queue. */
+    static final long BLOB_DELETION_INTERVAL_MS = 5_000L;
+    /** Maximum duration an active GET lease may remain open before being force-evicted. */
+    static final long ACTIVE_READ_MAX_LEASE_MS = 5L * 60L * 1000L;
+    /** Frequency of background sweeps that prune expired GET leases. */
+    static final long ACTIVE_READ_PRUNE_INTERVAL_MS = 30_000L;
+
+    private Javalin app;
+    private ErasureSetConfiguration currentEsConfig;
+    private PartitionSpreadConfiguration currentPsConfig;
+    private volatile int myShardIndex = -1;
+
+    private final Set&lt;Integer&gt; subscribedPartitions = new HashSet&lt;&gt;();
+    private final Map&lt;Integer, ExecutorService&gt; partitionExecutors = new ConcurrentHashMap&lt;&gt;();
+
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+
+    private static final Logger logger = LogManager.getLogger(StorageNodeServerV2.class);
+
+    public StorageNodeServerV2(int port, String ip, Database db, Path dir, MetadataClient metadataClient,
+                               PubSubClient pubSubClient, RocksDbRepairQueue repairQueue) {
+        this.port = port;
+        this.ip = ip;
+        this.db = db;
+        this.repairQueue = repairQueue;
+        WriteTracker writeTracker = new WriteTracker();
+        this.repairWorkerPool = new RepairWorkerPool(repairQueue, writeTracker, this::repairBlob);
+        this.storageNode = new StorageNodeV2(db, dir, writeTracker);
+        this.metadataClient = metadataClient;
+        this.pubSubClient = pubSubClient;
+        this.activeReads = new ActiveReadTracker(System::currentTimeMillis,
+                ACTIVE_READ_MAX_LEASE_MS, ACTIVE_READ_PRUNE_INTERVAL_MS);
+        this.watermarks = new PartitionWatermarks();
+        String nodeId = ip + &quot;:&quot; + port;
+        this.gossipService = new GossipService(nodeId, db, activeReads, watermarks, pubSubClient,
+                ignored -&gt; snapshotSubscribedPartitions(), GOSSIP_INTERVAL_MS);
+        this.gcWorker = new GarbageCollectorWorker(db, watermarks,
+                ignored -&gt; snapshotSubscribedPartitions(), GOSSIP_STALE_AFTER_MS, GC_INTERVAL_MS);
+        this.blobDeletionWorker = new BlobDeletionWorker(db, dir, BLOB_DELETION_INTERVAL_MS);
+        this.erasureCoder = new ErasureCoder();
+    }
+
+    public static void main(String[] args) {
+        logger.error(&quot;Starting StorageNodeServerV2...&quot;);
+        String envPort = System.getenv(&quot;APP_PORT&quot;);
+        String envDir = System.getenv(&quot;STORAGE_DIR&quot;);
+        String envIp = System.getenv(&quot;NODE_IP&quot;);
+
+        int port = (envPort != null) ? Integer.parseInt(envPort) : 8080;
+        String ip = (envIp != null) ? envIp : &quot;127.0.0.1&quot;;
+        Path storagePath = Path.of((envDir != null) ? envDir : &quot;./storage&quot;);
+
+        logger.info(&quot;Starting StorageNodeServerV2 with IP={}, port={} and storagePath={}&quot;, ip, port, storagePath);
+
+        try {
+            java.nio.file.Files.createDirectories(storagePath);
+        } catch (IOException e) {
+            logger.error(&quot;Failed to create storage directory: {}&quot;, storagePath);
+            System.exit(1);
+        }
+
+        Database db;
+        RocksDbRepairQueue repairQueue;
+        try {
+            String dbPath = storagePath.resolve(&quot;rocksdb&quot;).toString();
+            RocksDbStorageStrategy strategy = new RocksDbStorageStrategy(dbPath);
+            repairQueue = new RocksDbRepairQueue(strategy);
+            db = new Database(strategy);
+            logger.info(&quot;RocksDB opened at {}&quot;, dbPath);
+        } catch (Exception e) {
+            e.printStackTrace(System.err);
+            logger.error(&quot;Failed to open RocksDB&quot;, e);
+            System.exit(1);
+            return;
+        }
+
+        logger.info(&quot;&gt;&gt;&gt; Creating MetadataClient&quot;);
+        Map&lt;Class&lt;?&gt;, String&gt; metadataKeys = Map.of(
+                ErasureSetConfiguration.class,    &quot;erasure_set_configurations&quot;,
+                PartitionSpreadConfiguration.class, &quot;partition_spread_configurations&quot;
+        );
+        MetadataClient metadataClient = new MetadataClient(new EtcdFetcher(metadataKeys));
+        logger.info(&quot;&gt;&gt;&gt; MetadataClient created&quot;);
+        metadataClient.start();
+        logger.info(&quot;&gt;&gt;&gt; MetadataClient started&quot;);
+
+
+        logger.info(&quot;&gt;&gt;&gt; Creating PubSubClient&quot;);
+        String kafkaBrokers = System.getenv(&quot;KAFKA_BOOTSTRAP_SERVERS&quot;);
+        PubSubClient pubSubClient;
+        if (kafkaBrokers != null &amp;&amp; !kafkaBrokers.isBlank()) {
+            logger.info(&quot;Kafka brokers found, using KafkaPubSub: {}&quot;, kafkaBrokers);
+            pubSubClient = new PubSubClient(new com.github.koop.common.pubsub.KafkaPubSub(kafkaBrokers,
+                    &quot;koop-sn-&quot; + ip + &quot;-&quot; + port));
+        } else {
+            logger.error(&quot;No KAFKA_BOOTSTRAP_SERVERS set&quot;);
+            return;
+        }
+        pubSubClient.start();
+        logger.info(&quot;&gt;&gt;&gt; PubSubClient started&quot;);
+
+
+        StorageNodeServerV2 server = new StorageNodeServerV2(port, ip, db, storagePath, metadataClient, pubSubClient, repairQueue);
+
+        Runtime.getRuntime().addShutdownHook(new Thread(() -&gt; {
+            logger.info(&quot;Shutting down server...&quot;);
+            server.stop();
+            try {
+                db.close();
+            } catch (Exception e) {
+                logger.error(&quot;Failed to close database&quot;, e);
+            }
+        }));
+
+        server.start();
+    }
+
+    private synchronized Set&lt;Integer&gt; snapshotSubscribedPartitions() {
+        return Set.copyOf(subscribedPartitions);
+    }
+
+    private synchronized void updateSubscriptions() {
+        if (currentEsConfig == null || currentPsConfig == null) {
+            return;
+        }
+
+        Set&lt;Integer&gt; myErasureSetIds = new HashSet&lt;&gt;();
+        int newShardIndex = -1;
+
+        for (ErasureSetConfiguration.ErasureSet es : currentEsConfig.getErasureSets()) {
+            List&lt;ErasureSetConfiguration.Machine&gt; machines = es.getMachines();
+            for (int i = 0; i &lt; machines.size(); i++) {
+                ErasureSetConfiguration.Machine machine = machines.get(i);
+                if (machine.getIp().equals(this.ip) &amp;&amp; machine.getPort() == app.port()) {
+                    myErasureSetIds.add(es.getNumber());
+                    newShardIndex = i;
+                    break;
+                }
+            }
+        }
+
+        this.myShardIndex = newShardIndex;
+
+        Set&lt;Integer&gt; targetPartitions = new HashSet&lt;&gt;();
+
+        if (myErasureSetIds.isEmpty()) {
+            logger.warn(&quot;Node {}:{} not found in any Erasure Set. Dropping all partition subscriptions.&quot;, this.ip,
+                    app.port());
+        } else {
+            for (PartitionSpreadConfiguration.PartitionSpread spread : currentPsConfig.getPartitionSpread()) {
+                if (myErasureSetIds.contains(spread.getErasureSet())) {
+                    targetPartitions.addAll(spread.getPartitions());
+                }
+            }
+        }
+
+        Set&lt;Integer&gt; toDrop = new HashSet&lt;&gt;(subscribedPartitions);
+        toDrop.removeAll(targetPartitions);
+
+        for (Integer partition : toDrop) {
+            String topic = &quot;partition-&quot; + partition;
+            logger.info(&quot;Node unassigned from partition {}. Dropping subscription for topic: {}&quot;, partition, topic);
+            pubSubClient.drop(topic);
+            watermarks.forgetPartition(partition);
+            subscribedPartitions.remove(partition);
+
+            ExecutorService executor = partitionExecutors.remove(partition);
+            if (executor != null) {
+                executor.shutdown();
+                try {
+                    if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                        executor.shutdownNow();
+                    }
+                } catch (InterruptedException e) {
+                    executor.shutdownNow();
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+
+        Set&lt;Integer&gt; toAdd = new HashSet&lt;&gt;(targetPartitions);
+        toAdd.removeAll(subscribedPartitions);
+
+        for (Integer partition : toAdd) {
+            String topic = CommitTopics.forPartition(partition);
+            logger.info(&quot;Node assigned to partition {}. Subscribing to topic: {}&quot;,
+                    partition, topic);
+
+            ExecutorService partitionExecutor = Executors.newSingleThreadExecutor(
+                    Thread.ofVirtual().name(&quot;partition-&quot; + partition + &quot;-&quot;).factory());
+            partitionExecutors.put(partition, partitionExecutor);
+
+            pubSubClient.sub(topic,(incomingTopic, offset, messageBytes) -&gt; {
+                partitionExecutor.submit(() -&gt; {
+                    try {
+                        Message message = Message.deserializeMessage(messageBytes);
+                        processSequencerMessage(partition, message, offset);
+                    } catch (Exception e) {
+                        logger.error(&quot;Failed to deserialize or process message on topic {} at offset {}&quot;, incomingTopic,
+                                offset, e);
+                    }
+                });
+            });
+
+            subscribedPartitions.add(partition);
+        }
+    }
+
+    private void handlePut(Context ctx) {
+        try {
+            int partition = Integer.parseInt(ctx.pathParam(&quot;partition&quot;));
+            String bucket = ctx.pathParam(&quot;bucket&quot;);
+            String key = ctx.pathParam(&quot;key&quot;);
+            String fullKey = bucket + &quot;/&quot; + key;
+            String requestId = ctx.queryParam(&quot;requestId&quot;);
+
+            logger.debug(&quot;Received PUT request: partition={} fullKey={} requestId={}&quot;, partition, fullKey,
+                    requestId);
+
+            if (requestId == null || requestId.isBlank()) {
+                ctx.status(400).result(&quot;Missing requestId parameter&quot;);
+                return;
+            }
+
+            storageNode.store(partition, fullKey, requestId, Channels.newChannel(ctx.bodyInputStream()));
+
+            ctx.status(200).result(&quot;OK&quot;);
+            logger.debug(&quot;PUT (Uncommitted) partition={} fullKey={} requestId={}&quot;, partition, fullKey, requestId);
+        } catch (Exception e) {
+            logger.error(&quot;Error handling PUT partition={} key={} requestId={}&quot;,
+                    ctx.pathParam(&quot;partition&quot;),
+                    ctx.pathParam(&quot;bucket&quot;) + &quot;/&quot; + ctx.pathParam(&quot;key&quot;),
+                    ctx.queryParam(&quot;requestId&quot;), e);
+            ctx.status(500).result(&quot;ERROR&quot;);
+        }
+    }
+
+    private void handleGet(Context ctx) {
+        try {
+            int urlPartition = Integer.parseInt(ctx.pathParam(&quot;partition&quot;));
+            String bucket = ctx.pathParam(&quot;bucket&quot;);
+            String key = ctx.pathParam(&quot;key&quot;);
+            String fullKey = bucket + &quot;/&quot; + key;
+
+            String versionParam = ctx.queryParam(&quot;version&quot;);
+            long targetVersion = -1;
+
+            if (versionParam != null &amp;&amp; !versionParam.isBlank()) {
+                try {
+                    targetVersion = Long.parseLong(versionParam);
+                } catch (NumberFormatException e) {
+                    ctx.status(400).result(&quot;Invalid version parameter&quot;);
+                    return;
+                }
+            }
+
+            // Look up the object&#x27;s metadata first to determine its assigned partition
+            // (per the gossip-GC contract — the URL partition is advisory only).
+            Optional&lt;Metadata&gt; metaOpt = db.getItem(fullKey);
+            if (metaOpt.isEmpty()) {
+                ctx.status(404).result(&quot;NOT_FOUND&quot;);
+                logger.debug(&quot;GET urlPartition={} fullKey={} not found&quot;, urlPartition, fullKey);
+                return;
+            }
+            Metadata meta = metaOpt.get();
+            int partition = meta.partition();
+
+            long readSeq;
+            if (targetVersion &gt;= 0) {
+                // Validate before pinning: an unchecked targetVersion lets a client
+                // hold the watermark down on an arbitrarily-low seqNum (e.g. 0)
+                // by just keeping the socket open. Refuse versions that don&#x27;t
+                // exist in metadata so the lease tracks a real version.
+                final long finalTargetVersion = targetVersion;
+                boolean exists = meta.versions().stream()
+                        .anyMatch(v -&gt; v.sequenceNumber() == finalTargetVersion);
+                if (!exists) {
+                    ctx.status(404).result(&quot;NOT_FOUND&quot;);
+                    logger.debug(&quot;GET partition={} fullKey={} targetVersion={} no such version&quot;,
+                            partition, fullKey, targetVersion);
+                    return;
+                }
+                readSeq = targetVersion;
+            } else if (!meta.versions().isEmpty()) {
+                readSeq = meta.versions().get(meta.versions().size() - 1).sequenceNumber();
+            } else {
+                ctx.status(404).result(&quot;NOT_FOUND&quot;);
+                return;
+            }
+
+            logger.debug(&quot;GET partition={} fullKey={} targetVersion={} readSeq={}&quot;,
+                    partition, fullKey, targetVersion, readSeq);
+
+            try (ActiveReadTracker.Handle ignored = activeReads.begin(partition, readSeq)) {
+            Optional&lt;StorageNodeV2.GetObjectResponse&gt; dataOpt = storageNode.retrieve(fullKey, targetVersion);
+
+            if (dataOpt.isPresent()) {
+                StorageNodeV2.GetObjectResponse response = dataOpt.get();
+
+                long responseSequenceNumber;
+                long logicalSize = -1;
+                String typeHeader;
+
+                if (response instanceof StorageNodeV2.FileObject fo) {
+                    responseSequenceNumber = fo.version().sequenceNumber();
+                    logicalSize = fo.version().size();
+                    typeHeader = &quot;BLOB&quot;;
+                } else if (response instanceof StorageNodeV2.MultipartData md) {
+                    responseSequenceNumber = md.version().sequenceNumber();
+                    logicalSize = md.version().size();
+                    typeHeader = &quot;MULTIPART&quot;;
+                } else {
+                    responseSequenceNumber = ((StorageNodeV2.Tombstone) response).version().sequenceNumber();
+                    typeHeader = &quot;TOMBSTONE&quot;;
+                }
+
+                ctx.header(&quot;X-Koop-Version&quot;, String.valueOf(responseSequenceNumber));
+                ctx.header(&quot;X-Koop-Type&quot;, typeHeader);
+
+                if (logicalSize &gt;= 0) {
+                    ctx.header(&quot;X-Koop-Size&quot;, String.valueOf(logicalSize));
+                }
+
+                if (response instanceof StorageNodeV2.FileObject fo) {
+                    var fc = fo.data();
+                    ctx.status(200)
+                            .header(&quot;Content-Type&quot;, &quot;application/octet-stream&quot;)
+                            .header(&quot;Content-Length&quot;, String.valueOf(fc.size()));
+
+                    var outputChannel = Channels.newChannel(ctx.res().getOutputStream());
+                    long physicalSize = fc.size();
+                    logger.debug(&quot;GET partition={} fullKey={} version={} streaming {} bytes&quot;, partition, fullKey,
+                            responseSequenceNumber, physicalSize);
+                    long position = 0L;
+                    while (position &lt; physicalSize) {
+                        long transferred = fc.transferTo(position, physicalSize - position, outputChannel);
+                        if (transferred &lt;= 0) {
+                            break;
+                        }
+                        position += transferred;
+                    }
+                    fo.close();
+                    logger.debug(&quot;GET partition={} fullKey={} version={} streamed {} bytes&quot;, partition, fullKey,
+                            responseSequenceNumber, physicalSize);
+
+                } else if (response instanceof StorageNodeV2.MultipartData md) {
+                    ctx.status(200)
+                            .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                            .json(md.version().chunks());
+                    logger.debug(&quot;GET partition={} fullKey={} version={} returned multipart chunks in body&quot;, partition, fullKey,
+                            responseSequenceNumber);
+
+                } else if (response instanceof StorageNodeV2.Tombstone) {
+                    ctx.status(200).result(&quot;&quot;);
+                    logger.debug(&quot;GET partition={} fullKey={} version={} hit tombstone&quot;, partition, fullKey,
+                            responseSequenceNumber);
+                }
+            } else {
+                ctx.status(404).result(&quot;NOT_FOUND&quot;);
+                logger.debug(&quot;GET partition={} fullKey={} targetVersion={} not found&quot;, partition, fullKey, targetVersion);
+            }
+            }
+        } catch (Exception e) {
+            logger.error(&quot;Error handling GET partition={} key={} version={}&quot;,
+                    ctx.pathParam(&quot;partition&quot;),
+                    ctx.pathParam(&quot;bucket&quot;) + &quot;/&quot; + ctx.pathParam(&quot;key&quot;),
+                    ctx.queryParam(&quot;version&quot;), e);
+            ctx.status(500).result(&quot;ERROR&quot;);
+        }
+    }
+
+    private void handleHeadObject(Context ctx) {
+        try {
+            String bucket = ctx.pathParam(&quot;bucket&quot;);
+            String key = ctx.pathParam(&quot;key&quot;);
+            String fullKey = bucket + &quot;/&quot; + key;
+
+            Optional&lt;Metadata&gt; metaOpt = db.getItem(fullKey);
+            if (metaOpt.isEmpty() || metaOpt.get().versions().isEmpty()) {
+                ctx.status(404);
+                return;
+            }
+
+            FileVersion latest = metaOpt.get().versions().get(metaOpt.get().versions().size() - 1);
+            String typeHeader;
+            long logicalSize = -1;
+
+            if (latest instanceof RegularFileVersion r) {
+                typeHeader = &quot;BLOB&quot;;
+                logicalSize = r.size();
+            } else if (latest instanceof MultipartFileVersion m) {
+                typeHeader = &quot;MULTIPART&quot;;
+                logicalSize = m.size();
+            } else {
+                typeHeader = &quot;TOMBSTONE&quot;;
+            }
+
+            ctx.header(&quot;X-Koop-Version&quot;, String.valueOf(latest.sequenceNumber()));
+            ctx.header(&quot;X-Koop-Type&quot;, typeHeader);
+            if (logicalSize &gt;= 0) {
+                ctx.header(&quot;X-Koop-Size&quot;, String.valueOf(logicalSize));
+            }
+            ctx.status(200);
+        } catch (Exception e) {
+            logger.error(&quot;Error handling HEAD object key={}&quot;,
+                    ctx.pathParam(&quot;bucket&quot;) + &quot;/&quot; + ctx.pathParam(&quot;key&quot;), e);
+            ctx.status(500);
+        }
+    }
+
+    public void processSequencerMessage(int partition, Message message, long seqNumber) {
+        logger.trace(&quot;processSequencerMessage: partition={} seqNumber={} type={}&quot;, partition, seqNumber,
+                message.getClass().getSimpleName());
+        try {
+            String requestId = null;
+            String callbackHost = message.sender().getHostString();
+            int callbackPort = message.sender().getPort();
+            String callbackAddress = &quot;http://&quot; + callbackHost + &quot;:&quot; + callbackPort;
+
+            switch (message) {
+                case Message.FileCommitMessage m -&gt; {
+                    String fullKey = buildKey(m.bucket(), m.key());
+                    boolean materialized = storageNode.commit(partition, fullKey, m.requestID(), seqNumber, m.size());
+                    if (!materialized) {
+                        logger.warn(&quot;Shard missing at commit for key={} seqNumber={} requestId={} — enqueuing repair&quot;,
+                                fullKey, seqNumber, m.requestID());
+                        repairQueue.enqueue(new RepairOperation(fullKey, seqNumber, m.requestID()));
+                    }
+                    requestId = m.requestID();
+                    logger.info(&quot;Committed file: partition={} key={} seqNumber={} requestId={} materialized={}&quot;,
+                            partition, fullKey, seqNumber, requestId, materialized);
+                }
+                case Message.MultipartCommitMessage m -&gt; {
+                    String fullKey = buildKey(m.bucket(), m.key());
+                    storageNode.multipartCommit(partition, fullKey, seqNumber, m.chunks(), m.size());
+                    requestId = m.requestID();
+                    logger.info(&quot;Committed multipart file: partition={} key={} seqNumber={} requestId={} chunks={}&quot;,
+                            partition, fullKey, seqNumber, requestId, m.chunks().size());
+                }
+                case Message.DeleteMessage m -&gt; {
+                    String fullKey = buildKey(m.bucket(), m.key());
+                    storageNode.delete(partition, fullKey, seqNumber);
+                    requestId = m.requestID();
+                    logger.info(&quot;Deleted file (Tombstone): partition={} key={} seqNumber={} requestId={}&quot;,
+                            partition, fullKey, seqNumber, requestId);
+                }
+                case Message.CreateBucketMessage m -&gt; {
+                    storageNode.createBucket(partition, m.bucket(), seqNumber);
+                    requestId = m.requestID();
+                    logger.info(&quot;Created bucket: partition={} bucket={} seqNumber={} requestId={}&quot;,
+                            partition, m.bucket(), seqNumber, requestId);
+                }
+                case Message.DeleteBucketMessage m -&gt; {
+                    storageNode.deleteBucket(partition, m.bucket(), seqNumber);
+                    requestId = m.requestID();
+                    logger.info(&quot;Deleted bucket: partition={} bucket={} seqNumber={} requestId={}&quot;,
+                            partition, m.bucket(), seqNumber, requestId);
+                }
+            }
+
+            logger.trace(&quot;Sending ACK: requestId={} callbackAddress={}&quot;, requestId, callbackAddress);
+            sendAck(callbackAddress, requestId);
+
+        } catch (Exception e) {
+            logger.error(&quot;Failed to process sequencer message: partition={} seqNumber={} type={}&quot;, partition, seqNumber,
+                    message.getClass().getSimpleName(), e);
+        }
+    }
+
+    private void repairBlob(RepairOperation operation) {
+        String blobKey = operation.blobKey();
+        long seqOffset = operation.seqOffset();
+
+        logger.info(&quot;Starting repair: key={}, seqOffset={}&quot;, blobKey, seqOffset);
+
+        if (currentEsConfig == null || currentPsConfig == null) {
+            logger.warn(&quot;Repair skipped: metadata config not yet available for key={}&quot;, blobKey);
+            return;
+        }
+
+        ErasureRouting routing = new ErasureRouting(currentPsConfig, currentEsConfig);
+
+        var partitionOpt = routing.getPartition(blobKey);
+        if (partitionOpt.isEmpty()) {
+            logger.error(&quot;Repair failed: cannot determine partition for key={}&quot;, blobKey);
+            return;
+        }
+        int partition = partitionOpt.getAsInt();
+
+        var esOpt = routing.getErasureSet(partition);
+        if (esOpt.isEmpty()) {
+            logger.error(&quot;Repair failed: no erasure set for partition={} key={}&quot;, partition, blobKey);
+            return;
+        }
+        ErasureSetConfiguration.ErasureSet es = esOpt.get();
+        List&lt;ErasureSetConfiguration.Machine&gt; machines = es.getMachines();
+        int n = es.getN();
+        int m = es.getM();
+
+        int myIndex = this.myShardIndex;
+        if (myIndex == -1) {
+            logger.error(&quot;Repair failed: this node {}:{} not found in erasure set {} for key={}&quot;,
+                    this.ip, app.port(), es.getNumber(), blobKey);
+            return;
+        }
+
+        InputStream[] shardStreams = new InputStream[n];
+        boolean[] present = new boolean[n];
+
+        List&lt;Callable&lt;ShardFetchResult&gt;&gt; fetchTasks = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; n; i++) {
+            if (i == myIndex) continue;
+            final int idx = i;
+            ErasureSetConfiguration.Machine peer = machines.get(i);
+            fetchTasks.add(() -&gt; fetchShardFromPeer(peer, partition, blobKey, seqOffset, idx));
+        }
+
+        ExecutorService fetchExecutor = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            var futures = fetchExecutor.invokeAll(fetchTasks, 30, TimeUnit.SECONDS);
+            int fetched = 0;
+            for (var future : futures) {
+                try {
+                    ShardFetchResult result = future.get();
+                    if (result != null &amp;&amp; result.data != null) {
+                        shardStreams[result.nodeIndex] = result.data;
+                        present[result.nodeIndex] = true;
+                        fetched++;
+                    }
+                } catch (Exception e) {
+                    logger.debug(&quot;Failed to get shard fetch result&quot;, e);
+                }
+            }
+
+            if (fetched &lt; m) {
+                logger.error(&quot;Repair failed: only {}/{} shards fetched for key={}&quot;, fetched, m, blobKey);
+                return;
+            }
+
+            try (InputStream reconstructed = erasureCoder.reconstruct(shardStreams, present, m, n)) {
+                byte[] fullData = reconstructed.readAllBytes();
+
+                InputStream[] resharded = erasureCoder.shard(
+                        new java.io.ByteArrayInputStream(fullData),
+                        fullData.length, m, n);
+
+                byte[] ourShard = resharded[myIndex].readAllBytes();
+
+                storageNode.store(partition, blobKey, operation.requestId(),
+                        Channels.newChannel(new java.io.ByteArrayInputStream(ourShard)));
+
+                logger.info(&quot;Repair succeeded: key={}, seqOffset={}, shard index={}, {} bytes written&quot;,
+                        blobKey, seqOffset, myIndex, ourShard.length);
+            }
+        } catch (Exception e) {
+            logger.error(&quot;Repair failed for key={}: {}&quot;, blobKey, e.getMessage(), e);
+        } finally {
+            fetchExecutor.shutdownNow();
+            for (InputStream is : shardStreams) {
+                if (is != null) {
+                    try { is.close(); } catch (IOException ignored) {}
+                }
+            }
+        }
+    }
+
+    private record ShardFetchResult(int nodeIndex, InputStream data) {}
+
+    private ShardFetchResult fetchShardFromPeer(ErasureSetConfiguration.Machine peer,
+                                                int partition, String blobKey, long seqOffset, int nodeIndex) {
+        try {
+            URI uri = new URI(&quot;http&quot;, null, peer.getIp(), peer.getPort(),
+                    &quot;/store/&quot; + partition + &quot;/&quot; + blobKey, &quot;version=&quot; + seqOffset, null);
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(uri)
+                    .GET()
+                    .timeout(Duration.ofSeconds(10))
+                    .build();
+
+            HttpResponse&lt;InputStream&gt; response = httpClient.send(request,
+                    HttpResponse.BodyHandlers.ofInputStream());
+
+            if (response.statusCode() == 200) {
+                String type = response.headers().firstValue(&quot;X-Koop-Type&quot;).orElse(&quot;BLOB&quot;);
+                if (&quot;BLOB&quot;.equals(type)) {
+                    logger.debug(&quot;Fetched shard {} from peer {}:{} for key={}&quot;,
+                            nodeIndex, peer.getIp(), peer.getPort(), blobKey);
+                    return new ShardFetchResult(nodeIndex, response.body());
+                }
+            }
+            logger.debug(&quot;Peer {}:{} returned status {} for key={}&quot;,
+                    peer.getIp(), peer.getPort(), response.statusCode(), blobKey);
+        } catch (Exception e) {
+            logger.debug(&quot;Failed to fetch shard from peer {}:{} for key={}: {}&quot;,
+                    peer.getIp(), peer.getPort(), blobKey, e.getMessage());
+        }
+        return null;
+    }
+
+    private void sendAck(String callbackAddress, String requestId) {
+        if (callbackAddress == null || callbackAddress.isBlank() || requestId == null || requestId.isBlank()) {
+            return;
+        }
+
+        try {
+            String baseUrl = callbackAddress.endsWith(&quot;/&quot;) ?
+                    callbackAddress.substring(0, callbackAddress.length() - 1) : callbackAddress;
+            String url = baseUrl + &quot;/ack/&quot; + requestId;
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .POST(HttpRequest.BodyPublishers.noBody())
+                    .build();
+
+            httpClient.sendAsync(request, HttpResponse.BodyHandlers.discarding())
+                    .thenAccept(res -&gt; {
+                        if (res.statusCode() &gt;= 200 &amp;&amp; res.statusCode() &lt; 300) {
+                            logger.debug(&quot;Successfully sent ACK for requestId: {} to {}&quot;, requestId, url);
+                        } else {
+                            logger.warn(&quot;Received non-2xx status {} when sending ACK for requestId: {} to {}&quot;,
+                                    res.statusCode(), requestId, url);
+                        }
+                    })
+                    .exceptionally(ex -&gt; {
+                        logger.error(&quot;Network error while sending ACK for requestId: {} to {}&quot;, requestId, url, ex);
+                        return null;
+                    });
+        } catch (IllegalArgumentException e) {
+            logger.error(&quot;Invalid callback URL format: {} for requestId: {}&quot;, callbackAddress, requestId, e);
+        }
+    }
+
+    private String buildKey(String bucket, String key) {
+        if (bucket == null || bucket.isEmpty())
+            return key;
+        return bucket + &quot;/&quot; + key;
+    }
+
+    // ─── Bucket query handlers ────────────────────────────────────────────────
+
+    private void handleListBuckets(Context ctx) {
+        logger.trace(&quot;GET /buckets&quot;);
+        try {
+            List&lt;String&gt; names;
+            try (var stream = db.listBuckets()) {
+                names = stream.map(com.github.koop.storagenode.db.Bucket::key).toList();
+            }
+            logger.trace(&quot;GET /buckets - returning {} buckets&quot;, names.size());
+            ctx.status(200).json(names);
+        } catch (Exception e) {
+            logger.error(&quot;Error handling GET /buckets&quot;, e);
+            ctx.status(500).result(&quot;ERROR&quot;);
+        }
+    }
+
+    private void handleHeadBucket(Context ctx) {
+        try {
+            String bucketName = ctx.pathParam(&quot;bucket&quot;);
+            logger.trace(&quot;HEAD /bucket/{}&quot;, bucketName);
+            Optional&lt;Bucket&gt; bucketOpt = storageNode.getBucket(bucketName);
+
+            if (bucketOpt.isPresent()) {
+                Bucket bucket = bucketOpt.get();
+                // Attach the sequence number so StorageWorker can resolve tie-breakers
+                ctx.header(&quot;X-Bucket-Version&quot;, String.valueOf(bucket.sequenceNumber()));
+
+                if (bucket.deleted()) {
+                    ctx.status(410); // Explicitly tombstoned
+                } else {
+                    ctx.status(200); // Active
+                }
+            } else {
+                ctx.status(404); // Never existed
+            }
+        } catch (Exception e) {
+            logger.error(&quot;Error handling HEAD /bucket/{}&quot;, ctx.pathParam(&quot;bucket&quot;), e);
+            ctx.status(500);
+        }
+    }
+
+    private void handleListObjects(Context ctx) {
+        try {
+            String bucket = ctx.pathParam(&quot;bucket&quot;);
+            String prefix = ctx.queryParam(&quot;prefix&quot;);
+            String maxKeysParam = ctx.queryParam(&quot;maxKeys&quot;);
+            int maxKeys = (maxKeysParam != null) ? Integer.parseInt(maxKeysParam) : 1000;
+            logger.trace(&quot;GET /bucket/{} prefix={} maxKeys={}&quot;, bucket, prefix, maxKeys);
+
+            if (maxKeys &lt; 0) {
+                ctx.status(400).result(&quot;maxKeys must be non-negative&quot;);
+                return;
+            }
+
+            // Don&#x27;t check bucketExists here: bucket metadata lives on the single partition
+            // the bucket name hashes to, while object metadata is distributed across every
+            // partition. A node serving this listing usually owns object partitions that
+            // are NOT the bucket&#x27;s metadata partition, so the local check would 404 even
+            // though objects exist. Bucket existence is enforced at the gateway.
+            String scanPrefix = bucket + &quot;/&quot;;
+            if (prefix != null &amp;&amp; !prefix.isEmpty()) {
+                scanPrefix = bucket + &quot;/&quot; + prefix;
+            }
+
+            List&lt;Map&lt;String, Object&gt;&gt; items;
+            try (var stream = storageNode.listItemsInBucket(scanPrefix)) {
+                items = stream
+                        .filter(m -&gt; {
+                            var versions = m.versions();
+                            if (versions == null || versions.isEmpty()) return false;
+
+                            // Filter out tombstones
+                            if (versions.getLast() instanceof TombstoneFileVersion) return false;
+
+                            // Filter out internal multipart chunk objects.
+                            // MultipartUploadSession prefixes chunk keys with &quot;__mpu__:&quot;
+                            if (m.key().contains(&quot;/__mpu__:&quot;)) {
+                                return false;
+                            }
+
+                            return true;
+                        })
+                        .limit(maxKeys)
+                        .map(m -&gt; Map.&lt;String, Object&gt;of(
+                                &quot;key&quot;, m.key(),
+                                &quot;size&quot;, m.versions().getLast().size(),
+                                &quot;lastModified&quot;, &quot;1970-01-01T00:00:00.000Z&quot;
+                        ))
+                        .toList();
+            }
+
+            ctx.status(200).json(items);
+        } catch (NumberFormatException e) {
+            ctx.status(400).result(&quot;Invalid maxKeys parameter&quot;);
+        } catch (Exception e) {
+            logger.error(&quot;Error handling GET /bucket/{} prefix={}&quot;, ctx.pathParam(&quot;bucket&quot;), ctx.queryParam(&quot;prefix&quot;), e);
+            ctx.status(500);
+        }
+    }
+
+    public void start() {
+        repairWorkerPool.start();
+        activeReads.start();
+        gossipService.start();
+        gcWorker.start();
+        blobDeletionWorker.start();
+
+        app = Javalin.create(config -&gt; {
+            config.concurrency.useVirtualThreads = true;
+            config.startup.showJavalinBanner = false;
+            config.http.maxRequestSize = 100_000_000L;
+            config.http.asyncTimeout = 0;
+            config.jetty.modifyServer(server -&gt; server.addEventListener(new LifeCycle.Listener() {
+                @Override
+                public void lifeCycleStarting(LifeCycle event) {
+                    for (var c : server.getConnectors()) {
+                        if (c instanceof ServerConnector sc) sc.setIdleTimeout(0);
+                    }
+                }
+            }));
+
+            config.routes.put(&quot;/store/{partition}/{bucket}/&lt;key&gt;&quot;, this::handlePut);
+            config.routes.get(&quot;/store/{partition}/{bucket}/&lt;key&gt;&quot;, this::handleGet);
+            config.routes.head(&quot;/store/{partition}/{bucket}/&lt;key&gt;&quot;, this::handleHeadObject);
+
+            config.routes.get(&quot;/buckets&quot;, this::handleListBuckets);
+            config.routes.head(&quot;/bucket/{bucket}&quot;, this::handleHeadBucket);
+            config.routes.get(&quot;/bucket/{bucket}&quot;, this::handleListObjects);
+
+            config.routes.get(&quot;/health&quot;, ctx -&gt; ctx.status(200).result(&quot;OK&quot;));
+        });
+
+        app.start(port);
+        logger.info(&quot;StorageNodeServerV2 started on port {}&quot;, app.port());
+
+        if (metadataClient != null) {
+            metadataClient.listen(ErasureSetConfiguration.class, (prev, current) -&gt; {
+                this.currentEsConfig = current;
+                updateSubscriptions();
+            });
+
+            metadataClient.listen(PartitionSpreadConfiguration.class, (prev, current) -&gt; {
+                this.currentPsConfig = current;
+                updateSubscriptions();
+            });
+
+            try {
+                this.currentEsConfig = metadataClient.waitFor(ErasureSetConfiguration.class, 30, TimeUnit.SECONDS);
+                this.currentPsConfig = metadataClient.waitFor(PartitionSpreadConfiguration.class, 30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                logger.warn(&quot;Interrupted while waiting for initial metadata&quot;);
+            }
+
+            updateSubscriptions();
+        }
+    }
+
+    public void stop() {
+        if (app != null) {
+            app.stop();
+        }
+
+        repairWorkerPool.shutdown();
+        activeReads.stop();
+        gossipService.stop();
+        gcWorker.stop();
+        blobDeletionWorker.stop();
+
+        partitionExecutors.values().forEach(ExecutorService::shutdownNow);
+        partitionExecutors.clear();
+
+        erasureCoder.shutdown();
+
+        logger.info(&quot;StorageNodeServerV2 stopped&quot;);
+    }
+
+    public int port() {
+        return app != null ? app.port() : port;
+    }
+
+    int repairPendingCount() {
+        return repairWorkerPool.pendingCount();
+    }
+
+    /** Test hook: expose the active read tracker. */
+    public ActiveReadTracker activeReadTracker() {
+        return activeReads;
+    }
+
+    /** Test hook: expose the watermark store. */
+    public PartitionWatermarks partitionWatermarks() {
+        return watermarks;
+    }
+
+    /** Test hook: expose the gossip service. */
+    public GossipService gossipService() {
+        return gossipService;
+    }
+
+    /** Test hook: expose the GC worker. */
+    public GarbageCollectorWorker gcWorker() {
+        return gcWorker;
+    }
+
+    /** Test hook: expose the disk-reconciliation worker. */
+    public BlobDeletionWorker blobDeletionWorker() {
+        return blobDeletionWorker;
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">Koop</a> / <a href="../index.html">docs</a> / <a href="index.html">archive</a> / <span>messy-everything-doc.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="messy-everything-doc.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="the-full-flushed-out-idea">The Full Flushed Out Idea</h1>
+<p>The idea flushed out:<br>
+<strong>Problem #1:</strong> Basically, we need to sequence put/delete operations. Consider the following case:</p>
+<p>1) QP #1: PUT animals/dog.jpg [data 1]<br>
+2) QP #2: PUT animals/dog.jpg [data 2]</p>
+<pre><code>Each QP sends the requests to the erasure set at the same time \- how do we ensure that the 9 or so nodes in the erasure set all end up with EITHER the shard for \[data 1\] OR \[data 2\] but not both? This is a consistency problem  
+The solution is to maintain some sequence for PUT/DELETE operations. This is where kafka comes in. One kafka partition per data partition for per-partition sequencing  
+**Problem \#2:** Repair. Forget a node being off for a day \- lets say an erasure set node experiences a network issue and misses 20 or so PUTs. When it comes back online, how does it get those puts? Kafka read  
+Therefore, I propose we use RocksDB and track metadata for each shard as follows in three tables
+</code></pre>
+<p>Table #1 - operation log<br>
+Operations \= (PUT,DELETE,CREATE_BUCKET,DELETE_BUCKET)  </p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Sequence Number</th>
+<th style="text-align: left;">Key</th>
+<th style="text-align: left;">Operation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">98</td>
+<td style="text-align: left;">animals/dog.jpg</td>
+<td style="text-align: left;">PUT</td>
+</tr>
+<tr>
+<td style="text-align: left;">99</td>
+<td style="text-align: left;">animals/cat.jpg</td>
+<td style="text-align: left;">PUT</td>
+</tr>
+<tr>
+<td style="text-align: left;">100</td>
+<td style="text-align: left;">animals/cat.jpg</td>
+<td style="text-align: left;">PUT</td>
+</tr>
+<tr>
+<td style="text-align: left;">5</td>
+<td style="text-align: left;">animals</td>
+<td style="text-align: left;">CREATE_BUCKET</td>
+</tr>
+</tbody>
+</table>
+<p>Table #2 - metadata</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Key</th>
+<th style="text-align: left;">Partition</th>
+<th style="text-align: left;">sequence number &amp; locations</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">animals/cat.jpg</td>
+<td style="text-align: left;">A</td>
+<td style="text-align: left;">(100, /uuid.blob) (101,[multipart keys])</td>
+</tr>
+<tr>
+<td style="text-align: left;">animals/dog.jpg</td>
+<td style="text-align: left;">A</td>
+<td style="text-align: left;">98</td>
+</tr>
+</tbody>
+</table>
+<p>Table #3 - Buckets</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Key</th>
+<th style="text-align: left;">Partition</th>
+<th style="text-align: left;">Sequence Number</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">animals</td>
+<td style="text-align: left;"><strong>A</strong></td>
+<td style="text-align: left;">5</td>
+</tr>
+</tbody>
+</table>
+<h1 id="storage-node-operationstables-above">Storage Node Operations/Tables above</h1>
+<ol>
+<li>PUT item or multipart item  </li>
+<li>atomic write into metadata and oplog  </li>
+<li>DELETE item or multipart item  </li>
+<li>atomic write into metadata (tombstone) and oplog  </li>
+<li>GET ITEM  </li>
+<li>return metadata from metadata table (whether multipart or regular)  </li>
+<li>CREATE BUCKET  </li>
+<li>atomic write into bucket table and oplog  </li>
+<li>DELETE BUCKET  </li>
+<li>atomic write into bucket table (tombstone) and oplog  </li>
+<li>BUCKET EXISTS  </li>
+<li>check bucket in bucket table  </li>
+<li>LIST ITEMS IN BUCKETS  </li>
+<li>stream through metadata in metadata table starting with the prefix of the bucket</li>
+</ol>
+<h1 id="repair">Repair</h1>
+<h2 id="simple-repair">Simple Repair</h2>
+<p>Storage nodes can read from kafka - if that fails (offline or kafka lost those messages) then it can ask for sequence numbers it is missing from other storage nodes</p>
+<h2 id="log-compaction">Log Compaction</h2>
+<p>When streaming seq nums from other nodes, if we have two PUTs on the same key can just use the latest one. Can compact partitions in parallel</p>
+<h2 id="full-catch-up">Full Catch-up</h2>
+<p>Storage node can copy the metadata table and file system of another node. Then ask other storage nodes for lowest sequence number per partition up to current.</p>
+<h1 id="gossip-based-garbage-collection">Gossip-Based Garbage Collection</h1>
+<ol>
+<li>Periodically gossip around min(sequence number I am up to, lowest sequence number of currently active GET)  </li>
+<li>Safe to delete anything under that. Anything equal or higher might be requested</li>
+</ol>
+<h1 id="buckets">Buckets</h1>
+<p>Buckets are just stored metadata in a rocksdb table. Existence is determined by quorum of majority of nodes</p>
+<h1 id="full-put">Full PUT</h1>
+<ol>
+<li>QP streams data to all 9 storage nodes  </li>
+<li>Waits for ACKS from at least 7 or 8  </li>
+<li>If ACKS are not received, retry sending to the remaining nodes (within reason)  </li>
+<li>QP sends update command to kafka  </li>
+<li>SN’s receive update from kafka  </li>
+<li>If it has the data  <ol>
+<li>add operation to op log and metadata to metadata in rocksdb  </li>
+</ol>
+</li>
+<li>if not  <ol>
+<li>maybe it’s still being sent data from QP? If so, wait  </li>
+<li>If not (missed data stream), first <strong>reconstruct</strong> its shard on disk from the other nodes, and <strong>then</strong> update metadata in rocksdb  </li>
+</ol>
+</li>
+<li>SN’s ACK to QP  </li>
+<li>(if no acks received, redis crashed - resend to redis)  </li>
+<li>When QP receives ACKS from at least 7 or 8, return to client</li>
+</ol>
+<h1 id="full-get">Full GET</h1>
+<ol>
+<li>QP sends get request to all 9 storage nodes  </li>
+<li>IF header is multipart and a write quorum of nodes have the data…  </li>
+<li>for each part, go through and request, erasure decode, string those together yadda yadda  </li>
+<li>IF not multipart  </li>
+<li>return the highest version that at least a readable amount (6/9) share  </li>
+<li>this might involve another request</li>
+</ol>
+<h1 id="full-delete">Full DELETE</h1>
+<ol>
+<li>QP publishes delete command to kafka  </li>
+<li>SN receives update from kafka  </li>
+<li>tombstone in metadata and operation log in rocksdb  </li>
+<li>SN’s ACK to QP  </li>
+<li>When QP receives ACKS from at least 7 or 8, return to client</li>
+</ol>
+<h3 id="gets-and-conflicting-versions">GETS and conflicting versions</h3>
+<p>issue - if on a GET there are conflicting versions between diff nodes<br>
+<strong>Approach 1:</strong> <strong>Retrieve Older Version</strong></p>
+<ul>
+<li>It’s appropriate to theoretically return an older version <strong>only if</strong> the write for the newer version has not yet ACK-ed to client  </li>
+<li>This is bad, because we can’t distinguish between A) an older version which was ACKed and B) an older version that was not ACKed to client. For example, for versions 1 and 2, and 3 out of 9 nodes are down and we see [1,2,2,2,2,2], it could be that 2 was actually ACKed to client with some of the nodes which then died. In this case, it would be inappropriate to return 1  </li>
+<li>if all 2’s are down we are davka guarding against that case, so we can return older version</li>
+</ul>
+<h1 id="create-bucket">Create Bucket</h1>
+<ol>
+<li>if bucket exists → exit (s3 error)  </li>
+<li>send command to sequencer to create bucket  </li>
+<li>storage nodes store this in rocks!  </li>
+<li>wait for acks from a write quorum of SN’s  </li>
+<li>ack to client</li>
+</ol>
+<h1 id="list-bucket">List Bucket</h1>
+<ol>
+<li>Stream metadata from all the nodes  </li>
+<li>if conflicting versions → mid-write. Go with our read semantics above</li>
+</ol>
+<h1 id="delete-bucket">Delete Bucket</h1>
+<ol>
+<li>Send update to SN’s to delete bucket in metadata (tombstone)</li>
+</ol>
+<h1 id="multipart-upload">Multipart Upload</h1>
+<h2 id="create-multipart-upload">Create multipart upload</h2>
+<ol>
+<li>Put upload id → key into cache</li>
+</ol>
+<h2 id="upload-part">Upload part</h2>
+<ol>
+<li>if part exists  </li>
+<li>return error, עיין אס-טרי  </li>
+<li>otherwise  </li>
+<li>upload part (ie dog.jpg-chunk1-[multipart_id])  </li>
+<li>upload id in cache (part 1 uploaded for dog.jpg)  </li>
+<li>only then ack to client once ID successfully uploaded to cache</li>
+</ol>
+<h2 id="abort">Abort</h2>
+<ol>
+<li>Mark id in cache as DELETING  </li>
+<li>ACK to CLIENT  </li>
+<li>Schedule for later/now:  </li>
+<li>read parts from deleting  </li>
+<li>instruct storage nodes to delete parts</li>
+</ol>
+<h2 id="complete">Complete</h2>
+<ol>
+<li>Writer checks the parts against redis - ensuring we have all uploaded  </li>
+<li>Instruct the storage nodes through sequencer to store metadata for all of the parts (rocksdb)  </li>
+<li>ie dog.jpg maps to  <ol>
+<li>dog.jpg-chunk 1,2,3,4 etc  </li>
+</ol>
+</li>
+<li>Wait for ACKS from SN’s  </li>
+<li>ACK to client</li>
+</ol>
+<h1 id="overview">Overview</h1>
+<p>We are creating a distributed object store, which stores objects redundantly through <strong>erasure encoding</strong>: Instead of replicating objects across different nodes, objects are split up into shards - and due to the algorithm used, we can tolerate losing some shards and still recreate the object on demand.<br>
+This database is a pluggable layer for S3. The API for this is exactly the same as the S3 API, and is intended to be used as the backend for an app that uses S3.</p>
+<h1 id="api">API</h1>
+<p><em>Document your system from a user's perspective. Be sure to include reference documentation for any APIs you have created, as well as configuration settings that the user is expected to configure.</em></p>
+<p>Each object belongs to a <strong>data partition</strong>, and the data partition belongs to an erasure set. Each erasure set is made up of a number of disks which make up the erasure set. At the time of writing, each erasure set is hardcoded as 9 disks with the ability to lose 3. We will generalize this. See configurations below on how to configure this.</p>
+<p>We support the following operations from S3:</p>
+<ul>
+<li>Object PUT/GET  </li>
+<li>Bucket CREATE/DELETE  </li>
+<li>List objects in bucket  </li>
+<li>Multipart upload:  </li>
+<li>create multipart upload  </li>
+<li>upload part  </li>
+<li>abort multipart upload  </li>
+<li>complete multipart upload</li>
+</ul>
+<p>The API for all of these can be found on the <a href="https://docs.aws.amazon.com/AmazonS3/latest/API/Type_API_Reference.html">S3 API Reference</a>. The calls are completed through the HTTP/S3 client in your favorite programming language.</p>
+<h2 id="configurations">Configurations</h2>
+<p>Both of the below configurations are put into etcd.<br>
+Partition spread configuration defines which data partitions to which erasure set.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">{"partition_spread": [{"partitions": [0, 1, 2, 3, 4, 5, 6, 7, 8],"erasure_set": 1},{"partitions": [9, 10, 11, 12, 13, 14, 15, 16, 17],"erasure_set": 2},{"partitions": [18, 19, 20, 21, 22, 23, 24, 25, 26],"erasure_set": 3}]}</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>erasure set configuration defines which erasure sets map to which machines</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">{"replica_sets": [{"number": 1,"machines": [{ "ip": "192.168.1.1", "port": 8080 },{ "ip": "192.168.1.2", "port": 8080 },{ "ip": "192.168.1.3", "port": 8080 }]},{"number": 2,"machines": [{ "ip": "192.168.1.4", "port": 8080 },{ "ip": "192.168.1.5", "port": 8080 },{ "ip": "192.168.1.6", "port": 8080 }]},{"number": 3,"machines": [{ "ip": "192.168.1.7", "port": 8080 },{ "ip": "192.168.1.8", "port": 8080 },{ "ip": "192.168.1.9", "port": 8080 }]}]}</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h1 id="architecture">Architecture</h1>
+<p><em>Define your architecture using C4 or equivalent diagrams to visualize the system. Be sure to indicate where and how redundancy is used in your system. Reference workflow and the distributed challenges documents where appropriate.</em></p>
+<p><img alt="" src="diagrams/SystemContext.svg"></p>
+<p><img alt="" src="diagrams/Containers.svg"><br>
+<img alt="" src="diagrams/Components_ErasureSet1.svg"></p>
+<h1 id="challenges">Challenges</h1>
+<p><em>Identify the use cases and reasons why your system and/or components need to be distributed. Explain how and why "going distributed" solves the issues. Identify and list the resultant distributed system challenges that you need to address. For each challenge or issue, explain how you propose to address it. If you do not plan on addressing a particular challenge, explain why it is not critical and out of scope for your project. Indicate how it could be addressed in "phase two" of your project.</em></p>
+<ul>
+<li>Scalability  </li>
+<li>Storing everything on one node is bad, use more machines for more space  </li>
+<li>Fixed partitions (virtual nodes) allow for splitting data between nodes when we add more without repartitioning everything  </li>
+<li>Durability  </li>
+<li>Storing everything on one node is bad, if it goes down we lose everything  </li>
+<li>erasure coding  </li>
+<li>Throughput  </li>
+<li>Separating writers/readers from storage nodes allow for scaling IO  </li>
+<li>Using multiple nodes provides much more throughput  <ul>
+<li>See scalability above</li>
+</ul>
+</li>
+</ul>
+<p>Challenges due to distributedness</p>
+<ul>
+<li>Fault tolerance  </li>
+<li>Now that data is distributed across nodes, we need to be able to handle node failures - erasure coding  </li>
+<li>Erasure coding  <ul>
+<li>Can handle k node failures  </li>
+<li>Saves space but not having redundant data  </li>
+</ul>
+</li>
+<li>When a node comes back online - repair procedure (durable message delivery with kafka; can read from other nodes as a backup)  </li>
+<li>When a write or delete fails - retry internally  <ul>
+<li>S3 client side retry if gateway goes down  </li>
+</ul>
+</li>
+<li>Consistency of writes (ensuring shards are written to a write quorum of nodes)  </li>
+<li><strong>Two phase commit</strong> - 1) upload the shards to the nodes, 2) once all shards are uploaded, send the commit message via kafka  </li>
+<li>Consistency of Writes (PUT/DELETE Ordering)  </li>
+<li>When multiple clients issue concurrent writes (e.g., two PUTs to the same key), different storage nodes may apply operations in different orders, leading to inconsistent state.  </li>
+<li>
+<p>Solution: kafka sequencing  </p>
+<ul>
+<li>Gives a sequence number for each operation within a data partition so regardless of when the actual request arrives, each node knows when it falls out in comparison to other requests  </li>
+<li>Latest commit</li>
+</ul>
+</li>
+<li>
+<p>A node may go offline and miss operations  </p>
+</li>
+<li>The system is fault tolerant and  can continue to operate even if its missing nodes  </li>
+<li>Each node can get other operations from kafka, or as a backup other nodes  </li>
+<li>Read Consistency &amp; Conflicting Versions  </li>
+<li>Different nodes may return different versions  </li>
+<li>Return highest version agreed upon by quorum  <ul>
+<li>If less then a quorum have a version it wasnt fully acked and therefore not logically a valid version of data and should return the highest quorum version (most recent acked data)  </li>
+<li>Requires <strong>consensus</strong> among the storage nodes for the latest version safe to delete (gossip based watermark garbage collection)  </li>
+</ul>
+</li>
+<li>Consensus/Consistency of multi-stage operations (multipart upload)  </li>
+<li>Use redis cache to store multipart upload status  </li>
+<li>Too many version of data  </li>
+<li>With versioning, stale versions of objects can be stored and take up space   <ul>
+<li>Gossip lowest version level still in use by nodes  </li>
+<li>If any node has any version lower than the lowest version level still in use delete it  </li>
+</ul>
+</li>
+<li>Consistency of items in bucket across nodes  </li>
+<li>Issue: Storage nodes commit in order, but not necessarily at the same time  </li>
+<li>Solution: When streaming items in a bucket, if &gt;=write quorum of nodes have it, we consider it in the system</li>
+</ul>
+<h1 id="_1"></h1>
+<h1 id="scope">Scope</h1>
+<p><em>Define the scope of your development and what you will deliver in terms of use cases. List all the scenarios you will be supporting. Link to the workflow diagrams when appropriate. Do not forget about error cases, which will include node and service failures and the recovery that is expected.</em></p>
+<ul>
+<li>At level one, <em>KoopDB</em> is a <strong>Distributed Object Store</strong> that provides a <strong>S3</strong>-compatible API for PUT, GET, DELETE, bucket ops, and multipart support.   </li>
+<li>The “<em>Client</em>” is any application that talks to the store via the standard S3 HTTP API. (i.e. the AWS sdk, boto3, minIO, etc.)  </li>
+<li>Internally the store routes, sequences, and durably shards every object.  </li>
+<li>KoopDB then returns S3 responses, such as data, ACKs, and error codes.  </li>
+<li>At level two, KoopDB is broken down into containers, with requests coming into the <strong>Query Processor (QP),</strong> which after processing is routed to the backend <strong>Storage Nodes (SN)</strong>. (FYI, the provided information on the QP is based on pending changes being made, which provides multipart support, not what's currently on main)  </li>
+<li>The QP is a stateless request router, which accepts S3 API calls, streams object data to storage nodes, publishes sequences commands to Redis, and waits for quorum ACKs before replying to the client. The QP is broken into two internal layers. The <strong>gateway</strong> and the <strong>processor</strong>.   <ul>
+<li>Requests arrive to a <em>Javalin</em> app with all S3-compatible routes, created in gateway/main.java. It utilizes Java 21 and virtual threads to provide a gateway that is easy to scale.  </li>
+<li>Internally it is created by passing in a StorageService to Main.java, this provides us with a way to a) choose which storage service we use (Local for dev/test or StoreWorker for production and e2e test) b) inject mocks for testings  </li>
+<li>StorageWorkerService is an abstraction of StorageService and is responsible for communication from gateway to processor.  <ul>
+<li>It does this by receiving a <strong>StorageWorker (SW)</strong> that is passed in Main.main  </li>
+</ul>
+</li>
+<li>The SW provides a number of internal services to distribute erasure-coded shards to storage nodes via HTTP:  </li>
+<li><strong>Etcd</strong>: Read partition-spread and erasure-set configuration on startup and config change from etcd.  </li>
+<li><strong>Multipart Upload Cache</strong>: communicates to Redis to manage the state of ongoing multipart uploads across different instances.  </li>
+</ul>
+</li>
+<li>At level three, the <strong>Storage Nodes (SN)</strong> are the final destination for object shards and the source of truth for metadata.  </li>
+<li>Storage nodes use RocksDB to maintain consistent local metadata tables for object locations and operation logs.  </li>
+<li>They consume from Kafka to ensure all operations are applied in the correct sequence across the erasure set.  </li>
+<li>SNs are responsible for local repairs, periodic garbage collection via gossip, and participating in quorum-based reads/writes.</li>
+</ul>
+<h1 id="_2"></h1>
+<h1 id="technologies">Technologies</h1>
+<p><em>List the tools and technologies you plan on using. For each, explain why you decided to use that particular tool or technology. List other options you evaluated and explain why you chose not to use them.</em></p>
+<h3 id="storage-node">Storage Node</h3>
+<ol>
+<li>RocksDB for internal metadata. A very fast and low-latency and simple k-v store is what we need. Also provides atomic writes between “column families” keeping our column families consistent</li>
+</ol>
+<h3 id="query-processor">Query Processor</h3>
+<ol>
+<li>Reed-Solomon java pkg  </li>
+<li>Implements the erasure encoding math</li>
+</ol>
+<h3 id="other">Other</h3>
+<ol>
+<li>Kafka  </li>
+<li>Used for pub/sub from QP’s to SN’s - sequence operations per partition for consensus and consistency across storage nodes in the erasure set  </li>
+<li>Redis  </li>
+<li>Used for multipart upload cache. Could not use in memory because different QP’s might handle different parts/multipart commands  </li>
+<li>Javalin for internal communication  </li>
+<li>HTTP not necessarily needed between QP and SN, and TCP technically sufficient, but needed some mechanism to multiplex stuff across the same socket. This was simplest solution.</li>
+</ol>
+<h1 id="workflows">Workflows</h1>
+<p><em>Display workflow diagrams for each of your supported use cases. Link to the scope and architecture documents where appropriate.</em><br>
+Work flows of internals, such</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

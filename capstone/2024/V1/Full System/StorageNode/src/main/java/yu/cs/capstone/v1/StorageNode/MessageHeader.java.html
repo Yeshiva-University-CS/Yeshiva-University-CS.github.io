@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V1 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V1 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V1 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../../../index.html">V1</a> / <a href="../../../../../../../../../index.html">Full System</a> / <a href="../../../../../../../../index.html">StorageNode</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">yu</a> / <a href="../../../index.html">cs</a> / <a href="../../index.html">capstone</a> / <a href="../index.html">v1</a> / <a href="index.html">StorageNode</a> / <span>MessageHeader.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V1</code>, commit <code>ae239434c9a9</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">138 lines · 4.4 KB · <a href="MessageHeader.java">View raw file</a></p>
+            <pre class="code-view"><code>package yu.cs.capstone.v1.StorageNode;
+
+import java.nio.ByteBuffer;
+import java.util.UUID;
+
+/**
+ * The MessageHeader class is used to represent the header of the message sent to and from the storage nodes.
+ * The header is sent over TCP followed by the object.
+ */
+public class MessageHeader {
+    public enum MessageType {
+        GET, PUT, PUT_REPLICA, ACK;
+
+        public char getChar() {
+            return switch (this) {
+                case GET -&gt; &#x27;G&#x27;;
+                case PUT -&gt; &#x27;P&#x27;;
+                case PUT_REPLICA -&gt; &#x27;R&#x27;;
+                case ACK -&gt; &#x27;A&#x27;;
+            };
+        }
+
+        public static MessageType getType(char c) {
+            return switch (c) {
+                case &#x27;G&#x27; -&gt; GET;
+                case &#x27;P&#x27; -&gt; PUT;
+                case &#x27;R&#x27; -&gt; PUT_REPLICA;
+                case &#x27;A&#x27; -&gt; ACK;
+                default -&gt; throw new IllegalStateException(&quot;Unexpected value: &quot; + c);
+            };
+        }
+    }
+
+    private final MessageType messageType;      // 2 bytes
+    private final UUID fileID;                  // 16 bytes
+    private final long contentLength;           // 8 bytes
+    private final long requestID;               // 8 bytes
+    private final boolean errorOccurred;        // 1 byte
+
+    public final static int HEADER_SIZE = 35;   // total = 35 bytes
+
+    private final byte[] networkPayload;
+    private String stringRepresentation;
+
+    public MessageHeader(MessageType type, UUID fileID, long contentLength) {
+        this(type, fileID, contentLength, -1, false);
+    }
+
+    public MessageHeader(MessageType type, UUID fileID, long contentLength, long requestID) {
+        this(type, fileID, contentLength, requestID, false);
+    }
+
+    public MessageHeader(MessageType type, UUID fileID, long contentLength, long requestID, boolean errorOccurred) {
+        this.messageType = type;
+        this.fileID = fileID;
+        this.contentLength = contentLength;
+        this.requestID = requestID;
+        this.errorOccurred = errorOccurred;
+        this.networkPayload = this.getNetworkPayload();
+    }
+
+    public long getRequestID() {
+        return this.requestID;
+    }
+
+    public UUID getFileID() {
+        return fileID;
+    }
+
+    public long getContentLength() {
+        return contentLength;
+    }
+
+    public boolean getErrorOccurred(){
+        return this.errorOccurred;
+    }
+
+    public MessageType getMessageType() {
+        return this.messageType;
+    }
+
+    public byte[] getNetworkPayload() {
+        if (this.networkPayload != null) {
+            return this.networkPayload;
+        }
+        /*
+            size of buffer = 35 bytes
+         */
+        ByteBuffer buffer = ByteBuffer.allocate(35);
+        buffer.clear();
+        buffer.putChar(this.messageType.getChar());
+        buffer.putLong(this.fileID.getMostSignificantBits());
+        buffer.putLong(this.fileID.getLeastSignificantBits());
+        buffer.putLong(this.contentLength);
+        buffer.putLong(this.requestID);
+        byte hasError = this.errorOccurred ? (byte)1 : (byte)0;
+        buffer.put(hasError);
+        buffer.flip();
+        return buffer.array();
+    }
+
+    /**
+     * create a Message object from the network payload bytes
+     *
+     * @param networkPayload is the network payload
+     */
+    public MessageHeader(byte[] networkPayload) {
+        this.networkPayload = networkPayload;
+        ByteBuffer buffer = ByteBuffer.wrap(this.networkPayload);
+        buffer.clear();
+        this.messageType = MessageType.getType(buffer.getChar());
+        long mostSigBits = buffer.getLong();
+        long leastSigBits = buffer.getLong();
+        this.fileID = new UUID(mostSigBits, leastSigBits);
+        this.contentLength = buffer.getLong();
+        this.requestID = buffer.getLong();
+        this.errorOccurred = buffer.get() == (byte) 1;
+    }
+
+    @Override
+    public String toString(){
+        if(this.stringRepresentation == null){
+            StringBuilder builder = new StringBuilder();
+            builder.append(&quot;Message Type: &quot;);
+            builder.append(getMessageType().name());
+            builder.append(&quot;\nFile ID: &quot;);
+            builder.append(getFileID());
+            builder.append(&quot;\nContent Length: &quot;);
+            builder.append(getContentLength());
+            builder.append(&quot;\nRequest ID: &quot;);
+            builder.append(getRequestID());
+            builder.append(&quot;\nError Occurred: &quot;);
+            builder.append(getErrorOccurred());
+            this.stringRepresentation = builder.toString();
+        }
+        return this.stringRepresentation;
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

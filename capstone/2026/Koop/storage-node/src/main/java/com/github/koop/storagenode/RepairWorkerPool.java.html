@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../index.html">storage-node</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">github</a> / <a href="../index.html">koop</a> / <a href="index.html">storagenode</a> / <span>RepairWorkerPool.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">137 lines · 4.9 KB · <a href="RepairWorkerPool.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.storagenode;
+
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+/**
+ * Manages a pool of virtual-thread workers that process {@link RepairOperation}s
+ * from a persistent {@link RocksDbRepairQueue}.
+ *
+ * &lt;p&gt;A polling loop periodically scans the queue for pending operations.
+ * Operations whose blobKey has an active write (per {@link WriteTracker}) are
+ * deferred to the next poll cycle. Successfully completed operations are
+ * deleted from the queue; failed operations remain for automatic retry.
+ *
+ * &lt;p&gt;On node startup, no distinct recovery phase is needed — the poller
+ * naturally resumes processing any operations left in the queue from a
+ * previous run.
+ */
+public class RepairWorkerPool {
+
+    private static final Logger logger = LogManager.getLogger(RepairWorkerPool.class);
+
+    static final long REPAIR_DELAY_MS = 2_000;
+    private static final int MAX_IN_FLIGHT = 32;
+
+    private final RocksDbRepairQueue queue;
+    private final Set&lt;String&gt; inFlight = ConcurrentHashMap.newKeySet();
+    private final ScheduledExecutorService poller = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofVirtual().name(&quot;repair-poller&quot;).factory());
+    private final ExecutorService workerPool = Executors.newVirtualThreadPerTaskExecutor();
+    private final WriteTracker writeTracker;
+    private final BlobRepairStrategy repairStrategy;
+    private final long repairDelayMs;
+    private volatile boolean running;
+
+    public RepairWorkerPool(RocksDbRepairQueue queue, WriteTracker writeTracker,
+                            BlobRepairStrategy repairStrategy) {
+        this(queue, writeTracker, REPAIR_DELAY_MS, repairStrategy);
+    }
+
+    RepairWorkerPool(RocksDbRepairQueue queue, WriteTracker writeTracker,
+                     long repairDelayMs, BlobRepairStrategy repairStrategy) {
+        this.queue = queue;
+        this.writeTracker = writeTracker;
+        this.repairDelayMs = repairDelayMs;
+        this.repairStrategy = repairStrategy;
+        this.running = false;
+    }
+
+    public void start() {
+        if (running) {
+            throw new IllegalStateException(&quot;RepairWorkerPool is already running&quot;);
+        }
+        running = true;
+        long period = Math.max(repairDelayMs, 1);
+        poller.scheduleWithFixedDelay(this::pollAndDispatch, period, period, TimeUnit.MILLISECONDS);
+        logger.info(&quot;RepairWorkerPool started (persistent queue, virtual-thread workers)&quot;);
+    }
+
+    public void shutdown() {
+        running = false;
+        poller.shutdownNow();
+        workerPool.shutdownNow();
+        try {
+            if (!workerPool.awaitTermination(10, TimeUnit.SECONDS)) {
+                logger.warn(&quot;RepairWorkerPool did not terminate within 10 seconds&quot;);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            logger.warn(&quot;Interrupted while waiting for RepairWorkerPool shutdown&quot;);
+        }
+        logger.info(&quot;RepairWorkerPool shut down. Remaining pending: {}&quot;, queue.size());
+    }
+
+    public int pendingCount() {
+        return queue.size();
+    }
+
+    public boolean isRunning() {
+        return running;
+    }
+
+    private void pollAndDispatch() {
+        if (!running) {
+            return;
+        }
+        try {
+            List&lt;RocksDbRepairQueue.RepairEntry&gt; entries = queue.pollAll(inFlight);
+            for (var entry : entries) {
+                if (inFlight.size() &gt;= MAX_IN_FLIGHT) {
+                    break;
+                }
+
+                RepairOperation op = entry.operation();
+
+                if (writeTracker.isActive(op.blobKey())) {
+                    logger.debug(&quot;Deferring repair for key={}: write in progress&quot;, op.blobKey());
+                    continue;
+                }
+
+                if (!inFlight.add(op.blobKey())) {
+                    continue;
+                }
+
+                final var e = entry;
+                workerPool.submit(() -&gt; executeRepair(e));
+            }
+        } catch (Exception e) {
+            logger.error(&quot;Error during repair poll cycle&quot;, e);
+        }
+    }
+
+    private void executeRepair(RocksDbRepairQueue.RepairEntry entry) {
+        RepairOperation op = entry.operation();
+        try {
+            if (repairStrategy != null) {
+                repairStrategy.repair(op);
+            } else {
+                logger.warn(&quot;No repair strategy configured; skipping repair for key={}&quot;,
+                        op.blobKey());
+            }
+            queue.remove(entry.rocksKey(), op.blobKey());
+        } catch (Exception e) {
+            logger.error(&quot;Repair failed for key={}, will retry&quot;, op.blobKey(), e);
+        } finally {
+            inFlight.remove(op.blobKey());
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

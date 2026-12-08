@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">Video-Streaming</a> / <a href="../index.html">k8s</a> / <a href="index.html">templates</a> / <span>autoscaler.yaml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">144 lines · 5.8 KB · <a href="autoscaler.yaml">View raw file</a></p>
+            <pre class="code-view"><code>apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-autoscaler
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app: {{ .Release.Name }}-autoscaler
+  ports:
+    - port: 8084
+      targetPort: 8084
+      {{- if eq .Values.service.type &quot;NodePort&quot; }}
+      nodePort: {{ .Values.service.autoscalerNodePort }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-autoscaler
+spec:
+  replicas: {{ .Values.autoscaler.replicas }}
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-autoscaler
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-autoscaler
+    spec:
+      serviceAccountName: {{ .Release.Name }}-autoscaler
+      {{- include &quot;video-streaming.pod-scheduling&quot; .Values.scheduling.infra | nindent 6 }}
+      # Spread across different infra nodes for HA
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: {{ .Release.Name }}-autoscaler
+                topologyKey: kubernetes.io/hostname
+      initContainers:
+        {{- include &quot;video-streaming.wait-for&quot; (dict &quot;name&quot; &quot;rabbitmq&quot; &quot;host&quot; (printf &quot;%s-rabbitmq&quot; .Release.Name) &quot;port&quot; &quot;5672&quot;) | nindent 8 }}
+      containers:
+        - name: autoscaler
+          image: &quot;{{ .Values.autoscaler.image.repository }}:{{ .Values.autoscaler.image.tag }}&quot;
+          imagePullPolicy: {{ .Values.autoscaler.image.pullPolicy | default &quot;IfNotPresent&quot; }}
+          ports:
+            - containerPort: 8084
+              name: health
+          env:
+            - name: KUBE_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: HELM_RELEASE_NAME
+              value: {{ .Release.Name | quote }}
+            - name: STATEFULSET_NAME
+              value: {{ if .Values.autoscaler.statefulsetName }}{{ .Values.autoscaler.statefulsetName | quote }}{{ else }}{{ printf &quot;%s-processing&quot; .Release.Name | quote }}{{ end }}
+            - name: TOTAL_NODES
+              value: {{ .Values.autoscaler.totalNodes | quote }}
+            - name: MIN_ACTIVE_NODES
+              value: {{ .Values.autoscaler.minActiveNodes | quote }}
+            - name: REPLICAS_PER_NODE
+              value: {{ .Values.autoscaler.replicasPerNode | quote }}
+            - name: REPLICAS_PER_CPU
+              value: {{ .Values.autoscaler.replicasPerCpu | quote }}
+            - name: SCALE_UP_THRESHOLD
+              value: {{ .Values.autoscaler.scaleUpThreshold | quote }}
+            - name: SCALE_DOWN_THRESHOLD
+              value: {{ .Values.autoscaler.scaleDownThreshold | quote }}
+            - name: MAX_SCALE_UP_STEP
+              value: {{ .Values.autoscaler.maxScaleUpStep | quote }}
+            - name: MAX_SCALE_DOWN_STEP
+              value: {{ .Values.autoscaler.maxScaleDownStep | quote }}
+            - name: POLL_INTERVAL_SECONDS
+              value: {{ .Values.autoscaler.pollIntervalSeconds | quote }}
+            - name: SCALE_COOLDOWN_SECONDS
+              value: {{ .Values.autoscaler.scaleCooldownSeconds | quote }}
+            - name: SCALE_DOWN_IDLE_POLLS
+              value: {{ .Values.autoscaler.scaleDownIdlePolls | quote }}
+            - name: NODE_LABEL_SELECTOR
+              value: {{ .Values.autoscaler.nodeLabelSelector | quote }}
+            - name: RABBITMQ_HOST
+              value: {{ printf &quot;%s-rabbitmq&quot; .Release.Name | quote }}
+            - name: RABBITMQ_PORT
+              value: {{ .Values.config.rabbitmqPort | quote }}
+            - name: RABBITMQ_MANAGEMENT_PORT
+              value: {{ .Values.autoscaler.rabbitmqManagementPort | quote }}
+            - name: RABBITMQ_VHOST
+              value: {{ .Values.config.rabbitmqVhost | quote }}
+            - name: RABBITMQ_EXCHANGE
+              value: {{ .Values.config.rabbitmqExchange | quote }}
+            - name: RABBITMQ_TASK_QUEUE
+              value: {{ .Values.config.rabbitmqTaskQueue | quote }}
+            - name: RABBITMQ_TASK_BINDING
+              value: {{ .Values.config.rabbitmqTaskBinding | quote }}
+            - name: PG_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-config
+                  key: PG_URL
+            - name: PG_USER
+              valueFrom:
+                secretKeyRef:
+                  REDACTED {{ .Release.Name }}-secrets
+                  key: PG_USER
+            - name: PG_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  REDACTED {{ .Release.Name }}-secrets
+                  key: PG_PASSWORD
+            - name: UPLOAD_TASK_RECOVERY_STALE_MILLIS
+              value: {{ .Values.autoscaler.uploadTaskRecoveryStaleMillis | quote }}
+            - name: RABBITMQ_USER
+              valueFrom:
+                secretKeyRef:
+                  REDACTED {{ .Release.Name }}-secrets
+                  key: RABBITMQ_USER
+            - name: RABBITMQ_PASS
+              valueFrom:
+                secretKeyRef:
+                  REDACTED {{ .Release.Name }}-secrets
+                  key: RABBITMQ_PASS
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8084
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8084
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: {{ .Values.autoscaler.resources.requests.memory | quote }}
+              cpu: {{ .Values.autoscaler.resources.requests.cpu | quote }}
+            limits:
+              memory: {{ .Values.autoscaler.resources.limits.memory | quote }}
+              cpu: {{ .Values.autoscaler.resources.limits.cpu | quote }}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

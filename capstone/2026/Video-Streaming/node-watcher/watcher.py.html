@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">node-watcher</a> / <span>watcher.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">390 lines · 14.3 KB · <a href="watcher.py">View raw file</a></p>
+            <pre class="code-view"><code>import json
+import os
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import docker
+import pika
+import psycopg2
+
+from datetime import datetime, timedelta
+
+
+def parse_jdbc_url(jdbc_url: str):
+    if not jdbc_url.startswith(&quot;jdbc:postgresql://&quot;):
+        raise ValueError(f&quot;Unsupported PG_URL: {jdbc_url}&quot;)
+    rest = jdbc_url[len(&quot;jdbc:postgresql://&quot;):]
+    host_port, _, dbname = rest.partition(&quot;/&quot;)
+    host, _, port = host_port.partition(&quot;:&quot;)
+    return host, int(port) if port else 5432, dbname
+
+
+def get_env(name, default=None):
+    val = os.getenv(name)
+    return val if val is not None and val != &quot;&quot; else default
+
+
+def connect_db():
+    jdbc_url = get_env(&quot;PG_URL&quot;)
+    if not jdbc_url:
+        raise RuntimeError(&quot;PG_URL is not set&quot;)
+    user = get_env(&quot;PG_USER&quot;)
+    if not user:
+        raise RuntimeError(&quot;PG_USER is not set&quot;)
+    password = get_env(&quot;PG_PASSWORD&quot;, &quot;&quot;)
+    host, port, dbname = parse_jdbc_url(jdbc_url)
+    return psycopg2.connect(host=host, port=port, dbname=dbname, user=user, password=password)
+
+
+def connect_rabbitmq():
+    host = get_env(&quot;RABBITMQ_HOST&quot;, &quot;localhost&quot;)
+    port = int(get_env(&quot;RABBITMQ_PORT&quot;, &quot;5672&quot;))
+    user = get_env(&quot;RABBITMQ_USER&quot;, &quot;guest&quot;)
+    password = get_env(&quot;RABBITMQ_PASS&quot;, &quot;REDACTED&quot;)
+    vhost = get_env(&quot;RABBITMQ_VHOST&quot;, &quot;/&quot;)
+    exchange = get_env(&quot;RABBITMQ_EXCHANGE&quot;, &quot;upload.events&quot;)
+
+    credentials = pika.PlainCredentials(user, password)
+    params = pika.ConnectionParameters(host=host, port=port, virtual_host=vhost, credentials=credentials)
+    conn = pika.BlockingConnection(params)
+    ch = conn.channel()
+    ch.exchange_declare(exchange=exchange, exchange_type=&quot;topic&quot;, durable=True)
+    return conn, ch, exchange
+
+
+def normalize_container_id(container_id):
+    if not container_id:
+        return None
+    return container_id[:12]
+
+
+def find_upload_video_ids(conn, container_id):
+    short_id = normalize_container_id(container_id)
+    with conn.cursor() as cur:
+        cur.execute(
+            &quot;SELECT video_id FROM video_upload WHERE status = &#x27;PROCESSING&#x27; AND (container_id = %s OR container_id LIKE %s)&quot;,
+            (container_id, f&quot;{short_id}%&quot;),
+        )
+        return [row[0] for row in cur.fetchall()]
+
+
+def find_processing_video_ids(conn, container_id):
+    short_id = normalize_container_id(container_id)
+    with conn.cursor() as cur:
+        cur.execute(
+            &quot;&quot;&quot;
+            SELECT DISTINCT video_id
+            FROM processing_task_claim
+            WHERE claimed_by = %s OR claimed_by = %s
+            &quot;&quot;&quot;,
+            (container_id, short_id),
+        )
+        return [row[0] for row in cur.fetchall()]
+
+
+def is_video_processing(conn, video_id):
+    with conn.cursor() as cur:
+        cur.execute(&quot;SELECT status FROM video_upload WHERE video_id = %s&quot;, (video_id,))
+        row = cur.fetchone()
+        return row is not None and row[0] == &quot;PROCESSING&quot;
+
+
+def mark_failed(conn, video_id):
+    with conn.cursor() as cur:
+        cur.execute(&quot;UPDATE video_upload SET status = &#x27;FAILED&#x27; WHERE video_id = %s AND status = &#x27;PROCESSING&#x27;&quot;, (video_id,))
+    conn.commit()
+
+
+def publish_failed(ch, exchange, video_id, reason, machine_id, container_id):
+    payload = {
+        &quot;jobId&quot;: str(video_id),
+        &quot;type&quot;: &quot;failed&quot;,
+        &quot;reason&quot;: reason,
+        &quot;machineId&quot;: machine_id,
+        &quot;containerId&quot;: container_id,
+    }
+    routing_key = f&quot;upload.status.{video_id}&quot;
+    ch.basic_publish(exchange=exchange, routing_key=routing_key, body=json.dumps(payload).encode(&quot;utf-8&quot;))
+
+
+def matches_watched_container(event, name_prefix, label_filter):
+    attrs = event.get(&quot;Actor&quot;, {}).get(&quot;Attributes&quot;, {})
+    name = attrs.get(&quot;name&quot;, &quot;&quot;)
+    if label_filter:
+        key, _, expected = label_filter.partition(&quot;=&quot;)
+        if attrs.get(key) == expected:
+            return True
+    if name_prefix:
+        prefixes = [p.strip() for p in name_prefix.split(&quot;,&quot;) if p.strip()]
+        for prefix in prefixes:
+            if name.startswith(prefix) or prefix in name:
+                return True
+    return False
+
+
+def get_container_name(event):
+    actor = event.get(&quot;Actor&quot;, {})
+    attrs = actor.get(&quot;Attributes&quot;, {})
+    return attrs.get(&quot;name&quot;)
+
+
+def get_container_id(event):
+    if event.get(&quot;id&quot;):
+        return event.get(&quot;id&quot;)
+    actor = event.get(&quot;Actor&quot;, {})
+    if actor.get(&quot;ID&quot;):
+        return actor.get(&quot;ID&quot;)
+    attrs = actor.get(&quot;Attributes&quot;, {})
+    for key in (&quot;container&quot;, &quot;container_id&quot;, &quot;id&quot;):
+        if attrs.get(key):
+            return attrs.get(key)
+    return None
+
+
+def derive_service_name(name_or_prefix: str):
+    if not name_or_prefix:
+        return None
+    parts = [part.strip() for part in name_or_prefix.split(&quot;,&quot;) if part.strip()]
+    for part in parts:
+        normalized = part.lower().replace(&quot;_&quot;, &quot;-&quot;)
+        if &quot;processing-service&quot; in normalized:
+            return &quot;processing&quot;
+        if &quot;upload-service&quot; in normalized:
+            return &quot;upload&quot;
+        for suffix in (&quot;-service&quot;, &quot;-container&quot;):
+            if normalized.endswith(suffix):
+                normalized = normalized[: -len(suffix)]
+                break
+        if normalized:
+            return normalized
+    return None
+
+
+def resolve_failure_reason(configured_reason: str, name_prefix: str):
+    if configured_reason and configured_reason not in {&quot;container_died&quot;, &quot;service_container_died&quot;}:
+        return configured_reason
+    service_name = derive_service_name(name_prefix)
+    if service_name:
+        return f&quot;{service_name}_container_died&quot;
+    return configured_reason or &quot;container_died&quot;
+
+
+def health_url_for_service(service_name: str):
+    if service_name == &quot;processing&quot;:
+        return get_env(&quot;PROCESSING_SERVICE_HEALTH_URL&quot;, &quot;http://processing-service:8082/health&quot;)
+    return get_env(&quot;UPLOAD_SERVICE_HEALTH_URL&quot;, &quot;http://upload-service:8080/health&quot;)
+
+
+def service_healthy(service_name: str, timeout_seconds: float):
+    url = health_url_for_service(service_name)
+    try:
+        with urllib.request.urlopen(url, timeout=timeout_seconds) as response:
+            return 200 &lt;= response.status &lt; 300
+    except (urllib.error.URLError, TimeoutError, ValueError):
+        return False
+
+
+class PendingFailureStore:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._items = {}
+
+    def upsert(self, video_id, payload):
+        with self._lock:
+            existing = self._items.get(video_id)
+            if existing is None or payload[&quot;deadline&quot;] &lt; existing[&quot;deadline&quot;]:
+                self._items[video_id] = payload
+
+    def due_items(self, now):
+        due = []
+        with self._lock:
+            for video_id, payload in list(self._items.items()):
+                if payload[&quot;deadline&quot;] &lt;= now:
+                    due.append((video_id, payload))
+                    self._items.pop(video_id, None)
+        return due
+
+    def empty(self):
+        with self._lock:
+            return not self._items
+
+
+def process_pending_failures(store, stop_event):
+    poll_interval_seconds = float(get_env(&quot;FAILURE_POLL_INTERVAL_SECONDS&quot;, &quot;1&quot;))
+    health_timeout_seconds = float(get_env(&quot;SERVICE_HEALTH_TIMEOUT_SECONDS&quot;, &quot;2&quot;))
+    update_db = get_env(&quot;UPDATE_DB_STATUS&quot;, &quot;true&quot;).lower() == &quot;true&quot;
+    machine_id = get_env(&quot;MACHINE_ID&quot;)
+    while not stop_event.is_set():
+        now = datetime.utcnow()
+        due_failures = store.due_items(now)
+        for video_id, payload in due_failures:
+            service_name = payload[&quot;service_name&quot;]
+            if service_healthy(service_name, health_timeout_seconds):
+                print(
+                    f&quot;node-watcher: recovery succeeded service={service_name} video_id={video_id} &quot;
+                    f&quot;container_id={payload[&#x27;container_id&#x27;]}&quot;,
+                    flush=True,
+                )
+                continue
+
+            db_conn = None
+            rabbit_conn = None
+            channel = None
+            try:
+                db_conn = connect_db()
+                if not is_video_processing(db_conn, video_id):
+                    print(
+                        f&quot;node-watcher: skip terminal failure video_id={video_id} because status is no longer PROCESSING&quot;,
+                        flush=True,
+                    )
+                    continue
+                rabbit_conn, channel, exchange = connect_rabbitmq()
+                should_mark_failed = update_db and service_name != &quot;upload&quot;
+                if should_mark_failed:
+                    mark_failed(db_conn, video_id)
+                    print(f&quot;node-watcher: marked FAILED video_id={video_id}&quot;, flush=True)
+                elif update_db and service_name == &quot;upload&quot;:
+                    print(
+                        f&quot;node-watcher: upload failure remains retryable video_id={video_id}; skipping FAILED status update&quot;,
+                        flush=True,
+                    )
+                print(f&quot;node-watcher: publishing failed for video_id={video_id}&quot;, flush=True)
+                publish_failed(channel, exchange, video_id, payload[&quot;reason&quot;], machine_id, payload[&quot;container_id&quot;])
+            except Exception as exc:
+                print(f&quot;node-watcher: pending failure processing error video_id={video_id}: {exc}&quot;, file=sys.stderr, flush=True)
+            finally:
+                try:
+                    if channel is not None and channel.is_open:
+                        channel.close()
+                except Exception:
+                    pass
+                try:
+                    if rabbit_conn is not None and rabbit_conn.is_open:
+                        rabbit_conn.close()
+                except Exception:
+                    pass
+                try:
+                    if db_conn is not None:
+                        db_conn.close()
+                except Exception:
+                    pass
+        stop_event.wait(poll_interval_seconds)
+
+
+def main():
+    print(&quot;SETTING UP THE NODE WATCHER&quot;, flush=True)
+    name_prefix = get_env(&quot;WATCH_CONTAINER_NAME_PREFIX&quot;, &quot;upload-service,processing-service&quot;)
+    label_filter = get_env(&quot;WATCH_CONTAINER_LABEL&quot;)
+    reason = resolve_failure_reason(get_env(&quot;FAILURE_REASON&quot;, &quot;container_died&quot;), name_prefix)
+    debug_events = get_env(&quot;DEBUG_EVENTS&quot;, &quot;false&quot;).lower() == &quot;true&quot;
+    grace_seconds = int(get_env(&quot;FAILURE_GRACE_SECONDS&quot;, &quot;10&quot;))
+    print(
+        f&quot;node-watcher: config name_prefix={name_prefix} label_filter={label_filter} &quot;
+        f&quot;failure_reason={reason} grace_seconds={grace_seconds}&quot;,
+        flush=True,
+    )
+
+    db_conn = None
+    try:
+        db_conn = connect_db()
+    except Exception as exc:
+        print(f&quot;DB connection failed: {exc}&quot;, file=sys.stderr)
+        raise
+
+    client = docker.DockerClient(base_url=&quot;unix://var/run/docker.sock&quot;)
+    print(&quot;node-watcher: connected to docker socket&quot;, flush=True)
+    filters = {&quot;type&quot;: &quot;container&quot;, &quot;event&quot;: [&quot;die&quot;, &quot;stop&quot;]}
+
+    dedupe_window_seconds = int(get_env(&quot;DEDUP_WINDOW_SECONDS&quot;, &quot;10&quot;))
+    seen_containers = {}
+    pending_failures = PendingFailureStore()
+    stop_event = threading.Event()
+    worker = threading.Thread(target=process_pending_failures, args=(pending_failures, stop_event), daemon=True)
+    worker.start()
+
+    try:
+        for event in client.events(decode=True, filters=filters):
+            if debug_events:
+                name = event.get(&quot;Actor&quot;, {}).get(&quot;Attributes&quot;, {}).get(&quot;name&quot;)
+                cid = get_container_id(event)
+                print(
+                    f&quot;node-watcher: event type={event.get(&#x27;Type&#x27;)} action={event.get(&#x27;Action&#x27;)} &quot;
+                    f&quot;name={name} id={cid}&quot;,
+                    flush=True,
+                )
+            if not matches_watched_container(event, name_prefix, label_filter):
+                if debug_events:
+                    print(&quot;node-watcher: event did not match configured container filter&quot;, flush=True)
+                continue
+            container_name = get_container_name(event)
+            container_id = get_container_id(event)
+            if not container_id:
+                print(f&quot;node-watcher: event missing container id keys={list(event.keys())}&quot;, flush=True)
+                continue
+            now = datetime.utcnow()
+            if seen_containers:
+                cutoff = now - timedelta(seconds=dedupe_window_seconds)
+                stale = [cid for cid, ts in seen_containers.items() if ts &lt; cutoff]
+                for cid in stale:
+                    seen_containers.pop(cid, None)
+            last_seen = seen_containers.get(container_id)
+            if last_seen and now - last_seen &lt; timedelta(seconds=dedupe_window_seconds):
+                if debug_events:
+                    print(
+                        f&quot;node-watcher: dedupe skip container_id={container_id} action={event.get(&#x27;Action&#x27;)}&quot;,
+                        flush=True,
+                    )
+                continue
+            seen_containers[container_id] = now
+            print(f&quot;node-watcher: container down id={container_id}&quot;, flush=True)
+            event_reason = resolve_failure_reason(get_env(&quot;FAILURE_REASON&quot;, &quot;container_died&quot;), container_name or name_prefix)
+            service_name = derive_service_name(container_name or name_prefix)
+            if service_name == &quot;processing&quot;:
+                video_ids = find_processing_video_ids(db_conn, container_id)
+            else:
+                video_ids = find_upload_video_ids(db_conn, container_id)
+            if not video_ids:
+                print(
+                    f&quot;node-watcher: no active {service_name or &#x27;watched&#x27;} jobs found for container_id={container_id}&quot;,
+                    flush=True,
+                )
+                continue
+            deadline = now + timedelta(seconds=grace_seconds)
+            for video_id in video_ids:
+                pending_failures.upsert(
+                    str(video_id),
+                    {
+                        &quot;service_name&quot;: service_name or &quot;upload&quot;,
+                        &quot;container_id&quot;: container_id,
+                        &quot;reason&quot;: event_reason,
+                        &quot;deadline&quot;: deadline,
+                    },
+                )
+                print(
+                    f&quot;node-watcher: queued terminal failure check video_id={video_id} &quot;
+                    f&quot;service={service_name} deadline={deadline.isoformat()}&quot;,
+                    flush=True,
+                )
+    except Exception as exc:
+        print(f&quot;Watcher error: {exc}&quot;, file=sys.stderr)
+        time.sleep(2)
+        raise
+    finally:
+        stop_event.set()
+        worker.join(timeout=2)
+        try:
+            client.close()
+        except Exception:
+            pass
+        try:
+            if db_conn is not None:
+                db_conn.close()
+        except Exception:
+            pass
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

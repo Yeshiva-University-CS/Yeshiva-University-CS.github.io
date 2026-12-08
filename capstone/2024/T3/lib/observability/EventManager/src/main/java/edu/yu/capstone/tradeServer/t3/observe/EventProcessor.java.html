@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>T3 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/T3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="T3 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/T3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../../../../../index.html">T3</a> / <a href="../../../../../../../../../../../index.html">lib</a> / <a href="../../../../../../../../../../index.html">observability</a> / <a href="../../../../../../../../../index.html">EventManager</a> / <a href="../../../../../../../../index.html">src</a> / <a href="../../../../../../../index.html">main</a> / <a href="../../../../../../index.html">java</a> / <a href="../../../../../index.html">edu</a> / <a href="../../../../index.html">yu</a> / <a href="../../../index.html">capstone</a> / <a href="../../index.html">tradeServer</a> / <a href="../index.html">t3</a> / <a href="index.html">observe</a> / <span>EventProcessor.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/T3</code>, commit <code>7b9f7dc16e02</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">102 lines · 4.3 KB · <a href="EventProcessor.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.tradeServer.t3.observe;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+
+public class EventProcessor {
+    private final Map&lt;Long, Map&lt;String, Map&lt;Long, JsonNode&gt;&gt;&gt; eventStorage = new HashMap&lt;&gt;();
+    private final OperationConfig operationConfig;
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    public EventProcessor(String operationConfigJson) throws IOException {
+        this.operationConfig = new OperationConfig(operationConfigJson);
+        System.out.println(&quot;EventProcessor initialized with operation configuration.&quot;);
+    }
+
+    public void processEvent(String eventJson) throws IOException {
+        JsonNode eventNode = mapper.readTree(eventJson);
+
+        long poolId = eventNode.get(&quot;poolId&quot;).asLong();
+        long eventId = eventNode.get(&quot;eventID&quot;).asLong();
+        String eventType = eventNode.get(&quot;eventType&quot;).asText();
+        JsonNode newData = eventNode.get(&quot;data&quot;);
+
+        System.out.println(&quot;Processing event: poolId=&quot; + poolId + &quot;, eventId=&quot; + eventId + &quot;, eventType=&quot; + eventType);
+
+        Map&lt;Long, JsonNode&gt; eventTypeEvents = eventStorage.computeIfAbsent(poolId, k -&gt; new HashMap&lt;&gt;())
+                .computeIfAbsent(eventType, k -&gt; new HashMap&lt;&gt;());
+
+        // Merge new data with existing data for the event
+        JsonNode existingData = eventTypeEvents.get(eventId);
+        if (existingData != null) {
+            // If there&#x27;s existing data, merge it with the new data
+            ((ObjectNode) existingData).setAll((ObjectNode) newData);
+        } else {
+            // If there&#x27;s no existing data, just put the new data
+            eventTypeEvents.put(eventId, newData);
+        }
+
+        checkAndProcessOperation(poolId, eventId, eventType);
+    }
+
+    private void checkAndProcessOperation(long poolId, long eventId, String eventType) {
+        if (!operationConfig.getPoolOperations().containsKey(poolId)) {
+            System.out.println(&quot;No operations defined for poolId=&quot; + poolId);
+            return;
+        }
+
+        Map&lt;String, OperationConfig.Operation&gt; operations = operationConfig.getPoolOperations().get(poolId);
+        if (!operations.containsKey(eventType)) {
+            System.out.println(&quot;No operation defined for eventType=&quot; + eventType);
+            return;
+        }
+
+        OperationConfig.Operation operation = operations.get(eventType);
+
+        try {
+            if (canPerformOperation(operation, poolId, eventId, eventType)) {
+                performOperation(operation, poolId, eventId, eventType);
+            } else {
+                System.out.println(&quot;Waiting for more data to perform operation: &quot; + eventType);
+            }
+        } catch (Exception e) {
+            System.err.println(&quot;Error performing operation: &quot; + eventType + &quot;, Error: &quot; + e.getMessage());
+        }
+    }
+
+    private boolean canPerformOperation(OperationConfig.Operation operation, long poolId, long eventId,
+            String eventType) {
+        Map&lt;Long, JsonNode&gt; eventTypeEvents = eventStorage.get(poolId).get(eventType);
+        JsonNode eventNode = eventTypeEvents.get(eventId);
+
+        for (String key : operation.keys) {
+            if (!eventNode.has(key)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void performOperation(OperationConfig.Operation operation, long poolId, long eventId, String eventType) {
+        Map&lt;Long, JsonNode&gt; eventTypeEvents = eventStorage.get(poolId).get(eventType);
+        JsonNode eventNode = eventTypeEvents.get(eventId);
+        double result = 0;
+        // Simplistic binary operation handling for illustration. Needs extension for
+        // complex operations.
+        for (int i = 0; i &lt; operation.keys.length - 1; i += 2) {
+            String key1 = operation.keys[i];
+            String key2 = operation.keys[i + 1];
+            double value1 = eventNode.get(key1).asDouble();
+            double value2 = eventNode.get(key2).asDouble();
+            result += OperationType.apply(operation.operationType, value1, value2);
+        }
+
+        System.out.println(&quot;Operation &quot; + eventType + &quot; performed for eventId=&quot; + eventId + &quot;. Result: &quot; + result);
+        // Result processing or storage can be added here.
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

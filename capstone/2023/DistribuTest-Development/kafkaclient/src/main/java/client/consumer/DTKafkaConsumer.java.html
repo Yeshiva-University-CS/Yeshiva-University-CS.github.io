@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../index.html">
+                    <img src="../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../../index.html">kafkaclient</a> / <a href="../../../../index.html">src</a> / <a href="../../../index.html">main</a> / <a href="../../index.html">java</a> / <a href="../index.html">client</a> / <a href="index.html">consumer</a> / <span>DTKafkaConsumer.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">49 lines · 1.9 KB · <a href="DTKafkaConsumer.java">View raw file</a></p>
+            <pre class="code-view"><code>package client.consumer;
+
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.serialization.StringDeserializer;
+
+import message.kafka.KafkaMessage;
+import message.kafka.KafkaMessageDeserializer;
+
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Properties;
+
+public class DTKafkaConsumer implements DTConsumer&lt;KafkaMessage&gt; {
+    private final KafkaConsumer&lt;String, KafkaMessage&gt; consumer;
+
+    public DTKafkaConsumer(List&lt;String&gt; topics) {
+        // Create and populate properties object
+        Properties p = new Properties();
+        p.setProperty(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, &quot;0.0.0.0:9093&quot;);
+        p.setProperty(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+        p.setProperty(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, KafkaMessageDeserializer.class.getName());
+        p.setProperty(ConsumerConfig.GROUP_ID_CONFIG, &quot;Proxy-Group-ID-1&quot;);// TODO do the proxies need dif groupID??
+        p.setProperty(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, &quot;earliest&quot;);
+        p.setProperty(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, &quot;false&quot;);
+        // Create consumer
+        this.consumer = new KafkaConsumer&lt;String, KafkaMessage&gt;(p);
+        // Subscribe to topic(s)
+        this.consumer.subscribe(topics);
+    }
+
+    public ConsumerRecords&lt;String, KafkaMessage&gt; consume() {
+        this.consumer.assignment().forEach(topic -&gt; this.consumer.seek(topic, 0));
+        // Poll and Consume records
+        return consumer.poll(Duration.ofMillis(1000)); // Adjust wait time if necessary
+    }
+
+    @Override
+    public void subscribe(String topic) {
+        this.consumer.subscribe(Arrays.asList(topic));
+    }
+
+    @Override
+    public void close() {
+        this.consumer.close();
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../main.js"></script>
+</body>
+
+</html>

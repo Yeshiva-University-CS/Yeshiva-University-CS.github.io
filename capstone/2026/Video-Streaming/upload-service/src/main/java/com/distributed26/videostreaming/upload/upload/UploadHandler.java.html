@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">upload-service</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">upload</a> / <a href="index.html">upload</a> / <span>UploadHandler.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">258 lines · 10.5 KB · <a href="UploadHandler.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.upload.upload;
+
+import com.distributed26.videostreaming.shared.storage.ObjectStorageClient;
+import com.distributed26.videostreaming.shared.upload.FailedVideoRegistry;
+import com.distributed26.videostreaming.shared.upload.StatusEventBus;
+import com.distributed26.videostreaming.shared.upload.TranscodeTaskBus;
+import com.distributed26.videostreaming.upload.processing.SegmentUploadCoordinator;
+import com.distributed26.videostreaming.upload.processing.UploadInitializationService;
+import com.distributed26.videostreaming.upload.processing.UploadProcessingConfig;
+import com.distributed26.videostreaming.upload.processing.UploadRequest;
+import com.distributed26.videostreaming.upload.processing.UploadRequestParser;
+import com.distributed26.videostreaming.upload.processing.VideoSegmentationWorkflow;
+import com.distributed26.videostreaming.upload.processing.StorageRetryExecutor;
+import com.distributed26.videostreaming.upload.processing.StorageStateTracker;
+import com.distributed26.videostreaming.upload.db.SegmentUploadRepository;
+import com.distributed26.videostreaming.upload.db.VideoUploadRepository;
+import io.github.cdimascio.dotenv.Dotenv;
+import io.javalin.http.Context;
+import io.javalin.http.UploadedFile;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+public class UploadHandler implements AutoCloseable {
+    private static final Logger logger = LogManager.getLogger(UploadHandler.class);
+
+    private final UploadRequestParser requestParser;
+    private final UploadInitializationService initializationService;
+    private final VideoSegmentationWorkflow workflow;
+    private final ExecutorService supervisionExecutor;
+    private final ExecutorService ffmpegExecutor;
+    private final ExecutorService segmentUploadExecutor;
+    private final FailedVideoRegistry failedVideoRegistry;
+    private final StorageStateTracker storageStateTracker;
+
+    public UploadHandler(ObjectStorageClient storageClient, StatusEventBus statusEventBus, TranscodeTaskBus transcodeTaskBus) {
+        this(storageClient, statusEventBus, transcodeTaskBus, null, null, null, null, new FailedVideoRegistry(), null);
+    }
+
+    public UploadHandler(
+            ObjectStorageClient storageClient,
+            StatusEventBus statusEventBus,
+            TranscodeTaskBus transcodeTaskBus,
+            VideoUploadRepository videoUploadRepository,
+            SegmentUploadRepository segmentUploadRepository,
+            String machineId,
+            String containerId,
+            FailedVideoRegistry failedVideoRegistry,
+            StorageStateTracker storageStateTracker
+    ) {
+        this(
+                storageClient,
+                statusEventBus,
+                transcodeTaskBus,
+                videoUploadRepository,
+                segmentUploadRepository,
+                machineId,
+                containerId,
+                failedVideoRegistry,
+                storageStateTracker,
+                UploadProcessingConfig.fromDotenv(Dotenv.configure().directory(&quot;./&quot;).ignoreIfMissing().load())
+        );
+    }
+
+    public UploadHandler(
+            ObjectStorageClient storageClient,
+            StatusEventBus statusEventBus,
+            TranscodeTaskBus transcodeTaskBus,
+            VideoUploadRepository videoUploadRepository,
+            SegmentUploadRepository segmentUploadRepository,
+            String machineId,
+            String containerId
+    ) {
+        this(
+                storageClient,
+                statusEventBus,
+                transcodeTaskBus,
+                videoUploadRepository,
+                segmentUploadRepository,
+                machineId,
+                containerId,
+                new FailedVideoRegistry(),
+                null
+        );
+    }
+
+    UploadHandler(
+            ObjectStorageClient storageClient,
+            StatusEventBus statusEventBus,
+            TranscodeTaskBus transcodeTaskBus,
+            VideoUploadRepository videoUploadRepository,
+            SegmentUploadRepository segmentUploadRepository,
+            String machineId,
+            String containerId,
+            FailedVideoRegistry failedVideoRegistry,
+            StorageStateTracker storageStateTracker,
+            UploadProcessingConfig config
+    ) {
+        Objects.requireNonNull(storageClient, &quot;storageClient is null&quot;);
+        Objects.requireNonNull(statusEventBus, &quot;statusEventBus is null&quot;);
+        Objects.requireNonNull(transcodeTaskBus, &quot;transcodeTaskBus is null&quot;);
+        Objects.requireNonNull(config, &quot;config is null&quot;);
+        Objects.requireNonNull(failedVideoRegistry, &quot;failedVideoRegistry is null&quot;);
+
+        this.supervisionExecutor = Executors.newCachedThreadPool();
+        this.ffmpegExecutor = Executors.newFixedThreadPool(config.ffmpegPoolSize());
+        this.segmentUploadExecutor = Executors.newFixedThreadPool(config.uploadPoolSize());
+        this.failedVideoRegistry = failedVideoRegistry;
+        this.storageStateTracker = storageStateTracker != null
+                ? storageStateTracker
+                : new StorageStateTracker(videoUploadRepository, statusEventBus);
+
+        logger.info(&quot;CHUNK_DURATION_SECONDS resolved to {}&quot;, config.segmentDuration());
+        logger.info(&quot;Initialized FFmpeg executor with pool size: {}&quot;, config.ffmpegPoolSize());
+        logger.info(&quot;Upload-side segmentation mode: stream-copy only&quot;);
+        logger.info(&quot;Initialized segment upload executor with pool size: {}&quot;, config.uploadPoolSize());
+        logger.info(&quot;Initialized max in-flight segment uploads: {}&quot;, config.maxInFlightSegmentUploads());
+
+        this.requestParser = new UploadRequestParser(config.maxVideoNameLength());
+        StorageRetryExecutor storageRetryExecutor = new StorageRetryExecutor(
+                config.storageRetryInitialDelayMillis(),
+                config.storageRetryMaxDelayMillis()
+        );
+        this.initializationService = new UploadInitializationService(
+                storageClient,
+                videoUploadRepository,
+                storageRetryExecutor,
+                this.storageStateTracker,
+                machineId,
+                containerId,
+                config.segmentDuration()
+        );
+        SegmentUploadCoordinator uploadCoordinator = new SegmentUploadCoordinator(
+                storageClient,
+                statusEventBus,
+                transcodeTaskBus,
+                segmentUploadRepository,
+                failedVideoRegistry,
+                storageRetryExecutor,
+                this.storageStateTracker,
+                this.segmentUploadExecutor,
+                config.maxInFlightSegmentUploads(),
+                config.segmentDuration()
+        );
+        this.workflow = new VideoSegmentationWorkflow(
+                initializationService,
+                uploadCoordinator,
+                videoUploadRepository,
+                statusEventBus,
+                this.ffmpegExecutor,
+                config.processingTimeoutMillis(),
+                config.pollingIntervalMillis(),
+                machineId,
+                containerId,
+                failedVideoRegistry,
+                this.storageStateTracker
+        );
+    }
+
+    public void upload(Context ctx) {
+        long startTime = System.currentTimeMillis();
+        UploadedFile uploadedFile = ctx.uploadedFile(&quot;file&quot;);
+        if (uploadedFile == null) {
+            ctx.status(400).result(&quot;No &#x27;file&#x27; part found in request&quot;);
+            return;
+        }
+
+        logger.info(&quot;Receiving upload for file: {}&quot;, uploadedFile.filename());
+
+        UploadRequest request = requestParser.parse(ctx);
+        if (request == null) {
+            ctx.status(400).result(&quot;Missing or empty &#x27;name&#x27; field&quot;);
+            return;
+        }
+
+        Path inputPath;
+        try {
+            inputPath = saveUploadedFile(uploadedFile, request.videoId());
+        } catch (IOException e) {
+            logger.error(&quot;Failed to save uploaded file&quot;, e);
+            ctx.status(500).result(&quot;Failed to save uploaded file&quot;);
+            return;
+        }
+
+        try {
+            initializationService.initializeUploadRecord(request, inputPath);
+        } catch (RuntimeException e) {
+            logger.error(&quot;Failed to initialize upload for videoId={}&quot;, request.videoId(), e);
+            try {
+                Files.deleteIfExists(inputPath);
+            } catch (IOException ignored) {
+            }
+            ctx.status(500).result(&quot;Failed to initialize upload&quot;);
+            return;
+        }
+
+        failedVideoRegistry.clear(request.videoId());
+        String initialStatus = storageStateTracker.isServiceReady() ? &quot;PROCESSING&quot; : &quot;WAITING_FOR_STORAGE&quot;;
+
+        CompletableFuture.runAsync(
+                () -&gt; workflow.processVideo(request, inputPath, startTime),
+                supervisionExecutor
+        );
+
+        ctx.status(202).json(new UploadResponse(
+                request.videoId(),
+                request.uploadStatusUrl(),
+                initialStatus,
+                UploadStatusPresenter.isRetryingMinioConnection(initialStatus),
+                UploadStatusPresenter.statusMessage(initialStatus)
+        ));
+    }
+
+    private Path saveUploadedFile(UploadedFile uploadedFile, String videoId) throws IOException {
+        Path inputPath = Files.createTempFile(&quot;upload-&quot; + videoId, &quot;.tmp&quot;);
+        try (InputStream is = uploadedFile.content()) {
+            Files.copy(is, inputPath, StandardCopyOption.REPLACE_EXISTING);
+        }
+        return inputPath;
+    }
+
+    private record UploadResponse(
+            String videoId,
+            String uploadStatusUrl,
+            String status,
+            boolean retryingMinioConnection,
+            String statusMessage
+    ) {
+    }
+
+    @Override
+    public void close() {
+        shutdownExecutor(&quot;upload supervision&quot;, supervisionExecutor);
+        shutdownExecutor(&quot;upload ffmpeg&quot;, ffmpegExecutor);
+        shutdownExecutor(&quot;segment upload&quot;, segmentUploadExecutor);
+    }
+
+    private void shutdownExecutor(String name, ExecutorService executor) {
+        executor.shutdownNow();
+        try {
+            if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                logger.warn(&quot;{} executor did not terminate cleanly within timeout&quot;, name);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            logger.warn(&quot;Interrupted while shutting down {} executor&quot;, name, e);
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

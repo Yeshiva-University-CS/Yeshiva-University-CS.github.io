@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">upload-service</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">upload</a> / <a href="index.html">upload</a> / <span>UploadStatusWebSocket.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">388 lines · 16.4 KB · <a href="UploadStatusWebSocket.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.upload.upload;
+
+import com.distributed26.videostreaming.shared.upload.StatusEventBus;
+import com.distributed26.videostreaming.shared.upload.JobEventListener;
+import com.distributed26.videostreaming.shared.upload.events.JobEvent;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeProgressEvent;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeSegmentState;
+import com.distributed26.videostreaming.shared.upload.events.UploadFailedEvent;
+import com.distributed26.videostreaming.shared.upload.events.UploadMetaEvent;
+import com.distributed26.videostreaming.shared.upload.events.UploadProgressEvent;
+import com.distributed26.videostreaming.shared.upload.events.UploadStorageStatusEvent;
+import com.distributed26.videostreaming.shared.upload.events.NodeStatusEvent;
+import com.distributed26.videostreaming.upload.db.SegmentUploadRepository;
+import com.distributed26.videostreaming.upload.db.TranscodedSegmentStatusRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.javalin.websocket.WsConfig;
+import io.javalin.websocket.WsConnectContext;
+import io.javalin.websocket.WsContext;
+import io.javalin.websocket.WsErrorContext;
+import io.javalin.websocket.WsCloseContext;
+import io.javalin.websocket.WsMessageContext;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+public class UploadStatusWebSocket {
+    private static final Logger logger = LogManager.getLogger(UploadStatusWebSocket.class);
+    private static final String instanceId = resolveInstanceId();
+    private static final ObjectMapper objectMapper = new ObjectMapper()
+            .registerModule(new JavaTimeModule())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+
+    // Cache the last NodeStatusEvent so newly connected browsers see the current
+    // cluster state immediately rather than waiting for the next autoscaler poll.
+    private static volatile String lastNodeStatusJson = null;
+    private static volatile String lastQueueDepthJson = null;
+    private static volatile java.util.List&lt;?&gt; lastNodeStatusNodes = java.util.List.of();
+    private static volatile int lastActiveCount = 0;
+    private static volatile int lastTotalCount = 0;
+    private static volatile int lastQueueDepth = 0;
+
+    private final StatusEventBus statusEventBus;
+    private final SegmentUploadRepository segmentUploadRepository;
+    private final TranscodedSegmentStatusRepository transcodedSegmentStatusRepository;
+    private final Map&lt;WsContext, JobEventListener&gt; jobListenersByContext = new ConcurrentHashMap&lt;&gt;();
+    private final Map&lt;WsContext, String&gt; jobIdByContext = new ConcurrentHashMap&lt;&gt;();
+    private final Map&lt;WsContext, JobEventListener&gt; clusterListenersByContext = new ConcurrentHashMap&lt;&gt;();
+    private final QueueDepthPoller queueDepthPoller;
+
+    public UploadStatusWebSocket(
+            StatusEventBus statusEventBus,
+            SegmentUploadRepository segmentUploadRepository,
+            TranscodedSegmentStatusRepository transcodedSegmentStatusRepository
+    ) {
+        this.statusEventBus = Objects.requireNonNull(statusEventBus, &quot;statusEventBus is null&quot;);
+        this.segmentUploadRepository = segmentUploadRepository;
+        this.transcodedSegmentStatusRepository = transcodedSegmentStatusRepository;
+        this.queueDepthPoller = QueueDepthPoller.fromEnv(this::broadcastQueueDepth);
+        this.queueDepthPoller.start();
+    }
+
+    public void configure(WsConfig ws) {
+        ws.onConnect(this::bindIfJobIdProvided);
+        ws.onMessage(this::handleMessage);
+        ws.onClose(this::cleanup);
+        ws.onError(this::cleanup);
+    }
+
+    private void bindIfJobIdProvided(WsConnectContext ctx) {
+        // Always subscribe all connections to cluster-wide node status events
+        subscribeToCluster(ctx);
+        String jobId = ctx.queryParam(&quot;jobId&quot;);
+        if (jobId != null &amp;&amp; !jobId.isBlank()) {
+            bindJob(ctx, jobId.trim());
+        }
+    }
+
+    private void subscribeToCluster(WsContext ctx) {
+        // Replay the last known state immediately — no waiting for next poll
+        String cached = lastNodeStatusJson;
+        if (cached != null) {
+            try {
+                ctx.send(cached);
+            } catch (Exception e) {
+                logger.warn(&quot;Failed to send cached node status on connect&quot;, e);
+            }
+        }
+        String cachedQueueDepth = lastQueueDepthJson;
+        if (cachedQueueDepth != null) {
+            try {
+                ctx.send(cachedQueueDepth);
+            } catch (Exception e) {
+                logger.warn(&quot;Failed to send cached queue depth on connect&quot;, e);
+            }
+        }
+
+        JobEventListener clusterListener = event -&gt; {
+            try {
+                String json = objectMapper.writeValueAsString(event);
+                if (event instanceof NodeStatusEvent) {
+                    lastNodeStatusJson = json;  // keep cache fresh
+                    lastNodeStatusNodes = List.copyOf(((NodeStatusEvent) event).getNodes());
+                    lastActiveCount = ((NodeStatusEvent) event).getActiveCount();
+                    lastTotalCount = ((NodeStatusEvent) event).getTotalCount();
+                    lastQueueDepth = ((NodeStatusEvent) event).getQueueDepth();
+                }
+                logger.debug(&quot;WS cluster send type={}&quot;, describeEventType(event));
+                ctx.send(json);
+            } catch (JsonProcessingException e) {
+                logger.warn(&quot;Failed to serialize cluster event&quot;, e);
+            }
+        };
+        clusterListenersByContext.put(ctx, clusterListener);
+        statusEventBus.subscribe(&quot;__cluster__&quot;, clusterListener);
+    }
+
+    private void handleMessage(WsMessageContext ctx) {
+        if (jobIdByContext.containsKey(ctx)) {
+            return;
+        }
+        String message = ctx.message();
+        if (message == null || message.isBlank()) {
+            ctx.send(&quot;missing jobId&quot;);
+            return;
+        }
+        String trimmed = message.trim();
+        if (trimmed.startsWith(&quot;job:&quot;)) {
+            bindJob(ctx, trimmed.substring(&quot;job:&quot;.length()).trim());
+        } else {
+            bindJob(ctx, trimmed);
+        }
+    }
+
+    private void bindJob(WsContext ctx, String jobId) {
+        if (jobId == null || jobId.isBlank()) {
+            ctx.send(&quot;{\&quot;error\&quot;:\&quot;missing_jobId\&quot;}&quot;);
+            ctx.closeSession();
+            return;
+        }
+        logger.info(&quot;Status-service instance={} handling jobId={}&quot;, instanceId, jobId);
+        JobEventListener listener = event -&gt; {
+            try {
+                logger.debug(&quot;WS send event jobId={} type={}&quot;, event.getJobId(), describeEventType(event));
+                ctx.send(objectMapper.writeValueAsString(event));
+            } catch (JsonProcessingException e) {
+                ctx.send(&quot;{\&quot;error\&quot;:\&quot;serialization_failed\&quot;}&quot;);
+            }
+        };
+        jobIdByContext.put(ctx, jobId);
+        jobListenersByContext.put(ctx, listener);
+        statusEventBus.subscribe(jobId, listener);
+
+        if (segmentUploadRepository != null) {
+            try {
+                sendProgressSnapshot(ctx, jobId);
+            } catch (Exception e) {
+                logger.warn(&quot;Failed to fetch progress for jobId={}&quot;, jobId, e);
+                ctx.send(&quot;{\&quot;error\&quot;:\&quot;progress_lookup_failed\&quot;}&quot;);
+            }
+        } else {
+            logger.warn(&quot;SegmentUploadRepository is null; progress snapshot disabled&quot;);
+        }
+        if (transcodedSegmentStatusRepository != null) {
+            try {
+                sendTranscodeSnapshot(ctx, jobId);
+            } catch (Exception e) {
+                logger.warn(&quot;Failed to fetch transcode progress for jobId={}&quot;, jobId, e);
+                ctx.send(&quot;{\&quot;error\&quot;:\&quot;transcode_progress_lookup_failed\&quot;}&quot;);
+            }
+        } else {
+            logger.warn(&quot;TranscodedSegmentStatusRepository is null; transcode snapshot disabled&quot;);
+        }
+    }
+
+    private void cleanup(WsCloseContext ctx) {
+        cleanupContext(ctx);
+    }
+
+    private void cleanup(WsErrorContext ctx) {
+        cleanupContext(ctx);
+    }
+
+    private void cleanupContext(WsContext ctx) {
+        String jobId = jobIdByContext.remove(ctx);
+        JobEventListener jobListener = jobListenersByContext.remove(ctx);
+        if (jobId != null &amp;&amp; jobListener != null) {
+            logger.info(&quot;Status-service instance={} disconnected jobId={}&quot;, instanceId, jobId);
+            statusEventBus.unsubscribe(jobId, jobListener);
+        }
+        JobEventListener clusterListener = clusterListenersByContext.remove(ctx);
+        if (clusterListener != null) {
+            statusEventBus.unsubscribe(&quot;__cluster__&quot;, clusterListener);
+        }
+    }
+
+    public void close() {
+        queueDepthPoller.close();
+    }
+
+    public Map&lt;String, Object&gt; currentClusterSnapshot() {
+        return Map.of(
+                &quot;jobId&quot;, &quot;__cluster__&quot;,
+                &quot;taskId&quot;, &quot;node_status&quot;,
+                &quot;type&quot;, &quot;node_status&quot;,
+                &quot;nodes&quot;, lastNodeStatusNodes,
+                &quot;queueDepth&quot;, lastQueueDepth,
+                &quot;activeCount&quot;, lastActiveCount,
+                &quot;totalCount&quot;, lastTotalCount
+        );
+    }
+
+
+    private void sendProgressSnapshot(WsContext ctx, String jobId) throws JsonProcessingException {
+        int completedSegments = segmentUploadRepository.countByVideoId(jobId);
+        logger.info(&quot;WS progress snapshot for jobId={} completedSegments={}&quot;, jobId, completedSegments);
+        ctx.send(objectMapper.writeValueAsString(new UploadProgressEvent(jobId, completedSegments)));
+    }
+
+    private void sendTranscodeSnapshot(WsContext ctx, String jobId) throws JsonProcessingException {
+        String[] profiles = {&quot;low&quot;, &quot;medium&quot;, &quot;high&quot;};
+        for (String profile : profiles) {
+            int done = transcodedSegmentStatusRepository.countByState(jobId, profile, TranscodeSegmentState.DONE.name());
+            ctx.send(objectMapper.writeValueAsString(
+                new TranscodeProgressEvent(jobId, profile, -1, TranscodeSegmentState.DONE, done, 0)
+            ));
+        }
+    }
+
+    private String describeEventType(JobEvent event) {
+        if (event instanceof NodeStatusEvent) {
+            return &quot;node_status&quot;;
+        }
+        if (event instanceof UploadFailedEvent failed) {
+            return failed.getType();
+        }
+        if (event instanceof UploadMetaEvent) {
+            return &quot;meta&quot;;
+        }
+        if (event instanceof UploadStorageStatusEvent) {
+            return &quot;storage_status&quot;;
+        }
+        if (event instanceof TranscodeProgressEvent) {
+            return &quot;transcode_progress&quot;;
+        }
+        return &quot;task&quot;;
+    }
+
+    private static String resolveInstanceId() {
+        String hostname = System.getenv(&quot;HOSTNAME&quot;);
+        if (hostname != null &amp;&amp; !hostname.isBlank()) {
+            return hostname;
+        }
+        return &quot;status-service-unknown&quot;;
+    }
+
+    private void broadcastQueueDepth(int queueDepth) {
+        try {
+            String json = objectMapper.writeValueAsString(Map.of(
+                    &quot;jobId&quot;, &quot;__cluster__&quot;,
+                    &quot;taskId&quot;, &quot;queue_depth&quot;,
+                    &quot;type&quot;, &quot;queue_depth&quot;,
+                    &quot;queueDepth&quot;, queueDepth
+            ));
+            lastQueueDepth = queueDepth;
+            lastQueueDepthJson = json;
+            for (WsContext ctx : clusterListenersByContext.keySet()) {
+                try {
+                    ctx.send(json);
+                } catch (Exception e) {
+                    logger.debug(&quot;Failed to send queue depth update to websocket client&quot;, e);
+                }
+            }
+        } catch (JsonProcessingException e) {
+            logger.warn(&quot;Failed to serialize queue depth update&quot;, e);
+        }
+    }
+
+    private static final class QueueDepthPoller implements AutoCloseable {
+        private static final long POLL_INTERVAL_MILLIS = 1000L;
+
+        private final Logger logger = LogManager.getLogger(QueueDepthPoller.class);
+        private final ScheduledExecutorService executor;
+        private final String queueUrl;
+        private final String basicAuthHeader;
+        private final java.util.function.IntConsumer consumer;
+        private volatile Integer lastPublishedDepth = null;
+
+        private QueueDepthPoller(String queueUrl, String basicAuthHeader, java.util.function.IntConsumer consumer) {
+            this.queueUrl = queueUrl;
+            this.basicAuthHeader = basicAuthHeader;
+            this.consumer = consumer;
+            this.executor = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, &quot;queue-depth-poller&quot;);
+                    t.setDaemon(true);
+                    return t;
+                }
+            });
+        }
+
+        static QueueDepthPoller fromEnv(java.util.function.IntConsumer consumer) {
+            String rabbitmqHost = readEnv(&quot;RABBITMQ_HOST&quot;, &quot;localhost&quot;);
+            String rabbitmqUser = readEnv(&quot;RABBITMQ_USER&quot;, &quot;guest&quot;);
+            String rabbitmqPass = readEnv(&quot;RABBITMQ_PASS&quot;, &quot;REDACTED&quot;);
+            String rabbitmqVhost = readEnv(&quot;RABBITMQ_VHOST&quot;, &quot;/&quot;);
+            String rabbitmqTaskQueue = readEnv(&quot;RABBITMQ_TASK_QUEUE&quot;, &quot;processing.tasks.queue&quot;);
+            String managementPort = readEnv(&quot;RABBITMQ_MANAGEMENT_PORT&quot;, &quot;15672&quot;);
+            String vhost = urlEncode(rabbitmqVhost);
+            String queue = urlEncode(rabbitmqTaskQueue);
+            String queueUrl = &quot;http://&quot; + rabbitmqHost + &quot;:&quot; + managementPort + &quot;/api/queues/&quot; + vhost + &quot;/&quot; + queue;
+            String auth = Base64.getEncoder().encodeToString(
+                    (rabbitmqUser + &quot;:&quot; + rabbitmqPass).getBytes(StandardCharsets.UTF_8)
+            );
+            return new QueueDepthPoller(queueUrl, &quot;Basic &quot; + auth, consumer);
+        }
+
+        void start() {
+            executor.scheduleWithFixedDelay(this::pollOnce, 0L, POLL_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
+        }
+
+        private void pollOnce() {
+            try {
+                int depth = fetchQueueDepth();
+                if (lastPublishedDepth == null || depth != lastPublishedDepth.intValue()) {
+                    lastPublishedDepth = depth;
+                    consumer.accept(depth);
+                }
+            } catch (Exception e) {
+                logger.debug(&quot;Queue depth poll failed&quot;, e);
+            }
+        }
+
+        private int fetchQueueDepth() throws Exception {
+            HttpURLConnection connection = (HttpURLConnection) URI.create(queueUrl).toURL().openConnection();
+            connection.setRequestMethod(&quot;GET&quot;);
+            connection.setRequestProperty(&quot;Authorization&quot;, basicAuthHeader);
+            connection.setConnectTimeout((int) Duration.ofSeconds(2).toMillis());
+            connection.setReadTimeout((int) Duration.ofSeconds(2).toMillis());
+            connection.setRequestProperty(&quot;Accept&quot;, &quot;application/json&quot;);
+            try {
+                int status = connection.getResponseCode();
+                if (status &lt; 200 || status &gt;= 300) {
+                    throw new IllegalStateException(&quot;RabbitMQ management API returned status &quot; + status);
+                }
+                try (InputStream input = connection.getInputStream()) {
+                    com.fasterxml.jackson.databind.JsonNode data = objectMapper.readTree(input);
+                    int ready = data.path(&quot;messages_ready&quot;).asInt(0);
+                    int unacked = data.path(&quot;messages_unacknowledged&quot;).asInt(0);
+                    return ready + unacked;
+                }
+            } finally {
+                connection.disconnect();
+            }
+        }
+
+        @Override
+        public void close() {
+            executor.shutdownNow();
+        }
+
+        private static String readEnv(String key, String fallback) {
+            String value = System.getenv(key);
+            return value == null || value.isBlank() ? fallback : value;
+        }
+
+        private static String urlEncode(String value) {
+            return URLEncoder.encode(value, StandardCharsets.UTF_8);
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

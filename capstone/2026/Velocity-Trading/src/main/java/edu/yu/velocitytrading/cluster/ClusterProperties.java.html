@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">cluster</a> / <span>ClusterProperties.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">104 lines · 3.3 KB · <a href="ClusterProperties.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.cluster;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+/**
+ * Operator-tunable cluster settings. Loaded from
+ * {@code application-market-maker-node.properties}, overridable via env vars
+ * (e.g. {@code ZOOKEEPER_CONNECT}). Defaults work out-of-the-box in the
+ * Compose stack.
+ */
+@ConfigurationProperties(prefix = &quot;cluster&quot;)
+public class ClusterProperties {
+
+    private String zookeeperConnect = &quot;zookeeper:2181&quot;;
+    private String zkBasePath = &quot;/marketmaker&quot;;
+    private String symbolsSeedFile = &quot;/config/symbols.txt&quot;;
+    private int sessionTimeoutMs = 10_000;
+    private int connectionTimeoutMs = 5_000;
+    private String advertiseHost = &quot;localhost&quot;;
+    private int forwardPort = 7001;
+    private String nodeId = &quot;&quot;;
+
+    /** @return the ZK connection string ({@code host:port[,host:port...]}). */
+    public String getZookeeperConnect() {
+        return zookeeperConnect;
+    }
+
+    public void setZookeeperConnect(String zookeeperConnect) {
+        this.zookeeperConnect = zookeeperConnect;
+    }
+
+    /** @return the cluster&#x27;s root znode path. */
+    public String getZkBasePath() {
+        return zkBasePath;
+    }
+
+    public void setZkBasePath(String zkBasePath) {
+        this.zkBasePath = zkBasePath;
+    }
+
+    /** @return path to the symbol seed file. */
+    public String getSymbolsSeedFile() {
+        return symbolsSeedFile;
+    }
+
+    public void setSymbolsSeedFile(String symbolsSeedFile) {
+        this.symbolsSeedFile = symbolsSeedFile;
+    }
+
+    /** @return ZK session timeout in ms (governs how fast ephemeral znodes expire on node death). */
+    public int getSessionTimeoutMs() {
+        return sessionTimeoutMs;
+    }
+
+    public void setSessionTimeoutMs(int sessionTimeoutMs) {
+        this.sessionTimeoutMs = sessionTimeoutMs;
+    }
+
+    /** @return ZK TCP connection timeout in ms (distinct from session timeout). */
+    public int getConnectionTimeoutMs() {
+        return connectionTimeoutMs;
+    }
+
+    public void setConnectionTimeoutMs(int connectionTimeoutMs) {
+        this.connectionTimeoutMs = connectionTimeoutMs;
+    }
+
+    /**
+     * @return hostname this node publishes so peers can open TCP forwarding
+     *         connections to it. Must be resolvable from every other node
+     *         (in Docker compose, set this to the service name).
+     */
+    public String getAdvertiseHost() {
+        return advertiseHost;
+    }
+
+    public void setAdvertiseHost(String advertiseHost) {
+        this.advertiseHost = advertiseHost;
+    }
+
+    /** @return TCP port this node&#x27;s {@code WorkerForwardReceiver} listens on. */
+    public int getForwardPort() {
+        return forwardPort;
+    }
+
+    public void setForwardPort(int forwardPort) {
+        this.forwardPort = forwardPort;
+    }
+
+    /**
+     * @return stable cluster id for this JVM. When set (e.g. to {@code POD_NAME}
+     *         in k8s or the service hostname in compose), the member znode is
+     *         created at a fixed path and recreated automatically by Curator
+     *         after ZK session loss. When blank, the legacy ephemeral-sequential
+     *         path is used (useful for unit tests against a {@code TestingServer}).
+     */
+    public String getNodeId() {
+        return nodeId;
+    }
+
+    public void setNodeId(String nodeId) {
+        this.nodeId = nodeId == null ? &quot;&quot; : nodeId;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

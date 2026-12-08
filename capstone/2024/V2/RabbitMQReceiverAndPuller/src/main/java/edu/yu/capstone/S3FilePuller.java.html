@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V2 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V2 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../index.html">V2</a> / <a href="../../../../../../index.html">RabbitMQReceiverAndPuller</a> / <a href="../../../../../index.html">src</a> / <a href="../../../../index.html">main</a> / <a href="../../../index.html">java</a> / <a href="../../index.html">edu</a> / <a href="../index.html">yu</a> / <a href="index.html">capstone</a> / <span>S3FilePuller.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V2</code>, commit <code>c3b410466e9c</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">136 lines · 7.1 KB · <a href="S3FilePuller.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone;
+
+import com.amazonaws.AmazonServiceException;
+import com.amazonaws.auth.AWSStaticCredentialsProvider;
+import com.amazonaws.auth.BasicAWSCredentials;
+import com.amazonaws.client.builder.AwsClientBuilder;
+import com.amazonaws.regions.Regions;
+import com.amazonaws.services.s3.AmazonS3;
+import com.amazonaws.services.s3.AmazonS3ClientBuilder;
+import com.amazonaws.services.s3.model.GetObjectRequest;
+import com.amazonaws.services.s3.model.S3Object;
+
+import java.io.*;
+import java.util.*;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/**
+ * Implementation of the FilePuller interface for pulling files from an AWS S3 bucket.
+ */
+public class S3FilePuller implements FilePuller {
+    private String bucketName;
+    private AmazonS3 s3Client;
+    private final int MAX_RETRIES;
+    private TranscodingTask task;
+    String DB_HOST = System.getenv(&quot;DB_HOST&quot;);
+    String DB_PORT = System.getenv(&quot;DB_PORT&quot;);
+    private final String ENDPOINT = &quot;http://&quot; + DB_HOST + &quot;:&quot; + DB_PORT;
+
+    /**
+     * Constructor to initialize an S3FilePuller object.
+     * @param bucketName Name of the AWS S3 bucket from which files will be pulled.
+     * @param task The transcoding task associated with the files being pulled.
+     */
+    public S3FilePuller(String bucketName, TranscodingTask task) {
+        this.bucketName = bucketName;
+        String accessKey = System.getenv(&quot;AWS_ACCESS_KEY&quot;);
+        String secretKey = System.getenv(&quot;AWS_SECRET_KEY&quot;);
+        this.s3Client = AmazonS3ClientBuilder.standard()
+                .withEndpointConfiguration(new AwsClientBuilder.EndpointConfiguration(ENDPOINT, &quot;&quot;))
+//                .withCredentials(new AWSStaticCredentialsProvider(new BasicAWSCredentials(accessKey, secretKey)))
+//                .withRegion(Regions.US_EAST_2)
+                .build();
+        this.MAX_RETRIES = Integer.parseInt(System.getenv(&quot;MAX_RETRIES&quot;));
+        this.task = task;
+    }
+
+    /**
+     * Downloads files from the AWS S3 bucket based on the provided map of segment names to object keys.
+     * @param segmentsMap A map containing segment names as keys and corresponding object keys as values.
+     * @return A list of downloaded files.
+     */
+    @Override
+    public List&lt;File&gt; download(Map&lt;String, String&gt; segmentsMap) {
+        List&lt;File&gt; downloadedFiles = new ArrayList&lt;&gt;();
+        Set&lt;String&gt; processedObjectKeys = new HashSet&lt;&gt;();
+
+        for (Map.Entry&lt;String, String&gt; entry : segmentsMap.entrySet()) {
+            String segmentName = entry.getKey();
+            String objectKey = entry.getValue();
+
+            // Skip if this object key has already been processed
+            if (processedObjectKeys.contains(objectKey)) {
+                continue;
+            }
+            processedObjectKeys.add(objectKey);
+
+            int retryCount = 0;
+            boolean success = false;
+
+            while (!success &amp;&amp; retryCount &lt; MAX_RETRIES) {
+                try {
+                    // Get the S3 object corresponding to the object key
+                    S3Object s3Object = s3Client.getObject(new GetObjectRequest(bucketName, objectKey + &quot;.zip&quot;));
+                    try (ZipInputStream zipStream = new ZipInputStream(s3Object.getObjectContent())) {
+                        ZipEntry zipEntry;
+                        while ((zipEntry = zipStream.getNextEntry()) != null) {
+//                            System.out.println(&quot;Made it into the while loop for zipEntry: &quot; + zipEntry.getName());
+                            String nameNoExtension= zipEntry.getName().substring(0, zipEntry.getName().lastIndexOf(&#x27;.&#x27;));
+                            // Check if this zipEntry matches any segment name for this object key
+//                            System.out.println(&quot;segmentsMap.containsKey(nameNoExtension): &quot; + segmentsMap.containsKey(nameNoExtension));
+//                            System.out.println(&quot;segmentsMap.get(nameNoExtension): &quot; + segmentsMap.get(nameNoExtension));
+//                            System.out.println(&quot;segmentsMap.get(nameNoExtension).equals(objectKey): &quot; + segmentsMap.get(nameNoExtension).equals(objectKey));
+                            if (segmentsMap.containsKey(nameNoExtension) &amp;&amp; segmentsMap.get(nameNoExtension).equals(objectKey)) {
+//                                System.out.println(&quot;Made it into the if statement for zipEntry: &quot; + nameNoExtension);
+                                File outputFile = new File(&quot;/home/lsnow/upload/&quot; + nameNoExtension + &quot;.mp4&quot;);
+
+                                // Ensure parent directories exist
+                                File parentDir = outputFile.getParentFile();
+                                if (!parentDir.exists()) {
+//                                    System.out.println(&quot;Creating parent directory: &quot; + parentDir);
+                                    parentDir.mkdirs(); // This will create the directory structure if it doesn&#x27;t exist
+                                }
+
+                                // Write the contents of the zip entry to the output file
+                                try (FileOutputStream fos = new FileOutputStream(outputFile)) {
+                                    byte[] buffer = new byte[1024];
+                                    int length;
+                                    while ((length = zipStream.read(buffer)) &gt; 0) {
+                                        fos.write(buffer, 0, length);
+                                    }
+                                    downloadedFiles.add(outputFile);
+                                    System.out.println(&quot;Downloaded file: &quot; + outputFile.getAbsolutePath());
+                                }
+                            }
+                            zipStream.closeEntry();
+                        }
+                    }
+                    success = true; // Mark success if no exceptions were thrown
+                } catch (AmazonServiceException | IOException e) {
+                    e.printStackTrace();
+                    retryCount++;
+                    if (retryCount &lt; MAX_RETRIES) {
+                        System.out.println(&quot;Retrying in &quot; + (retryCount * 2000) + &quot; milliseconds...&quot;);
+                        try {
+                            Thread.sleep(retryCount * 2000L);
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                            throw new RuntimeException(&quot;Thread interrupted during retry backoff&quot;, ex);
+                        }
+                    }
+                }
+            }
+
+            if (!success) {
+                // Handle failure to download the file after maximum retries
+                TaskSaverImpl taskSaver = new TaskSaverImpl();
+                //taskSaver.save(task/*, EventType.ERROR, EventName.FAILED_TO_PULL_VIDEO, &quot;Failed to download &quot; + objectKey + &quot; from &quot; + bucketName + &quot; after &quot; + MAX_RETRIES + &quot; retries.&quot;*/);
+                taskSaver.updateTask(task.getTaskId(), EventType.ERROR, EventName.FAILED_TO_PULL_VIDEO, TaskStatus.FAILED, task.getRequeueNumber() +1);
+
+            }
+        }
+
+        return downloadedFiles;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

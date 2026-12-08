@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">external</a> / <span>ExternalOrderPublisherController.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">233 lines · 10.8 KB · <a href="ExternalOrderPublisherController.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.external;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.yu.velocitytrading.ha.ServiceRegistry;
+import edu.yu.velocitytrading.model.*;
+import edu.yu.velocitytrading.service.ServiceHealth;
+import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.URI;
+import java.net.http.*;
+import java.time.Duration;
+import java.util.*;
+
+/**
+ * Test-driven external-order publisher. Under the {@code external-publisher}
+ * profile this replaces the standalone {@link OrderPublisherRunner}: the
+ * container boots idle and exposes two endpoints the end-to-end test calls
+ * to drive traffic deterministically:
+ * &lt;ul&gt;
+ *   &lt;li&gt;{@code POST /publisher/seed-quotes} — PUTs a fixed, well-formed quote
+ *       per symbol into the exchange so orders can match, and returns the
+ *       generated quoteIds so the test can distinguish bootstrap quotes from
+ *       ones later written by market-maker nodes.&lt;/li&gt;
+ *   &lt;li&gt;{@code POST /publisher/submit-orders?count=N} — submits {@code N}
+ *       orders per symbol, priced to cross both the bootstrap spread and the
+ *       tighter spread a {@code ProductionQuoteGenerator} will produce.&lt;/li&gt;
+ * &lt;/ul&gt;
+ *
+ * &lt;p&gt;All writes target the current {@code exchange} leader — resolved from the
+ * {@link ServiceRegistry} ZK watch — rather than the round-robin
+ * {@code exchange} DNS alias, which would land on a non-leader replica 2/3 of
+ * the time and get rejected with HTTP 503 by {@code LeaderGuardFilter}. The
+ * helper retries briefly on 503 / connect failure so an in-flight failover
+ * doesn&#x27;t fail user-visible requests.
+ */
+@RestController
+@Profile(&quot;external-publisher&quot;)
+public class ExternalOrderPublisherController {
+
+    private static final Logger logger = LoggerFactory.getLogger(ExternalOrderPublisherController.class);
+    private static final String EXCHANGE_SERVICE = &quot;exchange&quot;;
+    private static final long QUOTE_TTL_MS = 5 * 60_000L;
+    /** Total time we&#x27;ll spend trying to resolve a leader / dodge a 503 before giving up on one request. */
+    private static final long LEADER_RESOLVE_BUDGET_MS = 10_000L;
+    private static final long LEADER_RESOLVE_BACKOFF_MS = 100L;
+
+    private final ServiceRegistry serviceRegistry;
+    private final ObjectMapper mapper = new ObjectMapper();
+    private HttpClient http;
+
+    /**
+     * Last diagnostic message from a non-200 / exception path in
+     * {@link #submitOrders}. Surfaced via {@code GET /publisher/last-failure}
+     * so an e2e assertion that sees {@code accepted=0} can include the actual
+     * exchange-side response in its failure message without scraping pod logs.
+     * Volatile because submit waves and the GET endpoint run on different
+     * Tomcat threads.
+     */
+    private volatile String lastFailureSample = &quot;&quot;;
+
+    public ExternalOrderPublisherController(ServiceRegistry serviceRegistry) {
+        this.serviceRegistry = serviceRegistry;
+    }
+
+    @PostConstruct
+    void init() {
+        this.http = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .build();
+    }
+
+    /**
+     * Seed one quote per symbol in the exchange. Deterministic prices
+     * (bid=99.50, ask=100.50, qty=1000 each side) so (a) orders at 99/101
+     * always cross and (b) the reservation service has plenty of capacity.
+     */
+    @PostMapping(&quot;/publisher/seed-quotes&quot;)
+    public ResponseEntity&lt;List&lt;UUID&gt;&gt; seedQuotes(@RequestBody List&lt;String&gt; symbols) throws Exception {
+        List&lt;UUID&gt; ids = new ArrayList&lt;&gt;();
+        for (String symbol : symbols) {
+            UUID quoteId = UUID.randomUUID();
+            Quote quote = new Quote(
+                    symbol,
+                    99.50, 1000,
+                    100.50, 1000,
+                    quoteId,
+                    System.currentTimeMillis() + QUOTE_TTL_MS);
+            String body = mapper.writeValueAsString(quote);
+            HttpResponse&lt;String&gt; resp = sendToExchangeLeader(&quot;/quotes/&quot; + symbol, &quot;PUT&quot;, body);
+            if (resp.statusCode() &gt;= 400) {
+                throw new IllegalStateException(
+                        &quot;PUT /quotes/&quot; + symbol + &quot; failed: &quot; + resp.statusCode() + &quot; &quot; + resp.body());
+            }
+            ids.add(quoteId);
+            logger.info(&quot;Seeded quote for {} with id {}&quot;, symbol, quoteId);
+        }
+        return ResponseEntity.ok(ids);
+    }
+
+    /**
+     * Submit {@code count} orders per symbol. Alternating sides with limit
+     * prices that cross both the bootstrap ({@code 99.50/100.50}) and the
+     * tighter ({@code 99.95/100.05}) production quote.
+     * @return number of orders the exchange accepted (HTTP 200); non-200
+     *         responses are tallied separately in the logs but not counted,
+     *         since stale quotes / empty residual depth legitimately reject.
+     */
+    @PostMapping(&quot;/publisher/submit-orders&quot;)
+    public ResponseEntity&lt;Integer&gt; submitOrders(
+            @RequestParam int count,
+            @RequestBody List&lt;String&gt; symbols) {
+        int accepted = 0;
+        int rejected = 0;
+        // Capture the first non-200 body we see so a 100%-rejected wave
+        // (the error-case-11 failure mode) leaves a concrete server-side
+        // diagnostic in the publisher log — otherwise we&#x27;d only see the
+        // &quot;accepted=0&quot; count with no way to tell whether it&#x27;s 400 / 500 /
+        // 503 / transport error.
+        String firstFailureSample = null;
+        Random rnd = new Random();
+        for (int i = 0; i &lt; count; i++) {
+            for (String symbol : symbols) {
+                Side side = (i + symbol.hashCode()) % 2 == 0 ? Side.BUY : Side.SELL;
+                double limitPrice = side == Side.BUY ? 101.0 : 99.0;
+                int quantity = 1 + rnd.nextInt(3);
+                ExternalOrder order = new ExternalOrder(UUID.randomUUID(), symbol, quantity, limitPrice, side);
+                try {
+                    String body = mapper.writeValueAsString(order);
+                    HttpResponse&lt;String&gt; resp = sendToExchangeLeader(&quot;/orders&quot;, &quot;POST&quot;, body);
+                    if (resp.statusCode() == 200) {
+                        accepted++;
+                    } else {
+                        rejected++;
+                        if (firstFailureSample == null) {
+                            firstFailureSample = &quot;HTTP &quot; + resp.statusCode() + &quot; &quot; + resp.body();
+                        }
+                        logger.warn(&quot;order rejected for {} ({}@{}): HTTP {} {}&quot;,
+                                symbol, side, limitPrice, resp.statusCode(), resp.body());
+                    }
+                } catch (Exception e) {
+                    rejected++;
+                    if (firstFailureSample == null) {
+                        firstFailureSample = &quot;EXCEPTION &quot; + e.getClass().getSimpleName() + &quot;: &quot; + e.getMessage();
+                    }
+                    logger.warn(&quot;order submit threw for {} ({}@{}): {}&quot;,
+                            symbol, side, limitPrice, e.toString());
+                }
+            }
+        }
+        logger.info(&quot;Submitted orders: accepted={}, rejected={}, firstFailure={}&quot;,
+                accepted, rejected, firstFailureSample);
+        if (firstFailureSample != null) {
+            this.lastFailureSample = firstFailureSample;
+        }
+        return ResponseEntity.ok(accepted);
+    }
+
+    /**
+     * @return the first non-200 response body (or exception summary) seen by
+     *         the most recent {@link #submitOrders} wave that had any
+     *         rejections. Empty string if the publisher has only seen 200s
+     *         since startup. Used by e2e tests to surface the exchange-side
+     *         reason for an unexpected 0-accepted wave.
+     */
+    @GetMapping(&quot;/publisher/last-failure&quot;)
+    public ResponseEntity&lt;String&gt; lastFailure() {
+        return ResponseEntity.ok(lastFailureSample);
+    }
+
+    /**
+     * Send a JSON body to the current exchange leader at {@code pathAndQuery}.
+     *
+     * &lt;p&gt;The exchange runs three replicas behind a Hazelcast/ZK leader latch;
+     * only the leader accepts mutating requests, the rest reply 503. The
+     * leader&#x27;s hostname is published in {@link ServiceRegistry}, so we look
+     * it up per-request and retry briefly on 503 (stale registry cache during
+     * failover) or on a {@link ConnectException} (leader pod restarting).
+     *
+     * @throws IllegalStateException if no leader can be reached within {@link #LEADER_RESOLVE_BUDGET_MS}
+     */
+    private HttpResponse&lt;String&gt; sendToExchangeLeader(String pathAndQuery,
+                                                      String method,
+                                                      String body) throws IOException, InterruptedException {
+        long deadline = System.currentTimeMillis() + LEADER_RESOLVE_BUDGET_MS;
+        Throwable lastTransport = null;
+        int attempts = 0;
+        while (System.currentTimeMillis() &lt; deadline) {
+            attempts++;
+            Optional&lt;ServiceRegistry.Endpoint&gt; leader = serviceRegistry.getLeaderAddress(EXCHANGE_SERVICE);
+            if (leader.isEmpty()) {
+                Thread.sleep(LEADER_RESOLVE_BACKOFF_MS);
+                continue;
+            }
+            URI uri = URI.create(&quot;http://&quot; + leader.get().host + &quot;:&quot; + leader.get().httpPort + pathAndQuery);
+            HttpRequest.BodyPublisher publisher = body == null
+                    ? HttpRequest.BodyPublishers.noBody()
+                    : HttpRequest.BodyPublishers.ofString(body);
+            HttpRequest.Builder b = HttpRequest.newBuilder(uri)
+                    .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                    .timeout(Duration.ofSeconds(10));
+            switch (method) {
+                case &quot;PUT&quot; -&gt; b.PUT(publisher);
+                case &quot;POST&quot; -&gt; b.POST(publisher);
+                default -&gt; throw new IllegalArgumentException(&quot;unsupported method: &quot; + method);
+            }
+            try {
+                HttpResponse&lt;String&gt; resp = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() != 503) return resp;
+                // 503 from LeaderGuardFilter: registry cache caught a stale endpoint.
+                // Sleep briefly and let the watcher catch up before retrying.
+            } catch (ConnectException e) {
+                lastTransport = e;
+            }
+            Thread.sleep(LEADER_RESOLVE_BACKOFF_MS);
+        }
+        String msg = &quot;exchange leader unreachable for &quot; + method + &quot; &quot; + pathAndQuery
+                + &quot; after &quot; + attempts + &quot; attempts&quot;;
+        if (lastTransport != null) throw new IllegalStateException(msg, lastTransport);
+        throw new IllegalStateException(msg);
+    }
+
+    @GetMapping(&quot;/health&quot;)
+    public ServiceHealth getHealth() {
+        return new ServiceHealth(true, 0, &quot;External Order Publisher&quot;);
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

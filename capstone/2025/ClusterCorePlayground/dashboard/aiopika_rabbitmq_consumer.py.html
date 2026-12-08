@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">ClusterCorePlayground</a> / <a href="index.html">dashboard</a> / <span>aiopika_rabbitmq_consumer.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">489 lines · 19.1 KB · <a href="aiopika_rabbitmq_consumer.py">View raw file</a></p>
+            <pre class="code-view"><code>import aio_pika
+import asyncio
+import json
+import os
+import time
+import datetime
+import logging
+import threading
+from collections import deque
+import os.path
+#import nest_asyncio
+
+# Enable nested asyncio for Streamlit compatibility
+#nest_asyncio.apply()
+
+class AioPikaConsumer:
+    _instance = None
+    _lock = threading.Lock()
+    
+    def __new__(cls, *args, **kwargs):
+        with cls._lock:
+            if cls._instance is None:
+                cls._instance = super(AioPikaConsumer, cls).__new__(cls)
+                cls._instance._initialized = False
+            return cls._instance
+    
+    def __init__(self, host=&#x27;localhost&#x27;, queue_name=&#x27;message_queue&#x27;, log_level=logging.INFO):
+        &quot;&quot;&quot;
+        Initialize the RabbitMQ consumer with connection parameters.
+        
+        Args:
+            host (str): RabbitMQ server hostname
+            queue_name (str): Base name for queue
+            log_level: Logging level (default: logging.INFO)
+        &quot;&quot;&quot;
+        # Only initialize once due to singleton pattern
+        if hasattr(self, &#x27;_initialized&#x27;) and self._initialized:
+            return
+            
+        # Set up logging
+        self.logger = logging.getLogger(__name__)
+        self.logger.setLevel(log_level)
+        
+        # Create logs directory if it doesn&#x27;t exist
+        logs_dir = os.path.dirname(&#x27;logs/rabbit.log&#x27;)
+        if not os.path.exists(logs_dir):
+            os.makedirs(logs_dir)
+        
+        # Create file handler for logging to file
+        file_handler = logging.FileHandler(&#x27;logs/rabbit.log&#x27;)
+        file_handler.setLevel(log_level)
+        
+        # Create formatter and add it to the handler
+        formatter = logging.Formatter(&#x27;%(asctime)s - %(name)s - %(levelname)s - %(message)s&#x27;)
+        file_handler.setFormatter(formatter)
+        
+        # Add the file handler to the logger
+        self.logger.addHandler(file_handler)
+        
+        # Prevent logs from propagating to the root logger
+        self.logger.propagate = False
+        
+        # Log initialization
+        self.logger.info(&quot;Initializing AioPikaConsumer&quot;)
+        
+        # Store connection parameters
+        self.host = host
+        self.base_queue_name = queue_name
+        
+        # Exchange name for headers exchange
+        self.headers_exchange = &#x27;headers_exchange&#x27;
+        
+        # Maps for header =&gt; X relationships
+        self.header_to_messages = {}        # Messages for each header (up to 25)
+        self.header_to_lock = {}            # Locks for thread-safety per header
+        self.header_to_queue_name = {}      # RabbitMQ queue name per header
+        self.header_to_consumer_tag = {}    # Consumer tag per header
+        self.header_to_connection = {}      # Connection for each header
+        self.header_to_channel = {}         # Channel for each header
+        self.header_to_queue = {}           # Queue for each header
+        self.header_to_is_consuming = {}    # Whether header is consuming
+        
+        # Initialize event loop
+        self.loop = asyncio.new_event_loop()
+        
+        # Connect to RabbitMQ
+        self._connect_all()
+        
+        # Mark as initialized
+        self._initialized = True
+        self.logger.info(&quot;AioPika Consumer initialized successfully&quot;)
+    
+    def _run_async(self, coro):
+        &quot;&quot;&quot;Run a coroutine in the event loop and return the result.&quot;&quot;&quot;
+        return asyncio.run_coroutine_threadsafe(coro, self.loop).result()
+    
+    def _connect_all(self):
+        &quot;&quot;&quot;Connect to RabbitMQ and set up event loop thread.&quot;&quot;&quot;
+        try:
+            # Create and start event loop thread
+            self.loop_thread = threading.Thread(target=self._run_event_loop, daemon=True)
+            self.loop_thread.start()
+            
+            # Wait for event loop to start
+            time.sleep(0.5)
+            
+            self.logger.info(f&quot;Connected to RabbitMQ at {self.host}&quot;)
+        except Exception as e:
+            self.logger.error(f&quot;Failed to connect to RabbitMQ: {e}&quot;)
+            raise
+    
+    def _run_event_loop(self):
+        &quot;&quot;&quot;Run the asyncio event loop in a separate thread.&quot;&quot;&quot;
+        asyncio.set_event_loop(self.loop)
+        self.loop.run_forever()
+    
+    async def _connect(self, header):
+        &quot;&quot;&quot;Create a connection for a specific header.&quot;&quot;&quot;
+        try:
+            # Create connection
+            self.logger.debug(f&quot;Establishing connection for header: {header}&quot;)
+            connection = await aio_pika.connect_robust(
+                host=self.host,
+                loop=self.loop
+            )
+            
+            # Create channel
+            channel = await connection.channel()
+            await channel.set_qos(prefetch_count=1)
+            
+            # Declare exchange
+            exchange = await channel.declare_exchange(
+                self.headers_exchange,
+                aio_pika.ExchangeType.HEADERS
+            )
+            
+            # Store connection and channel
+            self.header_to_connection[header] = connection
+            self.header_to_channel[header] = channel
+            
+            self.logger.debug(f&quot;Connection established for header: {header}&quot;)
+            return connection, channel, exchange
+        except Exception as e:
+            self.logger.error(f&quot;Error connecting for header {header}: {e}&quot;)
+            raise
+    
+    async def _process_message(self, message, header):
+        &quot;&quot;&quot;Process a message from RabbitMQ.&quot;&quot;&quot;
+        async with message.process():
+            try:
+                # Parse message body
+                body = message.body.decode()
+                #message_data = json.loads(body)
+                
+                # Add received time
+                received_time = datetime.datetime.now().strftime(&#x27;%Y-%m-%d %H:%M:%S&#x27;)
+                #message_data[&quot;received_at&quot;] = received_time
+                
+                # Add header if not present
+                #if &quot;header&quot; not in message_data:
+                    #message_data[&quot;header&quot;] = header
+                
+                # Add to message queue (thread-safe)
+                with self.header_to_lock[header]:
+                    self.header_to_messages[header].append(body)
+                    
+                self.logger.info(f&quot;Received message with header {header}, queue size: {len(self.header_to_messages[header])}&quot;)
+                self.logger.debug(f&quot;Message content: {json.dumps(body)}&quot;)
+            except Exception as e:
+                self.logger.error(f&quot;Error processing message for header {header}: {e}&quot;)
+    
+    async def _setup_consumer(self, header):
+        &quot;&quot;&quot;Set up a consumer for a specific header.&quot;&quot;&quot;
+        try:
+            self.logger.debug(f&quot;Setting up consumer for header: {header}&quot;)
+            # Create connection and channel if they don&#x27;t exist
+            if header not in self.header_to_channel:
+                connection, channel, exchange = await self._connect(header)
+            else:
+                channel = self.header_to_channel[header]
+                exchange = await channel.get_exchange(self.headers_exchange)
+            
+            # Queue name for this header
+            queue_name = f&quot;header_{header}_queue&quot;
+            self.header_to_queue_name[header] = queue_name
+            
+            # Declare queue
+            queue = await channel.declare_queue(queue_name, exclusive=True)
+            
+            # Bind queue to exchange with header
+            await queue.bind(
+                exchange=exchange,
+                routing_key=&quot;&quot;,
+                arguments={&#x27;x-match&#x27;: &#x27;all&#x27;, &#x27;service_id&#x27;: header}
+            )
+            
+            # Initialize message deque and lock
+            if header not in self.header_to_lock:
+                self.header_to_lock[header] = threading.Lock()
+            
+            with self.header_to_lock[header]:
+                if header not in self.header_to_messages:
+                    self.header_to_messages[header] = deque(maxlen=25)
+            
+            # Store queue
+            self.header_to_queue[header] = queue
+            
+            self.logger.info(f&quot;Set up consumer for header {header}&quot;)
+            return queue
+        except Exception as e:
+            self.logger.error(f&quot;Error setting up consumer for header {header}: {e}&quot;)
+            raise
+    
+    async def _start_consuming(self, header):
+        &quot;&quot;&quot;Start consuming messages for a specific header.&quot;&quot;&quot;
+        try:
+            self.logger.debug(f&quot;Starting consumption for header: {header}&quot;)
+            # Set up consumer if not already set up
+            if header not in self.header_to_queue:
+                queue = await self._setup_consumer(header)
+            else:
+                queue = self.header_to_queue[header]
+            
+            # Start consuming
+            consumer_tag = await queue.consume(
+                lambda message: self._process_message(message, header)
+            )
+            
+            # Store consumer tag
+            self.header_to_consumer_tag[header] = consumer_tag
+            self.header_to_is_consuming[header] = True
+            
+            self.logger.info(f&quot;Started consuming for header {header}, tag: {consumer_tag}&quot;)
+            return True
+        except Exception as e:
+            self.logger.error(f&quot;Error starting consumption for header {header}: {e}&quot;)
+            return False
+    
+    async def _stop_consuming(self, header):
+        &quot;&quot;&quot;Stop consuming messages for a specific header.&quot;&quot;&quot;
+        try:
+            if header in self.header_to_queue and header in self.header_to_consumer_tag:
+                self.logger.debug(f&quot;Stopping consumption for header: {header}&quot;)
+                # Get queue and consumer tag
+                queue = self.header_to_queue[header]
+                consumer_tag = self.header_to_consumer_tag[header]
+                
+                # Cancel consumer
+                await queue.cancel(consumer_tag)
+                
+                # Update state
+                self.header_to_consumer_tag[header] = None
+                self.header_to_is_consuming[header] = False
+                
+                self.logger.info(f&quot;Stopped consuming for header {header}&quot;)
+                return True
+            else:
+                self.logger.info(f&quot;Not consuming for header {header}&quot;)
+                return False
+        except Exception as e:
+            self.logger.error(f&quot;Error stopping consumption for header {header}: {e}&quot;)
+            return False
+    
+    def bind_header(self, header):
+        &quot;&quot;&quot;
+        Bind to a specific header and start consuming.
+        
+        Args:
+            header: The header to bind to
+            
+        Returns:
+            True if binding was successful, False otherwise
+        &quot;&quot;&quot;
+        try:
+            # Check if already bound and consuming
+            if header in self.header_to_is_consuming and self.header_to_is_consuming[header]:
+                self.logger.info(f&quot;Already consuming for header {header}&quot;)
+                return True
+            
+            self.logger.info(f&quot;Binding to header: {header}&quot;)
+            # Run async function to start consuming
+            result = self._run_async(self._start_consuming(header))
+            self.logger.info(f&quot;Bind result for header {header}: {&#x27;success&#x27; if result else &#x27;failure&#x27;}&quot;)
+            return result
+        except Exception as e:
+            self.logger.error(f&quot;Error binding header {header}: {e}&quot;)
+            return False
+    
+    def unbind_header(self, header):
+        &quot;&quot;&quot;
+        Unbind from a specific header and stop consuming.
+        
+        Args:
+            header: The header to unbind from
+            
+        Returns:
+            True if unbinding was successful, False otherwise
+        &quot;&quot;&quot;
+        try:
+            # Check if consuming
+            self.logger.info(&quot;We have reached the unbind message&quot;)
+            if header not in self.header_to_is_consuming or not self.header_to_is_consuming[header]:
+                self.logger.info(f&quot;Not consuming for header {header}&quot;)
+                return True
+            
+            self.logger.info(f&quot;Unbinding from header: {header}&quot;)
+            # Run async function to stop consuming
+            result = self._run_async(self._stop_consuming(header))
+            self.logger.info(f&quot;Unbind result for header {header}: {&#x27;success&#x27; if result else &#x27;failure&#x27;}&quot;)
+            return result
+        except Exception as e:
+            self.logger.error(f&quot;Error unbinding header {header}: {e}&quot;)
+            return False
+    
+    def bind_to_headers(self, headers):
+        &quot;&quot;&quot;
+        Bind to multiple headers.
+        
+        Args:
+            headers: List of headers to bind to
+            
+        Returns:
+            List of headers that were successfully bound
+        &quot;&quot;&quot;
+        self.logger.info(f&quot;Binding to multiple headers: {headers}&quot;)
+        successful_binds = []
+        for header in headers:
+            if self.bind_header(header):
+                successful_binds.append(header)
+                # Add small delay to avoid overwhelming connection
+                time.sleep(0.5)
+        self.logger.info(f&quot;Successfully bound to headers: {successful_binds}&quot;)
+        return successful_binds
+    
+    def get_message(self, header):
+        &quot;&quot;&quot;
+        Get the most recent message for a header.
+        
+        Args:
+            header: The header to get a message for
+            
+        Returns:
+            The most recent message or None
+        &quot;&quot;&quot;
+        messages = self.get_messages(header, count=1)
+        if messages:
+            self.logger.debug(f&quot;Retrieved latest message for header {header}&quot;)
+            return messages[0]
+        self.logger.debug(f&quot;No messages available for header {header}&quot;)
+        return None
+    
+    def get_messages(self, header, count=25):
+        &quot;&quot;&quot;
+        Get the most recent messages for a header.
+        
+        Args:
+            header: The header to get messages for
+            count: Maximum number of messages to return
+            
+        Returns:
+            A list of messages, most recent first
+        &quot;&quot;&quot;
+        self.logger.info(f&quot;Getting {count} messages for header {header}&quot;)
+        if header not in self.header_to_lock:
+            self.logger.info(f&quot;No lock for header {header}, returning empty list&quot;)
+            return []
+        
+        with self.header_to_lock[header]:
+            if header not in self.header_to_messages:
+                self.logger.info(f&quot;No messages for header {header}, returning empty list&quot;)
+                return []
+            
+            # Get a list of all messages, most recent first
+            messages = list(self.header_to_messages[header])
+
+        messages.reverse()  # Most recent first
+        
+        # Return the requested number of messages
+        #result = messages[:count]
+        result = &#x27;\n&#x27;.join(str(item) for item in messages)
+        self.logger.info(f&quot;Retrieved {len(messages)} messages for header {header}&quot;)
+        return result
+    
+    def clear(self, header=None):
+        &quot;&quot;&quot;
+        Clear the message queue for a specific header or all headers.
+        
+        Args:
+            header: Header to clear messages for, or None to clear all
+        &quot;&quot;&quot;
+        if header is not None:
+            # Clear messages for a specific header
+            self.logger.info(f&quot;Clearing messages for header: {header}&quot;)
+            if header in self.header_to_lock:
+                with self.header_to_lock[header]:
+                    if header in self.header_to_messages:
+                        old_size = len(self.header_to_messages[header])
+                        self.header_to_messages[header].clear()
+                        self.logger.info(f&quot;Queue cleared for header {header}, removed {old_size} messages&quot;)
+        else:
+            # Clear messages for all headers
+            self.logger.info(&quot;Clearing messages for all headers&quot;)
+            for h in list(self.header_to_messages.keys()):
+                if h in self.header_to_lock:
+                    with self.header_to_lock[h]:
+                        old_size = len(self.header_to_messages[h])
+                        self.header_to_messages[h].clear()
+                        self.logger.info(f&quot;Queue cleared for header {h}, removed {old_size} messages&quot;)
+    
+    async def _stop_all_async(self):
+        &quot;&quot;&quot;Stop all consumers asynchronously.&quot;&quot;&quot;
+        try:
+            self.logger.info(&quot;Stopping all consumers&quot;)
+            # Get all active headers
+            active_headers = [h for h in self.header_to_is_consuming if self.header_to_is_consuming.get(h)]
+            
+            # Stop all consumers
+            for header in active_headers:
+                await self._stop_consuming(header)
+            
+            # Close all channels and connections
+            for header in list(self.header_to_connection.keys()):
+                try:
+                    if header in self.header_to_channel:
+                        self.logger.debug(f&quot;Closing channel for header {header}&quot;)
+                        await self.header_to_channel[header].close()
+                    
+                    if header in self.header_to_connection:
+                        self.logger.debug(f&quot;Closing connection for header {header}&quot;)
+                        await self.header_to_connection[header].close()
+                except Exception as e:
+                    self.logger.error(f&quot;Error closing connection for header {header}: {e}&quot;)
+            
+            self.logger.info(&quot;Stopped all consumers&quot;)
+            return True
+        except Exception as e:
+            self.logger.error(f&quot;Error stopping all consumers: {e}&quot;)
+            return False
+    
+    def stop_all(self):
+        &quot;&quot;&quot;Stop all consumers and close all connections.&quot;&quot;&quot;
+        try:
+            self.logger.info(&quot;Stopping all consumers and connections&quot;)
+            result = self._run_async(self._stop_all_async())
+            self.logger.info(f&quot;Stop all result: {&#x27;success&#x27; if result else &#x27;failure&#x27;}&quot;)
+            return result
+        except Exception as e:
+            self.logger.error(f&quot;Error in stop_all: {e}&quot;)
+            return False
+    
+    def stop(self):
+        &quot;&quot;&quot;Alias for stop_all().&quot;&quot;&quot;
+        self.logger.info(&quot;Stop called (alias for stop_all)&quot;)
+        return self.stop_all()
+    
+    def __del__(self):
+        &quot;&quot;&quot;Destructor to clean up resources.&quot;&quot;&quot;
+        try:
+            self.logger.info(&quot;Cleaning up resources in destructor&quot;)
+            # Stop the event loop
+            if hasattr(self, &#x27;loop&#x27;) and self.loop and self.loop.is_running():
+                self.loop.call_soon_threadsafe(self.loop.stop)
+            
+            # Wait for loop thread to end
+            if hasattr(self, &#x27;loop_thread&#x27;) and self.loop_thread and self.loop_thread.is_alive():
+                self.loop_thread.join(timeout=2.0)
+            
+            self.logger.info(&quot;AioPikaConsumer cleanup complete&quot;)
+        except Exception as e:
+            if hasattr(self, &#x27;logger&#x27;):
+                self.logger.error(f&quot;Error in destructor: {e}&quot;)
+    
+    def get_all_service_ids(self):
+        &quot;&quot;&quot;
+        Get a set of all service IDs (headers) that are being monitored.
+        
+        Returns:
+            set: A set containing all service IDs (headers) that have been bound
+        &quot;&quot;&quot;
+        self.logger.debug(&quot;Retrieving all service IDs&quot;)
+        
+        # Create a set of all headers from the message dictionary
+        service_ids = set(self.header_to_messages.keys())
+        
+        # Log the result
+        #self.logger.info(f&quot;Retrieved {len(service_ids)} service IDs&quot;)
+        #self.logger.debug(f&quot;Service IDs: {service_ids}&quot;)
+        
+        return service_ids</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

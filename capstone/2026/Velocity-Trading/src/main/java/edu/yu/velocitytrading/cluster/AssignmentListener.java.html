@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">cluster</a> / <span>AssignmentListener.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">196 lines · 8.7 KB · <a href="AssignmentListener.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.cluster;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.yu.velocitytrading.ha.LeaderAwareRSocketClient;
+import edu.yu.velocitytrading.marketmaker.MarketMaker;
+import edu.yu.velocitytrading.memory.Repository;
+import edu.yu.velocitytrading.model.*;
+import jakarta.annotation.PreDestroy;
+import reactor.core.scheduler.Schedulers;
+import org.apache.curator.framework.CuratorFramework;
+import org.apache.curator.framework.recipes.cache.CuratorCache;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+
+import java.util.*;
+
+/**
+ * Worker-side glue between ZK and the local {@link MarketMaker}.
+ *
+ * Each JVM watches its own assignment znode at
+ * {@code /marketmaker/assignments/&lt;node-id&gt;} and translates every change
+ * into add/remove calls on the local {@link MarketMaker}. Tracks accepted
+ * symbols so updates compute a precise diff (no spurious add/remove pairs).
+ *
+ * On the leader, the znode is set to an empty list, so this component
+ * naturally drains the local market-maker — no &quot;I&#x27;m the leader&quot; branch
+ * needed in MarketMaker itself.
+ */
+@Component
+@Profile(&quot;market-maker-node&quot;)
+public class AssignmentListener implements ApplicationRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(AssignmentListener.class);
+    private static final TypeReference&lt;List&lt;String&gt;&gt; LIST_OF_STRING = new TypeReference&lt;&gt;() {};
+    private static final String TRADING_STATE_SERVICE = &quot;trading-state&quot;;
+
+    private final CuratorFramework curator;
+    private final ZkPaths paths;
+    private final ClusterNode clusterNode;
+    private final MarketMaker marketMaker;
+    private final LeaderAwareRSocketClient rsocketClient;
+    private final Repository&lt;String, Quote&gt; quoteRepository;
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    private final Set&lt;String&gt; currentAssigned = Collections.synchronizedSet(new HashSet&lt;&gt;());
+    private CuratorCache cache;
+
+    public AssignmentListener(CuratorFramework curator,
+                              ZkPaths paths,
+                              ClusterNode clusterNode,
+                              MarketMaker marketMaker,
+                              LeaderAwareRSocketClient rsocketClient,
+                              Repository&lt;String, Quote&gt; quoteRepository) {
+        this.curator = curator;
+        this.paths = paths;
+        this.clusterNode = clusterNode;
+        this.marketMaker = marketMaker;
+        this.rsocketClient = rsocketClient;
+        this.quoteRepository = quoteRepository;
+    }
+
+    /**
+     * Register a {@link CuratorCache} listener on the per-node assignment
+     * znode. The cache fires an event for the current value on start, so
+     * no separate initial read is needed (and doing one would race the
+     * listener).
+     */
+    @Override
+    public void run(ApplicationArguments args) {
+        String myPath = paths.assignmentFor(clusterNode.getNodeId());
+        this.cache = CuratorCache.build(curator, myPath);
+        this.cache.listenable().addListener((type, oldData, data) -&gt; {
+            byte[] bytes = (data != null) ? data.getData() : null;
+            applyDesired(parse(bytes));
+        });
+        this.cache.start();
+    }
+
+    /**
+     * Decode the assignment znode&#x27;s JSON payload. Null/empty/errors become
+     * an empty list (logged) so a malformed znode can&#x27;t wedge the worker.
+     */
+    private List&lt;String&gt; parse(byte[] bytes) {
+        if (bytes == null || bytes.length == 0) {
+            return List.of();
+        }
+        try {
+            return mapper.readValue(bytes, LIST_OF_STRING);
+        } catch (Exception e) {
+            log.error(&quot;failed to parse assignment payload; treating as empty&quot;, e);
+            return List.of();
+        }
+    }
+
+    /**
+     * Reconcile the local symbol set against the desired list: remove any
+     * symbol no longer assigned, add any newly assigned. Both defer to the
+     * {@link MarketMaker} API so this class never touches market-making
+     * state directly.
+     *
+     * Synchronized so overlapping ZK callbacks can&#x27;t interleave their diffs.
+     */
+    private synchronized void applyDesired(List&lt;String&gt; desiredList) {
+        Set&lt;String&gt; desired = new TreeSet&lt;&gt;(desiredList);
+        Set&lt;String&gt; toRemove = new TreeSet&lt;&gt;(currentAssigned);
+        toRemove.removeAll(desired);
+        Set&lt;String&gt; toAdd = new TreeSet&lt;&gt;(desired);
+        toAdd.removeAll(currentAssigned);
+
+        for (String s : toRemove) {
+            if (marketMaker.removeSymbol(s)) {
+                currentAssigned.remove(s);
+                log.info(&quot;released symbol {}&quot;, s);
+            }
+        }
+        for (String s : toAdd) {
+            if (marketMaker.addSymbol(s)) {
+                currentAssigned.add(s);
+                log.info(&quot;accepted symbol {}&quot;, s);
+                bootstrapQuoteForNewlyAssigned(s);
+            }
+        }
+    }
+
+    /**
+     * On a fresh assignment, fetch the current position for {@code symbol}
+     * from the trading-state leader and feed a synthetic snapshot through
+     * the {@link MarketMaker} so it publishes an opening quote immediately —
+     * without waiting for a fill it could not otherwise produce.
+     *
+     * &lt;p&gt;Why this matters: the {@code state.stream} RSocket subscriptions
+     * driving {@link MarketMaker#handlePosition} (in {@code PositionTracker})
+     * and {@link MarketMaker#handleForwardedSnapshot} (via
+     * {@code LeaderForwarder}) emit an initial snapshot of every existing
+     * position &lt;em&gt;once, at subscribe time&lt;/em&gt;, then only on fills. After
+     * HA failover a surviving worker is given a new symbol but its existing
+     * subscription doesn&#x27;t replay, and no fill can land against an expired
+     * quote — chicken-and-egg. This method breaks the cycle by issuing an
+     * RSocket request-response against {@code positions.&lt;symbol&gt;} on the
+     * trading-state leader and feeding the returned position (or a zero
+     * position when no fills have ever happened) into the same path a
+     * leader-forwarded snapshot would take.
+     */
+    private void bootstrapQuoteForNewlyAssigned(String symbol) {
+        // Error-case 11 (full-system restart) recovers the pre-restart quote
+        // from durable storage via the MapStore. Regenerating it here with
+        // lastFill=null would read the (possibly depleted) recovered
+        // quantities, skip the inventory-skew branch in
+        // ProductionQuoteGenerator, and republish a fresh-timestamped quote
+        // that still has 0 quantity on one or both sides — silently breaking
+        // the post-recovery order pipeline. Trust the durable value:
+        // state.stream&#x27;s initial snapshot carries the position&#x27;s lastFill and
+        // will drive a proper fill-aware regen on the first emission.
+        Optional&lt;Quote&gt; existing = quoteRepository.get(symbol);
+        if (existing.isPresent() &amp;&amp; existing.get().expiresAt() &gt; System.currentTimeMillis()) {
+            log.info(&quot;skipping bootstrap quote for {} — durable quote still valid (expiresAt={})&quot;,
+                    symbol, existing.get().expiresAt());
+            return;
+        }
+        rsocketClient.requestResponse(TRADING_STATE_SERVICE,
+                        &quot;positions.&quot; + symbol, &quot;&quot;, Position.class)
+                // version=-1 so the first real position update (which starts
+                // at version=0) beats the synthetic in MarketMaker.newVersion.
+                .defaultIfEmpty(new Position(symbol, 0, -1L, null))
+                // Hop off the RSocket event loop before invoking the MM:
+                // handleForwardedSnapshot eventually calls
+                // ProductionQuoteGenerator.generateQuote, which .block()s on
+                // the reservation RSocket call. Reactor refuses .block() on
+                // netty epoll threads.
+                .publishOn(Schedulers.boundedElastic())
+                .subscribe(
+                        position -&gt; {
+                            try {
+                                marketMaker.handleForwardedSnapshot(new StateSnapshot(position, null));
+                            } catch (Exception e) {
+                                log.warn(&quot;bootstrap quote for newly-assigned {} failed: {}&quot;,
+                                        symbol, e.toString());
+                            }
+                        },
+                        err -&gt; log.warn(&quot;could not fetch position to bootstrap newly-assigned {}: {}&quot;,
+                                symbol, err.toString()));
+    }
+
+    /** Shutdown hook: close the {@link CuratorCache}. */
+    @PreDestroy
+    public void shutdown() {
+        if (cache != null) {
+            cache.close();
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

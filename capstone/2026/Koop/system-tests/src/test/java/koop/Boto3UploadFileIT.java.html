@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../index.html">
+                    <img src="../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../index.html">2026 archive</a> / <a href="../../../../../index.html">Koop</a> / <a href="../../../../index.html">system-tests</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">test</a> / <a href="../index.html">java</a> / <a href="index.html">koop</a> / <span>Boto3UploadFileIT.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">393 lines · 16.9 KB · <a href="Boto3UploadFileIT.java">View raw file</a></p>
+            <pre class="code-view"><code>package koop;
+
+import com.github.koop.common.metadata.ErasureSetConfiguration;
+import com.github.koop.common.metadata.ErasureSetConfiguration.ErasureSet;
+import com.github.koop.common.metadata.ErasureSetConfiguration.Machine;
+import com.github.koop.common.metadata.MemoryFetcher;
+import com.github.koop.common.metadata.MetadataClient;
+import com.github.koop.common.metadata.PartitionSpreadConfiguration;
+import com.github.koop.common.metadata.PartitionSpreadConfiguration.PartitionSpread;
+import com.github.koop.common.pubsub.MemoryPubSub;
+import com.github.koop.common.pubsub.PubSubClient;
+import com.github.koop.queryprocessor.gateway.Main;
+import com.github.koop.queryprocessor.gateway.StorageServices.StorageService;
+import com.github.koop.queryprocessor.gateway.StorageServices.StorageWorkerService;
+import com.github.koop.queryprocessor.processor.CommitCoordinator;
+import com.github.koop.queryprocessor.processor.StorageWorker;
+import com.github.koop.queryprocessor.processor.cache.MemoryCacheClient;
+import com.github.koop.storagenode.RocksDbRepairQueue;
+import com.github.koop.storagenode.StorageNodeServerV2;
+import com.github.koop.storagenode.db.Database;
+import com.github.koop.storagenode.db.RocksDbStorageStrategy;
+import io.javalin.Javalin;
+import org.junit.jupiter.api.*;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
+import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
+import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.core.sync.ResponseTransformer;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3AsyncClient;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.model.*;
+import software.amazon.awssdk.services.s3.multipart.MultipartConfiguration;
+import software.amazon.awssdk.transfer.s3.S3TransferManager;
+import software.amazon.awssdk.transfer.s3.model.CompletedFileUpload;
+import software.amazon.awssdk.transfer.s3.model.FileUpload;
+import software.amazon.awssdk.transfer.s3.model.UploadFileRequest;
+
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Integration tests for file-based uploads via the Java S3 SDK — the equivalent
+ * of boto3&#x27;s upload_file. Three approaches are exercised:
+ *
+ * &lt;ol&gt;
+ *   &lt;li&gt;Single-part PUT using {@code RequestBody.fromFile()} — reads directly from disk.&lt;/li&gt;
+ *   &lt;li&gt;Multipart upload reading file chunks with {@code RandomAccessFile}.&lt;/li&gt;
+ *   &lt;li&gt;{@link S3TransferManager#uploadFile} — the high-level SDK equivalent of
+ *       boto3&#x27;s {@code s3.upload_file()}, which selects single- or multi-part
+ *       automatically based on file size.&lt;/li&gt;
+ * &lt;/ol&gt;
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+public class Boto3UploadFileIT {
+
+    private static final int TOTAL_NODES = 9;
+    private static final String BUCKET = &quot;upload-file-bucket&quot;;
+
+    private final List&lt;StorageNodeServerV2&gt; servers = new ArrayList&lt;&gt;();
+    private final List&lt;Path&gt; dataDirs = new ArrayList&lt;&gt;();
+    private final List&lt;Database&gt; databases = new ArrayList&lt;&gt;();
+
+    private MemoryFetcher sharedFetcher;
+    private MemoryPubSub sharedPubSub;
+    private MetadataClient sharedMetadataClient;
+    private PubSubClient sharedPubSubClient;
+    private CommitCoordinator commitCoordinator;
+    private StorageWorker worker;
+
+    private Javalin app;
+    private S3Client s3;
+    private S3AsyncClient asyncS3;
+    private S3TransferManager transferManager;
+
+    private static void log(String msg) {
+        System.out.printf(&quot;[%s] %s%n&quot;, LocalTime.now().withNano(0), msg);
+    }
+
+    @BeforeEach
+    void startFullStack() throws Exception {
+        log(&quot;=== STARTING FULL STACK (Boto3UploadFileIT) ===&quot;);
+
+        sharedFetcher = new MemoryFetcher();
+        sharedPubSub = new MemoryPubSub();
+
+        sharedPubSubClient = new PubSubClient(sharedPubSub);
+        sharedPubSubClient.start();
+
+        sharedMetadataClient = new MetadataClient(sharedFetcher);
+        sharedMetadataClient.start();
+
+        commitCoordinator = new CommitCoordinator(sharedPubSubClient, 0, 10);
+        worker = new StorageWorker(sharedMetadataClient, commitCoordinator);
+
+        List&lt;InetSocketAddress&gt; addrs = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; TOTAL_NODES; i++) {
+            int port = freePort();
+            Path dir = Files.createTempDirectory(&quot;upload-file-node-&quot; + i + &quot;-&quot;);
+
+            RocksDbStorageStrategy strategy = new RocksDbStorageStrategy(dir.resolve(&quot;db&quot;).toString());
+            RocksDbRepairQueue repairQueue = new RocksDbRepairQueue(strategy);
+            Database db = new Database(strategy);
+            StorageNodeServerV2 server =
+                    new StorageNodeServerV2(port, &quot;127.0.0.1&quot;, db, dir.resolve(&quot;data&quot;),
+                            sharedMetadataClient, sharedPubSubClient, repairQueue);
+
+            servers.add(server);
+            dataDirs.add(dir);
+            databases.add(db);
+            addrs.add(new InetSocketAddress(&quot;127.0.0.1&quot;, port));
+        }
+
+        ErasureSetConfiguration esConfig = new ErasureSetConfiguration();
+        ErasureSet es = new ErasureSet();
+        es.setNumber(1);
+        es.setN(9);
+        es.setM(6);
+        es.setWriteQuorum(7);
+        List&lt;Machine&gt; machines = new ArrayList&lt;&gt;();
+        for (InetSocketAddress addr : addrs) {
+            Machine m = new Machine();
+            m.setIp(addr.getHostString());
+            m.setPort(addr.getPort());
+            machines.add(m);
+        }
+        es.setMachines(machines);
+        esConfig.setErasureSets(List.of(es));
+
+        PartitionSpreadConfiguration psConfig = new PartitionSpreadConfiguration();
+        PartitionSpread ps = new PartitionSpread();
+        ps.setErasureSet(1);
+        List&lt;Integer&gt; parts = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 3; i++) parts.add(i);
+        ps.setPartitions(parts);
+        psConfig.setPartitionSpread(List.of(ps));
+
+        sharedFetcher.update(esConfig);
+        sharedFetcher.update(psConfig);
+
+        servers.forEach(StorageNodeServerV2::start);
+
+        MemoryCacheClient cache = new MemoryCacheClient();
+        StorageService storage = new StorageWorkerService(worker, cache);
+        app = Main.createApp(storage).start(0);
+
+        URI endpoint = URI.create(&quot;http://localhost:&quot; + app.port());
+        StaticCredentialsProvider creds = StaticCredentialsProvider.create(
+                AwsBasicCredentials.create(&quot;fake-access-key&quot;, &quot;fake-secret-key&quot;));
+        S3Configuration s3Config = S3Configuration.builder()
+                .pathStyleAccessEnabled(true)
+                .chunkedEncodingEnabled(false)
+                .build();
+
+        s3 = S3Client.builder()
+                .endpointOverride(endpoint)
+                .credentialsProvider(creds)
+                .region(Region.US_EAST_1)
+                .serviceConfiguration(s3Config)
+                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
+                .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
+                .build();
+
+        // Async client with a low multipart threshold so the transfer manager
+        // exercises multipart upload even for moderately sized test files.
+        asyncS3 = S3AsyncClient.builder()
+                .endpointOverride(endpoint)
+                .credentialsProvider(creds)
+                .region(Region.US_EAST_1)
+                .serviceConfiguration(s3Config)
+                .multipartEnabled(true)
+                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
+                .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
+                .multipartConfiguration(MultipartConfiguration.builder()
+                        .thresholdInBytes(1024 * 1024L)       // 1 MB
+                        .minimumPartSizeInBytes(1024 * 1024L) // 1 MB per part
+                        .build())
+                .overrideConfiguration(ClientOverrideConfiguration.builder()
+                .addExecutionInterceptor(new UnsignedPayloadInterceptor()) // Bypasses the hash requirement
+                .build())
+                .build();
+
+        transferManager = S3TransferManager.builder()
+                .s3Client(asyncS3)
+                .build();
+
+        log(&quot;=== FULL STACK READY on port &quot; + app.port() + &quot; ===&quot;);
+    }
+
+    @AfterEach
+    void stopFullStack() throws Exception {
+        if (transferManager != null) transferManager.close();
+        if (asyncS3 != null) asyncS3.close();
+        if (s3 != null) s3.close();
+        if (app != null) app.stop();
+        if (worker != null) worker.shutdown();
+        if (sharedMetadataClient != null) sharedMetadataClient.close();
+        if (sharedPubSubClient != null) sharedPubSubClient.close();
+
+        for (StorageNodeServerV2 server : servers) server.stop();
+        for (Database db : databases) { try { db.close(); } catch (Exception ignored) {} }
+        for (Path d : dataDirs) deleteRecursive(d);
+
+        servers.clear();
+        databases.clear();
+        dataDirs.clear();
+
+        log(&quot;=== FULL STACK STOPPED ===&quot;);
+    }
+
+    // =====================================================================
+    // TEST: single-part upload from file (RequestBody.fromFile)
+    // =====================================================================
+    @Test
+    void uploadFile_singlePart_roundTrip() throws Exception {
+        log(&quot;\n--- TEST: uploadFile single-part (RequestBody.fromFile) ---&quot;);
+
+        byte[] data = new byte[2 * 1024 * 1024]; // 2 MB
+        new SecureRandom().nextBytes(data);
+        String key = &quot;upload-file-single.bin&quot;;
+
+        Path tmpFile = Files.createTempFile(&quot;upload-single-&quot;, &quot;.bin&quot;);
+        try {
+            Files.write(tmpFile, data);
+
+            log(&quot;Step 1: PUT from file path via RequestBody.fromFile&quot;);
+            s3.putObject(
+                    PutObjectRequest.builder()
+                            .bucket(BUCKET)
+                            .key(key)
+                            .contentLength((long) data.length)
+                            .build(),
+                    RequestBody.fromFile(tmpFile)
+            );
+            log(&quot;Step 1: PUT completed&quot;);
+
+            log(&quot;Step 2: GET and verify&quot;);
+            ResponseBytes&lt;GetObjectResponse&gt; response = s3.getObject(
+                    GetObjectRequest.builder().bucket(BUCKET).key(key).build(),
+                    ResponseTransformer.toBytes()
+            );
+            assertArrayEquals(data, response.asByteArray(),
+                    &quot;Downloaded bytes must match what was uploaded from file&quot;);
+            log(&quot;--- TEST PASSED ---\n&quot;);
+        } finally {
+            Files.deleteIfExists(tmpFile);
+        }
+    }
+
+    // =====================================================================
+    // TEST: multipart upload reading parts from disk via RandomAccessFile
+    // =====================================================================
+    @Test
+    void uploadFile_multipart_roundTrip() throws Exception {
+        log(&quot;\n--- TEST: uploadFile multipart (parts read from file) ---&quot;);
+
+        int partSize = 1024 * 1024; // 1 MB per part
+        int numParts = 5;
+        byte[] data = new byte[numParts * partSize];
+        new SecureRandom().nextBytes(data);
+        String key = &quot;upload-file-multipart.bin&quot;;
+
+        Path tmpFile = Files.createTempFile(&quot;upload-multi-&quot;, &quot;.bin&quot;);
+        try {
+            Files.write(tmpFile, data);
+
+            log(&quot;Step 1: CreateMultipartUpload&quot;);
+            CreateMultipartUploadResponse initResp = s3.createMultipartUpload(
+                    CreateMultipartUploadRequest.builder().bucket(BUCKET).key(key).build()
+            );
+            String uploadId = initResp.uploadId();
+            log(&quot;Step 1: Upload ID = &quot; + uploadId);
+
+            log(&quot;Step 2: Uploading &quot; + numParts + &quot; parts from file&quot;);
+            List&lt;CompletedPart&gt; completedParts = new ArrayList&lt;&gt;();
+            try (RandomAccessFile raf = new RandomAccessFile(tmpFile.toFile(), &quot;r&quot;)) {
+                for (int i = 0; i &lt; numParts; i++) {
+                    byte[] chunk = new byte[partSize];
+                    raf.readFully(chunk);
+
+                    UploadPartResponse partResp = s3.uploadPart(
+                            UploadPartRequest.builder()
+                                    .bucket(BUCKET)
+                                    .key(key)
+                                    .uploadId(uploadId)
+                                    .partNumber(i + 1)
+                                    .contentLength((long) partSize)
+                                    .build(),
+                            RequestBody.fromBytes(chunk)
+                    );
+                    log(&quot; -&gt; Part &quot; + (i + 1) + &quot; ETag: &quot; + partResp.eTag());
+                    completedParts.add(CompletedPart.builder()
+                            .partNumber(i + 1)
+                            .eTag(partResp.eTag())
+                            .build());
+                }
+            }
+
+            log(&quot;Step 3: CompleteMultipartUpload&quot;);
+            CompleteMultipartUploadResponse completeResp = s3.completeMultipartUpload(
+                    CompleteMultipartUploadRequest.builder()
+                            .bucket(BUCKET)
+                            .key(key)
+                            .uploadId(uploadId)
+                            .multipartUpload(CompletedMultipartUpload.builder().parts(completedParts).build())
+                            .build()
+            );
+            log(&quot;Step 3: Completed. ETag = &quot; + completeResp.eTag());
+            assertNotNull(completeResp.eTag(), &quot;CompleteMultipartUpload response must include an ETag&quot;);
+
+            log(&quot;Step 4: GET and verify &quot; + data.length + &quot; bytes&quot;);
+            ResponseBytes&lt;GetObjectResponse&gt; getResp = s3.getObject(
+                    GetObjectRequest.builder().bucket(BUCKET).key(key).build(),
+                    ResponseTransformer.toBytes()
+            );
+            assertArrayEquals(data, getResp.asByteArray(),
+                    &quot;Downloaded bytes must match the multipart-uploaded file content&quot;);
+            log(&quot;--- TEST PASSED ---\n&quot;);
+        } finally {
+            Files.deleteIfExists(tmpFile);
+        }
+    }
+
+    // =====================================================================
+    // TEST: S3TransferManager.uploadFile — the direct Java SDK equivalent
+    // of boto3&#x27;s s3.upload_file(). The async client is configured with a
+    // 1 MB multipart threshold so this exercises the full multipart path.
+    // =====================================================================
+    @Test
+    void uploadFile_transferManager_roundTrip() throws Exception {
+        log(&quot;\n--- TEST: S3TransferManager.uploadFile (boto3 upload_file equivalent) ---&quot;);
+
+        byte[] data = new byte[5 * 1024 * 1024]; // 5 MB → 5 × 1 MB parts
+        new SecureRandom().nextBytes(data);
+        String key = &quot;transfer-manager-upload.bin&quot;;
+
+        Path tmpFile = Files.createTempFile(&quot;transfer-upload-&quot;, &quot;.bin&quot;);
+        try {
+            Files.write(tmpFile, data);
+
+            log(&quot;Step 1: S3TransferManager.uploadFile from &quot; + tmpFile);
+            FileUpload upload = transferManager.uploadFile(UploadFileRequest.builder()
+                    .putObjectRequest(r -&gt; r.bucket(BUCKET).key(key))
+                    .source(tmpFile)
+                    .build());
+
+            CompletedFileUpload completed = upload.completionFuture().join();
+            log(&quot;Step 1: Upload complete. HTTP status = &quot; + completed.response().sdkHttpResponse().statusCode());
+
+            log(&quot;Step 2: GET and verify &quot; + data.length + &quot; bytes&quot;);
+            ResponseBytes&lt;GetObjectResponse&gt; getResp = s3.getObject(
+                    GetObjectRequest.builder().bucket(BUCKET).key(key).build(),
+                    ResponseTransformer.toBytes()
+            );
+            assertArrayEquals(data, getResp.asByteArray(),
+                    &quot;Data downloaded after S3TransferManager.uploadFile must match source file&quot;);
+            log(&quot;--- TEST PASSED ---\n&quot;);
+        } finally {
+            Files.deleteIfExists(tmpFile);
+        }
+    }
+
+    private static int freePort() throws IOException {
+        try (ServerSocket ss = new ServerSocket(0)) {
+            ss.setReuseAddress(true);
+            return ss.getLocalPort();
+        }
+    }
+
+    private static void deleteRecursive(Path root) throws IOException {
+        if (!Files.exists(root)) return;
+        try (var paths = Files.walk(root)) {
+            paths.sorted(Comparator.reverseOrder())
+                    .forEach(p -&gt; { try { Files.deleteIfExists(p); } catch (IOException ignored) {} });
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../main.js"></script>
+</body>
+
+</html>

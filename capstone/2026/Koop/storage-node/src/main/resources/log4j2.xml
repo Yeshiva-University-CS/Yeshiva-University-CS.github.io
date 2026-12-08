@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Configuration status="WARN">
+  <Properties>
+    <Property name="logLevel">${env:LOG_LEVEL:-INFO}</Property>
+  </Properties>
+
+  <Appenders>
+    <Console name="Console" target="SYSTEM_OUT">
+      <PatternLayout pattern="%d{HH:mm:ss.SSS} %-5level [%t] %logger{36} - %msg%n"/>
+    </Console>
+  </Appenders>
+
+  <Loggers>
+    <!-- Framework noise: keep at WARN so application DEBUG logs are not buried.
+         In Kubernetes these loggers are still routed to the same stdout stream
+         but are filtered here before they reach the appender, so log aggregators
+         (Loki, EFK) will only see WARN+ from them regardless of the root level. -->
+    <Logger name="org.eclipse.jetty"      level="WARN" additivity="false"><AppenderRef ref="Console"/></Logger>
+    <Logger name="io.javalin"             level="WARN" additivity="false"><AppenderRef ref="Console"/></Logger>
+    <Logger name="org.apache.kafka"       level="WARN" additivity="false"><AppenderRef ref="Console"/></Logger>
+    <Logger name="io.netty"               level="WARN" additivity="false"><AppenderRef ref="Console"/></Logger>
+    <Logger name="software.amazon.awssdk" level="WARN" additivity="false"><AppenderRef ref="Console"/></Logger>
+
+    <!-- Application code at DEBUG; override per-class with LOG_LEVEL env var if needed. -->
+    <Root level="${logLevel}">
+      <AppenderRef ref="Console"/>
+    </Root>
+  </Loggers>
+</Configuration>

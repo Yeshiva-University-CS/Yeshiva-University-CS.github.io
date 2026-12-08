@@ -1,0 +1,38 @@
+version: '3.1'
+services:
+  proxy1:
+    container_name: proxy1
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080"
+      - "8081"
+    networks:
+      - zoo-net
+
+  proxy2:
+    container_name: proxy2
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080"
+      - "8081"
+    networks:
+      - zoo-net
+
+  test-server1:
+    container_name: test-server1
+    build:
+      context: ./test-server
+    ports:
+      - "8082"
+    command:
+      - sleep
+      - infinity
+    networks:
+      - zoo-net
+networks:
+  zoo-net:
+    driver: bridge

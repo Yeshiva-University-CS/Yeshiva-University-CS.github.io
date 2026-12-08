@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Video-Streaming</a> / <span>workflow.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="workflow.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="workflow">Workflow</h1>
+<p>This document lists the workflow diagrams for each supported use case in the system.</p>
+<p>For the supported scenarios and failure expectations, see <a href="../../Video-Streaming/docs/scope.md.html">docs/scope.md</a>.
+For system structure, service boundaries, and redundancy, see <a href="../../Video-Streaming/docs/architecture.md.html">docs/architecture.md</a>.</p>
+<h2 id="supported-use-cases-and-workflow-diagrams">Supported Use Cases And Workflow Diagrams</h2>
+<h3 id="1-upload-a-video">1. Upload A Video</h3>
+<p>This workflow covers:</p>
+<ul>
+<li>user submits a file and display name</li>
+<li>upload-service segments the source video</li>
+<li>source chunks are persisted</li>
+<li>a <code>videoId</code> is returned</li>
+<li>if MinIO is unavailable, upload-service waits and retries storage instead of immediately failing the upload</li>
+</ul>
+<p>Workflow diagram:</p>
+<ul>
+<li><a href="../../Video-Streaming/docs/diagrams/upload-service.drawio.html">docs/diagrams/upload-service.drawio</a></li>
+<li><a href="../../Video-Streaming/docs/diagrams/bpmn-end-to-end-workflow.bpmn.html">docs/diagrams/bpmn-end-to-end-workflow.bpmn</a></li>
+</ul>
+<h3 id="2-observe-upload-and-processing-progress">2. Observe Upload And Processing Progress</h3>
+<p>This workflow covers:</p>
+<ul>
+<li>client connects to the status path</li>
+<li>status-service sends a DB-backed snapshot</li>
+<li>live upload and transcode progress events are streamed to the client</li>
+<li>when MinIO is unavailable, the client can observe a non-terminal storage-waiting state rather than a terminal failure</li>
+</ul>
+<p>Workflow diagram:</p>
+<ul>
+<li><a href="../../Video-Streaming/docs/diagrams/status-service.drawio.html">docs/diagrams/status-service.drawio</a></li>
+<li><a href="../../Video-Streaming/docs/diagrams/bpmn-status-reconnect-workflow.bpmn.html">docs/diagrams/bpmn-status-reconnect-workflow.bpmn</a></li>
+</ul>
+<h3 id="3-process-and-transcode-uploaded-video">3. Process And Transcode Uploaded Video</h3>
+<p>This workflow covers:</p>
+<ul>
+<li>processing-service consumes transcode tasks</li>
+<li>segments are transcoded into output profiles</li>
+<li>upload handoff state is persisted</li>
+<li>processed outputs are uploaded to object storage</li>
+<li>once source chunks are persisted, downstream transcoding is treated as server-side work rather than a new client upload responsibility</li>
+</ul>
+<h4 id="minio-failure-resilience">MinIO Failure Resilience</h4>
+<p>When MinIO becomes unreachable during processing, the service degrades gracefully instead of stopping:</p>
+<ul>
+<li><strong>Transcoding continues</strong> — source chunks already downloaded are transcoded and spooled locally. The <code>fileExists</code> idempotency check falls through safely (<code>safeFileExists</code> returns <code>false</code> on error) so workers are never blocked waiting for MinIO.</li>
+<li><strong>Downloads use bounded retry</strong> — source chunk downloads are a pass-through in <code>ResilientStorageClient</code>; <code>TranscodingTask.downloadChunkWithRetry()</code> owns retry logic with its own bounded exponential backoff (default 5 attempts). Failed downloads surface a concise root-cause message (e.g. "Connection refused") rather than full stack traces.</li>
+<li><strong>Uploads are not retried at the storage layer</strong> — <code>uploadFile</code> is a pass-through in <code>ResilientStorageClient</code> because the <code>InputStream</code> is consumed on the first attempt; retrying would upload corrupt data. Instead, <code>LocalSpoolUploadWorkerPool</code> resets failed tasks to <code>PENDING</code> and opens a fresh stream on the next poll. The spool directory is Docker-volume-backed, so transcoded files survive restarts and are uploaded once MinIO recovers.</li>
+<li><strong>Stateless S3 operations</strong> (<code>deleteFile</code>, <code>listFiles</code>, <code>generatePresignedUrl</code>) are wrapped by <code>ResilientStorageClient</code> with retry + exponential backoff (500 ms → 30 s cap, configurable via <code>STORAGE_RETRY_*</code> env vars). Non-transient errors (4xx S3 status codes, except 408/429) are thrown immediately — retrying won't fix a missing key or access denied.</li>
+<li><strong>Startup bucket check</strong> — <code>ensureBucketExists()</code> is best-effort (single attempt, no retry). If it fails, a background daemon thread retries with exponential backoff until the bucket is confirmed. Worker pools, recovery, and the health endpoint start normally regardless.</li>
+<li><strong>Logging</strong> — <code>S3StorageClient</code> logs terminal failures at <code>WARN</code> with <code>ex.toString()</code> (one line), plus full stack traces at <code>DEBUG</code>. Callers (<code>ResilientStorageClient</code>, <code>safeFileExists</code>, <code>downloadChunkWithRetry</code>) add their own concise <code>WARN</code>-level context. No stack traces appear at default log levels.</li>
+</ul>
+<p>For full details on failure handling see <a href="../../Video-Streaming/docs/challenges.md.html#minio--object-storage-outage">docs/challenges.md</a>.</p>
+<p>Workflow diagram:</p>
+<ul>
+<li><a href="../../Video-Streaming/docs/diagrams/processing-service.drawio.html">docs/diagrams/processing-service.drawio</a></li>
+<li><a href="../../Video-Streaming/docs/diagrams/bpmn-processing-failure-recovery.bpmn.html">docs/diagrams/bpmn-processing-failure-recovery.bpmn</a></li>
+</ul>
+<h3 id="4-play-a-ready-video">4. Play A Ready Video</h3>
+<p>This workflow covers:</p>
+<ul>
+<li>user requests ready videos</li>
+<li>streaming-service validates readiness</li>
+<li>manifests are returned</li>
+<li>the browser fetches segments through presigned object-storage URLs</li>
+</ul>
+<p>Presigned URL flow:</p>
+<ul>
+<li>streaming-service reads the variant <code>playlist.m3u8</code> from MinIO via the internal endpoint (<code>S3Client</code>)</li>
+<li>for each <code>.ts</code> segment entry, it calls <code>generatePresignedUrl()</code> on the <code>S3Presigner</code>, which uses the public endpoint (<code>MINIO_PUBLIC_ENDPOINT</code>)</li>
+<li>the rewritten playlist (with presigned URLs) is returned to the browser</li>
+<li>the browser fetches segment bytes directly from MinIO — media data does not pass through streaming-service</li>
+</ul>
+<p>Workflow diagram:</p>
+<ul>
+<li><a href="../../Video-Streaming/docs/diagrams/streaming-service.drawio.html">docs/diagrams/streaming-service.drawio</a></li>
+<li><a href="../../Video-Streaming/docs/diagrams/bpmn-end-to-end-workflow.bpmn.html">docs/diagrams/bpmn-end-to-end-workflow.bpmn</a></li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

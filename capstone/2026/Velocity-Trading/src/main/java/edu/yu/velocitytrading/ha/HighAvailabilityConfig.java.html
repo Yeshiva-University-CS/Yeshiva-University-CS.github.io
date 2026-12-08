@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">ha</a> / <span>HighAvailabilityConfig.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">114 lines · 4.4 KB · <a href="HighAvailabilityConfig.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.ha;
+
+import org.apache.curator.RetryPolicy;
+import org.apache.curator.framework.CuratorFramework;
+import org.apache.curator.framework.CuratorFrameworkFactory;
+import org.apache.curator.retry.ExponentialBackoffRetry;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.*;
+
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.util.UUID;
+
+/**
+ * Spring configuration for the high-availability subsystem.
+ *
+ * &lt;p&gt;Activated for every service profile. Your teammate&#x27;s market-maker code
+ * can share the same {@link CuratorFramework} bean for their per-symbol
+ * leader election — it&#x27;s thread-safe.
+ *
+ * &lt;p&gt;Properties consumed:
+ * &lt;ul&gt;
+ *   &lt;li&gt;{@code ha.zookeeper.connect} — ZK connection string (e.g. {@code zookeeper:2181})&lt;/li&gt;
+ *   &lt;li&gt;{@code ha.service.name} — logical role of this service (e.g. {@code trading-state})&lt;/li&gt;
+ *   &lt;li&gt;{@code ha.instance.id} — optional unique ID; defaults to hostname + UUID suffix&lt;/li&gt;
+ *   &lt;li&gt;{@code ha.advertise.host} — hostname other services should use to reach this replica&lt;/li&gt;
+ *   &lt;li&gt;{@code server.port} — HTTP port (Spring Boot standard)&lt;/li&gt;
+ *   &lt;li&gt;{@code spring.rsocket.server.port} — RSocket port, optional (-1 if absent)&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+@Configuration
+@Profile(&quot;!market-maker-node&quot;)
+public class HighAvailabilityConfig {
+
+    @Bean(initMethod = &quot;start&quot;, destroyMethod = &quot;close&quot;)
+    public CuratorFramework curatorFramework(
+            @Value(&quot;${ha.zookeeper.connect:zookeeper:2181}&quot;) String connectString) {
+
+        RetryPolicy retry = new ExponentialBackoffRetry(1000, 5);
+        return CuratorFrameworkFactory.builder()
+                .connectString(connectString)
+                .sessionTimeoutMs(10_000)
+                .connectionTimeoutMs(5_000)
+                .retryPolicy(retry)
+                .build();
+    }
+
+    /**
+     * Leader election for THIS replica&#x27;s role.
+     *
+     * &lt;p&gt;Automatically hooks into the service registry: on leader acquired, publish
+     * this replica&#x27;s endpoint; on leader lost, remove it.
+     */
+    @Bean
+    public LeaderElectionService leaderElectionService(
+            CuratorFramework curator,
+            ServiceRegistry registry,
+            @Value(&quot;${ha.service.name}&quot;) String serviceName,
+            @Value(&quot;${ha.instance.id:#{null}}&quot;) String configuredInstanceId,
+            @Value(&quot;${ha.advertise.host:#{null}}&quot;) String advertiseHost,
+            @Value(&quot;${server.port:8080}&quot;) int httpPort,
+            @Value(&quot;${spring.rsocket.server.port:-1}&quot;) int rsocketPort) throws Exception {
+
+        String instanceId = configuredInstanceId != null
+                ? configuredInstanceId
+                : defaultInstanceId();
+        String host = advertiseHost != null ? advertiseHost : resolveHost();
+
+        LeaderElectionService election = new LeaderElectionService(curator, serviceName, instanceId);
+        election.addListener(new LeaderElectionService.LeadershipListener() {
+            @Override
+            public void onLeaderAcquired() {
+                registry.publishEndpoint(serviceName, host, httpPort, rsocketPort);
+            }
+
+            @Override
+            public void onLeaderLost() {
+                registry.unpublishEndpoint(serviceName);
+            }
+        });
+        return election;
+        // afterPropertiesSet() starts the latch
+    }
+
+    /**
+     * Register the HTTP leader-guard filter. Only mutating methods are blocked;
+     * GETs pass through so read traffic can hit any replica.
+     */
+    @Bean
+    public FilterRegistrationBean&lt;LeaderGuardFilter&gt; leaderGuardFilter(LeaderElectionService election) {
+        FilterRegistrationBean&lt;LeaderGuardFilter&gt; reg = new FilterRegistrationBean&lt;&gt;();
+        reg.setFilter(new LeaderGuardFilter(election));
+        reg.addUrlPatterns(&quot;/*&quot;);
+        reg.setOrder(1);
+        return reg;
+    }
+
+    private static String defaultInstanceId() {
+        try {
+            return InetAddress.getLocalHost().getHostName() + &quot;-&quot; + UUID.randomUUID().toString().substring(0, 8);
+        } catch (UnknownHostException e) {
+            return &quot;unknown-&quot; + UUID.randomUUID();
+        }
+    }
+
+    private static String resolveHost() {
+        try {
+            return InetAddress.getLocalHost().getHostName();
+        } catch (UnknownHostException e) {
+            return &quot;localhost&quot;;
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

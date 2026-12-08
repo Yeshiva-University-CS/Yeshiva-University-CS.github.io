@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">query-processor</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">queryprocessor</a> / <a href="index.html">processor</a> / <span>NodeHealthTracker.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">215 lines · 8.1 KB · <a href="NodeHealthTracker.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.queryprocessor.processor;
+
+import java.net.InetSocketAddress;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+/**
+ * Thread-safe tracker for storage node health status.
+ *
+ * &lt;p&gt;The QP uses this cache to avoid sending requests to nodes that are
+ * known to be unreachable, eliminating per-request timeout penalties for
+ * dead nodes. The cache is &lt;em&gt;advisory only&lt;/em&gt; — it never reduces
+ * quorum requirements, and callers should fall back to the full node list
+ * when the healthy set is too small.
+ *
+ * &lt;h2&gt;State Machine&lt;/h2&gt;
+ * &lt;pre&gt;
+ *   HEALTHY ──(1 failure)──▶ SUSPECT ──(1 more failure)──▶ DOWN
+ *      ▲                                                      │
+ *      └──────────────────(1 success)─────────────────────────┘
+ * &lt;/pre&gt;
+ *
+ * &lt;p&gt;SUSPECT nodes are still included in {@link #isHealthy} checks
+ * (soft degradation); DOWN nodes are excluded. Any successful request
+ * to a DOWN or SUSPECT node immediately promotes it back to HEALTHY.
+ *
+ * &lt;p&gt;Each QP instance maintains its own local tracker — no cross-QP
+ * coordination is needed since QPs are stateless.
+ */
+public final class NodeHealthTracker {
+
+    private static final Logger logger = LogManager.getLogger(NodeHealthTracker.class);
+
+    /** Default number of consecutive failures before a node transitions to DOWN. */
+    static final int DEFAULT_FAILURE_THRESHOLD = 2;
+
+    private final int failureThreshold;
+    private final Clock clock;
+    private final ConcurrentHashMap&lt;InetSocketAddress, AtomicReference&lt;NodeHealth&gt;&gt; nodes = new ConcurrentHashMap&lt;&gt;();
+
+    // -------------------------------------------------------------------------
+    // Status enum
+    // -------------------------------------------------------------------------
+
+    /** Liveness state for a tracked storage node. */
+    public enum NodeStatus {
+        /** Node is responding normally. */
+        HEALTHY,
+        /** Node has failed once recently; still included in operations. */
+        SUSPECT,
+        /** Node has failed {@code failureThreshold} times consecutively; excluded from operations. */
+        DOWN
+    }
+
+    // -------------------------------------------------------------------------
+    // Health record
+    // -------------------------------------------------------------------------
+
+    /**
+     * Immutable snapshot of a node&#x27;s health at a point in time.
+     *
+     * @param status             current liveness state
+     * @param consecutiveFailures number of consecutive probe/request failures
+     * @param lastUpdateTime     wall-clock time of the last state change
+     */
+    public record NodeHealth(NodeStatus status, int consecutiveFailures, Instant lastUpdateTime) {
+    }
+
+    // -------------------------------------------------------------------------
+    // Construction
+    // -------------------------------------------------------------------------
+
+    public NodeHealthTracker() {
+        this(DEFAULT_FAILURE_THRESHOLD, Clock.systemUTC());
+    }
+
+    /**
+     * Full constructor for testing with injectable clock and custom threshold.
+     *
+     * @param failureThreshold consecutive failures required to reach DOWN
+     * @param clock            clock used for timestamping state changes
+     */
+    public NodeHealthTracker(int failureThreshold, Clock clock) {
+        if (failureThreshold &lt; 1) {
+            throw new IllegalArgumentException(&quot;failureThreshold must be &gt;= 1, got &quot; + failureThreshold);
+        }
+        this.failureThreshold = failureThreshold;
+        this.clock = clock;
+    }
+
+    // -------------------------------------------------------------------------
+    // Public API
+    // -------------------------------------------------------------------------
+
+    /**
+     * Returns {@code true} if the node is HEALTHY or SUSPECT (i.e. still
+     * worth attempting). Returns {@code false} only for DOWN nodes.
+     *
+     * &lt;p&gt;Unknown nodes are assumed HEALTHY (optimistic default).
+     */
+    public boolean isHealthy(InetSocketAddress node) {
+        AtomicReference&lt;NodeHealth&gt; ref = nodes.get(node);
+        if (ref == null) return true; // unknown = healthy
+        return ref.get().status() != NodeStatus.DOWN;
+    }
+
+    /**
+     * Records a successful request or probe to the given node, promoting
+     * it to HEALTHY regardless of its previous state.
+     */
+    public void recordSuccess(InetSocketAddress node) {
+        NodeHealth healthy = new NodeHealth(NodeStatus.HEALTHY, 0, clock.instant());
+        AtomicReference&lt;NodeHealth&gt; ref = nodes.computeIfAbsent(node, k -&gt; new AtomicReference&lt;&gt;(healthy));
+
+        NodeHealth prev;
+        do {
+            prev = ref.get();
+            if (prev.status() == NodeStatus.HEALTHY &amp;&amp; prev.consecutiveFailures() == 0) {
+                return; // already healthy, no update needed
+            }
+        } while (!ref.compareAndSet(prev, healthy));
+
+        if (prev.status() != NodeStatus.HEALTHY) {
+            logger.info(&quot;Node {} recovered: {} → HEALTHY&quot;, node, prev.status());
+        }
+    }
+
+    /**
+     * Records a failed request or probe to the given node. Transitions:
+     * &lt;ul&gt;
+     *   &lt;li&gt;HEALTHY → SUSPECT (after 1 failure)&lt;/li&gt;
+     *   &lt;li&gt;SUSPECT → DOWN (after {@code failureThreshold} total consecutive failures)&lt;/li&gt;
+     *   &lt;li&gt;DOWN → DOWN (failure count continues to increment)&lt;/li&gt;
+     * &lt;/ul&gt;
+     */
+    public void recordFailure(InetSocketAddress node) {
+        NodeHealth initial = new NodeHealth(NodeStatus.HEALTHY, 0, clock.instant());
+        AtomicReference&lt;NodeHealth&gt; ref = nodes.computeIfAbsent(node, k -&gt; new AtomicReference&lt;&gt;(initial));
+
+        NodeHealth prev, next;
+        do {
+            prev = ref.get();
+            int newFailures = prev.consecutiveFailures() + 1;
+            NodeStatus newStatus;
+            if (newFailures &gt;= failureThreshold) {
+                newStatus = NodeStatus.DOWN;
+            } else {
+                newStatus = NodeStatus.SUSPECT;
+            }
+            next = new NodeHealth(newStatus, newFailures, clock.instant());
+        } while (!ref.compareAndSet(prev, next));
+
+        if (prev.status() != next.status()) {
+            logger.info(&quot;Node {} health changed: {} → {} (consecutive failures: {})&quot;,
+                    node, prev.status(), next.status(), next.consecutiveFailures());
+        }
+    }
+
+    /**
+     * Filters the given candidate list, returning only nodes whose status
+     * is HEALTHY or SUSPECT (i.e. {@link #isHealthy} returns {@code true}).
+     *
+     * &lt;p&gt;Unknown nodes are included (optimistic default).
+     */
+    public Set&lt;InetSocketAddress&gt; getHealthyNodes(Collection&lt;InetSocketAddress&gt; candidates) {
+        return candidates.stream()
+                .filter(this::isHealthy)
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * Returns the set of all nodes currently tracked by this tracker.
+     * Useful for probe scheduling.
+     */
+    public Set&lt;InetSocketAddress&gt; getAllTrackedNodes() {
+        return Set.copyOf(nodes.keySet());
+    }
+
+    /**
+     * Returns the current health snapshot for a node, or {@code null}
+     * if the node has never been tracked.
+     */
+    public NodeHealth getHealth(InetSocketAddress node) {
+        AtomicReference&lt;NodeHealth&gt; ref = nodes.get(node);
+        return ref != null ? ref.get() : null;
+    }
+
+    /**
+     * Clears all tracked node state. Primarily intended for tests that need
+     * to reset the tracker between scenarios.
+     */
+    public void clear() {
+        nodes.clear();
+    }
+
+    /**
+     * Returns counts of nodes in each status for summary reporting.
+     *
+     * @return map from {@link NodeStatus} to count
+     */
+    public Map&lt;NodeStatus, Long&gt; getStatusCounts() {
+        return nodes.values().stream()
+                .map(ref -&gt; ref.get().status())
+                .collect(Collectors.groupingBy(s -&gt; s, Collectors.counting()));
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,17 @@
+  version: '3.8'
+  services:
+    mongo:
+      image: mongo:latest
+      ports:
+        - "27018:27017"
+      volumes:
+        - my-shared-volume:/shared-folder
+    mongocontroller:
+      image: mongocontroller:v4
+      hostname: mongocontroller
+      ports:
+       - 8080:8080
+      deploy:
+        replicas: 1
+  volumes:
+    my-shared-volume:

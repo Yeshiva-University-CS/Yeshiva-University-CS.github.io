@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../index.html">
+                    <img src="../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../index.html">2023 archive</a> / <a href="../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../index.html">docker</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">test</a> / <a href="../index.html">java</a> / <a href="index.html">manager</a> / <span>DTManagerTest.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">216 lines · 6.5 KB · <a href="DTManagerTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package manager;
+
+import clusterconfig.DTClusterConfig;
+import clusterconfig.DTNodeConfig;
+import clusterconfig.Port;
+import clustermanagement.Node;
+import command.CommandDispatcher;
+import clustermanagement.ClusterManager;
+import command.FilterAction;
+import command.FilterCommand;
+import command.FilterTarget;
+import logging.LogAggregator;
+import message.ProxyMessage;
+import message.address.Address;
+import message.impl.InetAddressImpl;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
+import org.apache.kafka.common.TopicPartition;
+import org.junit.After;
+import org.junit.Assert;
+import org.junit.Before;
+import org.junit.Test;
+
+import java.io.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.*;
+
+
+public class DTManagerTest {
+
+    DTNodeConfig node1 = new DTNodeConfig(&quot;node1&quot;);
+    DTNodeConfig node2 = new DTNodeConfig(&quot;node2&quot;);
+
+    @After
+    public void cleanup() throws IOException {
+        Path path = Path.of(&quot;src/test/resources/log-test-data-node&quot;);
+        Files.deleteIfExists(path);
+    }
+
+    @Before
+    public void setup() throws IOException {
+        Path path = Path.of(&quot;src/test/resources/log-test-data-node&quot;);
+        Files.createFile(path);
+        populateFile(path, &quot;node 1&quot;);
+        populateFile(path, &quot;node 2&quot;);
+    }
+
+    private void populateFile(Path path, String node) throws IOException {
+        for (int i = 0; i &lt; 100; i++) {
+            String msg = &quot;Hello from &quot; + node;
+            Files.write(path, msg.getBytes(), StandardOpenOption.APPEND);
+        }
+    }
+
+    @Test
+    public void DTManagerAPITest() throws IOException {
+
+
+        node1.addArgs(List.of(&quot;java&quot;, &quot;-jar&quot;, &quot;/dt-artifacts/Main.jar&quot;, node1.getName()));
+        node2.addArgs(List.of(&quot;java&quot;, &quot;-jar&quot;, &quot;/dt-artifacts/Main.jar&quot;, node2.getName()));
+
+        Set&lt;DTNodeConfig&gt; nodeConfigs = new HashSet&lt;&gt;();
+        nodeConfigs.add(node1);
+        nodeConfigs.add(node2);
+
+        DTClusterConfig cluster = new DTClusterConfig(nodeConfigs);
+
+        cluster.addPortsToAll(
+                Set.of(
+                        new Port(8080, Port.Protocol.TCP),
+                        new Port(8081, Port.Protocol.TCP),
+                        new Port(8082, Port.Protocol.TCP)));
+
+        cluster.addEnvVarsToAll(Map.of(&quot;ENV_VAR_1&quot;, &quot;value1&quot;, &quot;ENV_VAR_2&quot;, &quot;value2&quot;));
+
+        ClusterManager clusterManager = new ClusterManagerStub();
+        CommandDispatcherStub commandDispatcher = new CommandDispatcherStub();
+
+        LogAggregator logAggregator = new DTLogAggregatorStub();
+
+        DTManager manager = new DTManager(
+                cluster,
+                clusterManager,
+                logAggregator,
+                commandDispatcher);
+
+        manager.start();
+
+        ProxyMessage dropMessage = new ProxyMessage(null,
+                List.of(new FilterCommand(FilterAction.DROP, FilterTarget.SELF,0)));
+
+        manager.sendCommand(dropMessage, node1);
+
+        ProxyMessage acceptMessage = new ProxyMessage(null,
+                List.of(new FilterCommand(FilterAction.ACCEPT, FilterTarget.SELF,0)));
+
+        manager.sendCommand(acceptMessage, node1);
+
+        String topic = manager.getNode(node1).getKafkaTopic();
+        manager.listen(topic);
+
+        // Aggregate logs
+        manager.aggregateLogs(false);
+
+        List&lt;String&gt; nodes = manager.getNodesWithState(1);
+        Assert.assertEquals(5, nodes.size());
+        manager.clearLogs();
+
+        nodes = manager.getNodesWithState(1);
+        Assert.assertEquals(0, nodes.size());
+
+        manager.stop();
+    }
+
+    class CommandDispatcherStub implements CommandDispatcher {
+        @Override
+        public void send(ProxyMessage message, Address address) {
+
+        }
+    }
+
+    class DTLogAggregatorStub implements LogAggregator {
+
+        private final List&lt;String&gt; topics;
+        private final List&lt;String&gt; logs;
+
+
+        public DTLogAggregatorStub() {
+            this.logs = new ArrayList&lt;&gt;();
+            this.topics = new ArrayList&lt;&gt;();
+        }
+
+        @Override
+        public void subscribe(String topic) {
+            this.topics.add(topic);
+        }
+
+        @Override
+        public void subscribe(List&lt;String&gt; topics) {
+            this.topics.addAll(topics);
+        }
+
+        @Override
+        public void aggregateLogs(boolean afterCheckpoint) {
+            Map&lt;TopicPartition, List&lt;ConsumerRecord&lt;String, String&gt;&gt;&gt; records = new HashMap&lt;&gt;();
+
+            for (String topic : topics) {
+                TopicPartition partition = new TopicPartition(topic, 0);
+                List&lt;ConsumerRecord&lt;String, String&gt;&gt; partitionRecords = new ArrayList&lt;&gt;();
+                for (int i = 0; i &lt; 5; i++) {
+                    ConsumerRecord&lt;String, String&gt; record =
+                            new ConsumerRecord&lt;&gt;(topic, 0, 0, &quot;key&quot;, &quot;value-&quot;+i);
+                    partitionRecords.add(record);
+                }
+                records.put(partition, partitionRecords);
+            }
+            ConsumerRecords&lt;String,String&gt; recs = new ConsumerRecords&lt;&gt;(records);
+
+            for (ConsumerRecord&lt;String, String&gt; record : recs) {
+                logs.add(record.value());
+            }
+
+        }
+
+        @Override
+        public void clearLogs() {
+            logs.clear();
+        }
+
+        @Override
+        public List&lt;String&gt; getAggregatedLogs(int state) {
+            return logs;
+        }
+
+        @Override
+        public void close() {}
+    }
+
+    class ClusterManagerStub extends ClusterManager {
+        @Override
+        public boolean initializeCluster(DTClusterConfig cluster) {
+            return true;
+        }
+
+        public Map&lt;DTNodeConfig, String&gt; getLogReceivers() {
+            String proxy1TopicName = &quot;node1-proxy&quot;;
+            String proxy2TopicName = &quot;node2-proxy&quot;;
+            return Map.of(node1, proxy1TopicName,
+                    node2, proxy2TopicName);
+        }
+
+        @Override
+        public Map&lt;DTNodeConfig, Node&gt; getNodes(){
+            Address proxyAddr1 = new InetAddressImpl()
+                    .setHost(&quot;localhost&quot;)
+                    .setPort(9000);
+
+            Node nodeOne = new Node(&quot;proxy1-topic&quot;, proxyAddr1, node1);
+            Address proxyAddr2 = new InetAddressImpl()
+                    .setHost(&quot;localhost&quot;)
+                    .setPort(9000);
+
+            Node nodeTwo = new Node(&quot;proxy2-topic&quot;, proxyAddr2, node2);
+
+            return Map.of(node1, nodeOne,
+                    node2, nodeTwo);
+        }
+
+        @Override
+        public boolean terminateCluster() {
+            return true;
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../main.js"></script>
+</body>
+
+</html>

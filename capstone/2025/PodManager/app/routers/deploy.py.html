@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>PodManager · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/PodManager from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="PodManager · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/PodManager from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">PodManager</a> / <a href="../index.html">app</a> / <a href="index.html">routers</a> / <span>deploy.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/PodManager</code>, commit <code>4edc2db5e021</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">232 lines · 10.3 KB · <a href="deploy.py">View raw file</a></p>
+            <pre class="code-view"><code>from fastapi import APIRouter, BackgroundTasks, WebSocket, WebSocketDisconnect
+from app.schema.deploy import DeployRequest, DeployResponse, Status
+from datetime import datetime, timezone
+from app.services.pod_connection_manager import pod_connection_manager_instance
+from typing import Annotated
+from fastapi import Depends
+from app.services.pod_factory import get_pod_factory, PodFactory
+from app.services.pod_service import get_pod_service, PodService
+import docker
+import asyncio
+import json
+from app.utils.logger import logger
+router = APIRouter()
+import requests
+
+MAX_RECONNECTION_ATTEMPTS = 5
+INITIAL_RETRY_DELAY = 1  # seconds
+
+
+async def handle_pod_disconnection(pod_id: str, pod_service: PodService):
+    &quot;&quot;&quot;Handle pod disconnection with exponential backoff reconnection strategy.&quot;&quot;&quot;
+    pod_connection_manager_instance.disconnect(pod_id)
+    retry_delay = INITIAL_RETRY_DELAY
+    attempts = 0
+
+    # Get pod information to access container details if needed
+    pod = pod_service.get_pod(pod_id)
+    if not pod:
+        logger.error(f&quot;Pod {pod_id} not found in database, cannot attempt reconnection&quot;)
+        return
+
+    while attempts &lt; MAX_RECONNECTION_ATTEMPTS:
+        logger.info(
+            f&quot;Attempting to reconnect to pod {pod_id}, attempt {attempts+1}/{MAX_RECONNECTION_ATTEMPTS}&quot;
+        )
+
+        # Wait with exponential backoff before attempting to reconnect
+        await asyncio.sleep(retry_delay)
+        retry_delay *= 2  # Exponential backoff
+        attempts += 1
+
+        # Check if the pod has reconnected on its own
+        if pod_connection_manager_instance.is_connected(pod_id):
+            logger.info(f&quot;Pod {pod_id} has reconnected during backoff period&quot;)
+            return
+
+    # If we get here, reconnection attempts have failed
+    logger.warning(f&quot;Failed to reconnect to pod {pod_id} after {attempts} attempts&quot;)
+
+    # Check if the client container is still running and stop it if it is
+    try:
+        # Initialize Docker client
+        docker_client = docker.from_env()
+
+        # Check if client container is running and stop it if needed
+        logger.info(
+            f&quot;Checking if client container {pod.client_container_name} is running for pod {pod_id}&quot;
+        )
+        if pod.client_container_name:
+            logger.debug(f&quot;Checking client container {pod.client_container_name} for pod {pod_id}&quot;)
+            try:
+                container = await asyncio.to_thread(docker_client.containers.get, pod.client_container_name)
+                if container.status in [&quot;running&quot;, &quot;created&quot;, &quot;restarting&quot;]:
+                    logger.info(
+                        f&quot;Stopping client container {pod.client_container_name} for pod {pod_id}&quot;
+                    )
+                    await asyncio.to_thread(container.stop, timeout=10)  # Give container up to 10 seconds to stop
+                    logger.info(f&quot;Container {pod.client_container_name} stopped successfully&quot;)
+            except docker.errors.NotFound:
+                logger.warning(
+                    f&quot;Client container {pod.client_container_name} not found, may already be removed&quot;
+                )
+            except Exception as e:
+                logger.error(f&quot;Error stopping client container: {str(e)}&quot;)
+        else:
+            logger.warning(
+                f&quot;No client container name provided for pod {pod_id}, skipping client container check&quot;
+            )
+
+
+        most_recent_status = pod.status
+        logger.info(f&quot;Most recent status for pod {pod_id}: {most_recent_status}&quot;)
+        # change pod status to stopped
+        logger.info(f&quot;Updating pod {pod_id} status to stopped&quot;)
+        pod_service.update_pod(pod_id, status=&quot;stopped&quot;)
+        logger.info(f&quot;Pod {pod_id} status updated to stopped successfully&quot;)
+
+        resources = pod.resources
+        if isinstance(resources, str):
+            try:
+                resources = json.loads(resources)
+            except json.JSONDecodeError:
+                logger.error(f&quot;Failed to parse resources JSON: {pod.resources}&quot;)
+
+        # Hit the endpoint http://node-manager:80/services/reschedule
+        # Use requests to try to send a POST request to the endpoint
+        payload = {
+            &quot;unique_id&quot;: pod.id,
+            &quot;status&quot;: most_recent_status,
+            &quot;service_name&quot;: pod.service_name,
+            &quot;image_url&quot;: pod.client_image_url,
+            &quot;number_of_replicas&quot;: pod.number_of_replicas,
+            &quot;requested_resources&quot;: resources,
+        }
+        status_url = f&quot;http://node-manager:80/services/reschedule&quot;
+        logger.info(f&quot;Sending reschedule request to node manager: {status_url}&quot;)
+        logger.info(f&quot;Payload: {payload}&quot;)
+        try:
+            response = await asyncio.to_thread(
+                requests.post, status_url, json=payload
+            )
+            if response.status_code == 200:
+                logger.info(f&quot;Reschedule request sent successfully: {response.json()}&quot;)
+            else:
+                logger.error(
+                    f&quot;Failed to send reschedule request: {response.status_code} - {response.text}&quot;
+                )
+        except requests.exceptions.ConnectionError as e:
+            logger.warning(
+                f&quot;Could not connect to the node manager: {str(e)}&quot;
+            )
+        except Exception as e:
+            logger.error(f&quot;Error sending reschedule request to node manager: {str(e)}&quot;)
+
+    except Exception as e:
+        logger.error(f&quot;Error in cleanup after failed reconnection: {str(e)}&quot;)
+
+
+@router.post(&quot;/deploy&quot;)
+async def deploy(
+    deploy_request: DeployRequest,
+    background_tasks: BackgroundTasks,
+    pod_factory: Annotated[PodFactory, Depends(get_pod_factory)],
+) -&gt; DeployResponse:
+    logger.info(f&quot;Deploying pod {deploy_request.unique_id} for service {deploy_request.service_name}&quot;)
+    background_tasks.add_task(
+        pod_factory.create_pod,
+        unique_id=deploy_request.unique_id,
+        service_name=deploy_request.service_name,
+        image_url=deploy_request.image_url,
+        number_of_replicas=deploy_request.number_of_replicas,
+        resources=deploy_request.requested_resources,
+    )
+
+    return DeployResponse(
+        unique_id=deploy_request.unique_id,
+        status=Status.DEPLOY_REQUESTED,
+        service_name=deploy_request.service_name,
+        created_at=datetime.now(timezone.utc),
+    )
+
+
+@router.websocket(&quot;/ws/{pod_id}&quot;)
+async def websocket_endpoint(
+    websocket: WebSocket,
+    pod_id: str,
+    pod_service: Annotated[PodService, Depends(get_pod_service)]
+):
+    await pod_connection_manager_instance.connect(pod_id, websocket)
+    # Check if the pod exists in the database
+    pod = pod_service.check_pod_exists(pod_id)
+    # If pod exists send a message to the pod with the client container name
+    if pod:
+        message = {
+            &quot;type&quot;: &quot;connect&quot;,
+            &quot;data&quot;: {
+                &quot;client_container_name&quot;: pod.client_container_name,
+                &quot;image_url&quot;: pod.client_image_url,
+            },
+        }
+        await pod_connection_manager_instance.send_to_pod(pod_id, json.dumps(message))
+        logger.info(f&quot;Connected to pod {pod_id}, sent message: {message}&quot;)
+    try:
+        while True:
+            response = await websocket.receive_text()
+            # logger.debug(f&quot;Received message: {response}&quot;)
+            data = json.loads(response)
+            # Example messages being received:
+            # {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;created&quot;, &quot;message&quot;: &lt;&quot;The container is created&quot;&gt;}}
+            # {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;running&quot;, &quot;message&quot;: &lt;&quot;The container is running&quot;&gt;}}
+            # {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;stopped&quot;, &quot;message&quot;: &lt;&quot;The container is stopped&quot;&gt;}}
+            # {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;restarting&quot;, &quot;message&quot;: &lt;&quot;The container is restarting&quot;&gt;}}
+            # {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;deploying&quot;, &quot;message&quot;: &lt;&quot;The container is being deployed&quot;&gt;}}
+            # {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;error&quot;, &quot;message&quot;: &lt;&quot;The container failed to start&quot;&gt;}}
+            # {&quot;type&quot;: &quot;metrics&quot;, &quot;data&quot;: {....}
+            if data[&quot;type&quot;] == &quot;metrics&quot;:
+                &quot;&quot;&quot;
+                example body:
+                {&#x27;service_name&#x27;: &#x27;pappi&#x27;, &#x27;cpu_percent&#x27;: 0.28, &#x27;total_ram_gb&#x27;: 7.65, &#x27;used_ram_gb&#x27;: 0.02}
+                &quot;&quot;&quot;
+                logger.info(f&quot;Received metrics for pod {pod_id}: {data}&quot;)
+                service_name = data[&quot;data&quot;][&quot;metrics&quot;][&quot;service_name&quot;]
+                cpu_percent = data[&quot;data&quot;][&quot;metrics&quot;][&quot;cpu_percent&quot;]
+                total_ram_gb = data[&quot;data&quot;][&quot;metrics&quot;][&quot;total_ram_gb&quot;]
+                used_ram_gb = data[&quot;data&quot;][&quot;metrics&quot;][&quot;used_ram_gb&quot;]
+                ram_percent = (used_ram_gb / total_ram_gb) * 100 if total_ram_gb &gt; 0 else 0
+                logger.info(f&quot;Metrics for pod {pod_id} with service name {service_name}: CPU: {cpu_percent}%, RAM: {used_ram_gb}/{total_ram_gb} GB&quot;)
+
+                etcd_key = f&quot;{service_name}-{pod_id}&quot;
+                logger.info(f&quot;etcd key: {etcd_key}&quot;)
+
+                payload = {
+                    etcd_key: {&quot;cpu&quot;: cpu_percent, &quot;ram&quot;: used_ram_gb, &quot;disk&quot;: 0}
+                }
+
+                # try to send to node manager endpoint
+                status_url = f&quot;http://node-manager:80/services/metrics&quot;
+                logger.info(f&quot;Sending metrics to node manager: {status_url}&quot;)
+                logger.info(f&quot;Payload: {payload}&quot;)
+                try:
+                    response = await asyncio.to_thread(
+                        requests.post, status_url, json=payload
+                    )
+                    if response.status_code == 200:
+                        logger.info(f&quot;Metrics sent successfully: {response.json()}&quot;)
+                    else:
+                        logger.error(
+                            f&quot;Failed to send metrics: {response.status_code} - {response.text}&quot;
+                        )
+                except requests.exceptions.ConnectionError as e:
+                    logger.warning(
+                        f&quot;Could not connect to the node manager: {str(e)}&quot;
+                    )
+                except Exception as e:
+                    logger.error(f&quot;Error sending metrics to node manager: {str(e)}&quot;)
+
+            elif data[&quot;type&quot;] == &quot;status&quot;:
+                logger.info(f&quot;Status update for pod {pod_id}: {data[&#x27;data&#x27;][&#x27;status&#x27;]} - {data[&#x27;data&#x27;].get(&#x27;message&#x27;, &#x27;&#x27;)}&quot;)
+                pod_service.report_pod_status(pod_id, data[&quot;data&quot;][&quot;status&quot;])
+    except WebSocketDisconnect:
+        logger.warning(f&quot;Pod {pod_id} disconnected, initiating reconnection strategy&quot;)
+        await handle_pod_disconnection(pod_id, pod_service)
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">velocitytrading</a> / <a href="../index.html">errorcases</a> / <a href="index.html">local</a> / <span>LocalError10MMCrashDuringQuoteReplaceTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">753 lines · 37.2 KB · <a href="LocalError10MMCrashDuringQuoteReplaceTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.errorcases.local;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.yu.velocitytrading.model.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Error case 10 end-to-end: crashes the MM owning a target symbol mid-
+ * quote-replace, verifies the orphan quote is bounded by its TTL, and
+ * verifies the cluster self-recovers via HA failover (the dead MM is not
+ * restarted). Opt-in via {@code -Dcluster.it=true}; requires docker.
+ */
+@EnabledIfSystemProperty(named = &quot;cluster.it&quot;, matches = &quot;true&quot;)
+class LocalError10MMCrashDuringQuoteReplaceTest {
+
+    /** Host port -&gt; compose service name, for the 7 MM nodes. */
+    private static final SortedMap&lt;Integer, String&gt; MM_PORT_TO_SERVICE;
+    static {
+        SortedMap&lt;Integer, String&gt; m = new TreeMap&lt;&gt;();
+        m.put(8081, &quot;market-maker-node-1&quot;);
+        m.put(8082, &quot;market-maker-node-2&quot;);
+        m.put(8083, &quot;market-maker-node-3&quot;);
+        m.put(8084, &quot;market-maker-node-4&quot;);
+        m.put(8085, &quot;market-maker-node-5&quot;);
+        m.put(8086, &quot;market-maker-node-6&quot;);
+        m.put(8087, &quot;market-maker-node-7&quot;);
+        MM_PORT_TO_SERVICE = Collections.unmodifiableSortedMap(m);
+    }
+
+    private static final Set&lt;String&gt; SEED_SYMBOLS = new TreeSet&lt;&gt;(List.of(
+            &quot;AAPL&quot;, &quot;MSFT&quot;, &quot;GOOG&quot;, &quot;TSLA&quot;, &quot;NVDA&quot;, &quot;AMZN&quot;, &quot;META&quot;));
+
+    /** Symbol whose owner MM we crash mid-replace. */
+    private static final String TARGET_SYMBOL = &quot;AAPL&quot;;
+
+    private static final int TRADING_STATE_PORT = 18080;
+    private static final int EXCHANGE_PORT = 18081;
+    private static final int EXPOSURE_RES_PORT = 18082;
+    private static final int PUBLISHER_PORT = 18083;
+
+    private static final int WARMUP_WAVES = 4;
+    private static final long WAVE_INTERVAL_MS = 1500;
+    /** Orders per symbol per wave when calling /publisher/submit-orders. */
+    private static final int ORDERS_PER_SYMBOL_PER_WAVE = 2;
+
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private static final Path PROJECT_ROOT = Path.of(&quot;.&quot;).toAbsolutePath().normalize();
+
+    @BeforeAll
+    static void bootStack() throws Exception {
+        System.out.println(&quot;[ERR10] cleaning any prior stack...&quot;);
+        runDocker(null, TimeUnit.MINUTES.toMillis(3), &quot;compose&quot;, &quot;down&quot;, &quot;-v&quot;, &quot;--remove-orphans&quot;);
+
+        System.out.println(&quot;[ERR10] docker compose build...&quot;);
+        int buildRc = runDocker(Map.of(&quot;QUOTE_GENERATOR_PROFILE&quot;, &quot;production-quote-generator&quot;),
+                TimeUnit.MINUTES.toMillis(20),
+                &quot;compose&quot;, &quot;build&quot;, &quot;market-maker-node-1&quot;);
+        assertEquals(0, buildRc, &quot;docker compose build failed&quot;);
+
+        System.out.println(&quot;[ERR10] bringing up core infra...&quot;);
+        int rcCore = runDocker(Map.of(&quot;QUOTE_GENERATOR_PROFILE&quot;, &quot;production-quote-generator&quot;),
+                TimeUnit.MINUTES.toMillis(5),
+                &quot;compose&quot;, &quot;up&quot;, &quot;-d&quot;,
+                &quot;zookeeper1&quot;, &quot;zookeeper2&quot;, &quot;zookeeper3&quot;, &quot;postgres&quot;,
+                &quot;trading-state-1&quot;, &quot;trading-state-2&quot;, &quot;trading-state-3&quot;,
+                &quot;exposure-reservation-1&quot;, &quot;exposure-reservation-2&quot;, &quot;exposure-reservation-3&quot;,
+                &quot;service-lb&quot;);
+        assertEquals(0, rcCore, &quot;docker compose up (core) failed&quot;);
+
+        awaitHealthy(&quot;trading-state&quot;, TRADING_STATE_PORT, Duration.ofMinutes(4));
+        awaitHealthy(&quot;exposure-reservation&quot;, EXPOSURE_RES_PORT, Duration.ofMinutes(4));
+
+        System.out.println(&quot;[ERR10] bringing up exchange + publisher...&quot;);
+        int rcExchange = runDocker(Map.of(&quot;QUOTE_GENERATOR_PROFILE&quot;, &quot;production-quote-generator&quot;),
+                TimeUnit.MINUTES.toMillis(3),
+                &quot;compose&quot;, &quot;up&quot;, &quot;-d&quot;, &quot;exchange-1&quot;, &quot;exchange-2&quot;, &quot;exchange-3&quot;, &quot;external-publisher&quot;);
+        assertEquals(0, rcExchange, &quot;docker compose up (exchange/publisher) failed&quot;);
+        awaitHealthy(&quot;exchange&quot;, EXCHANGE_PORT, Duration.ofMinutes(4));
+        awaitHealthy(&quot;external-publisher&quot;, PUBLISHER_PORT, Duration.ofMinutes(4));
+
+        System.out.println(&quot;[ERR10] bringing up market-maker nodes (production-quote-generator + fault-injection)...&quot;);
+        List&lt;String&gt; upCmd = new ArrayList&lt;&gt;(List.of(&quot;compose&quot;, &quot;up&quot;, &quot;-d&quot;));
+        upCmd.addAll(MM_PORT_TO_SERVICE.values());
+        int rcMm = runDocker(Map.of(&quot;QUOTE_GENERATOR_PROFILE&quot;, &quot;production-quote-generator&quot;),
+                TimeUnit.MINUTES.toMillis(5),
+                upCmd.toArray(String[]::new));
+        assertEquals(0, rcMm, &quot;docker compose up (market-maker nodes) failed&quot;);
+
+        System.out.println(&quot;[ERR10] waiting for 7-node cluster convergence...&quot;);
+        awaitCondition(Duration.ofMinutes(8),
+                LocalError10MMCrashDuringQuoteReplaceTest::allNodesConverged,
+                &quot;cluster did not converge within 8 minutes&quot;);
+        System.out.println(&quot;[ERR10] full stack up.&quot;);
+    }
+
+    @AfterAll
+    static void teardownStack() throws Exception {
+        System.out.println(&quot;[ERR10] docker compose down -v&quot;);
+        runDocker(null, TimeUnit.MINUTES.toMillis(2), &quot;compose&quot;, &quot;down&quot;, &quot;-v&quot;);
+    }
+
+    /** Container/log dump runs on every test failure so we can diagnose without keeping the stack up. */
+    private static String diagnosticTarget;
+
+    @Test
+    void marketMakerCrashDuringQuoteReplaceLeavesBoundedOrphanAndRecovers() throws Exception {
+        try {
+            runScenario();
+        } catch (Throwable t) {
+            // Dump diagnostics for whichever MM we last identified as the
+            // crash target, so failures past the crash point still surface
+            // the FAULT-INJECTION log lines we need to root-cause.
+            if (diagnosticTarget != null) {
+                dumpMmDiagnostics(diagnosticTarget);
+            }
+            throw t;
+        }
+    }
+
+    private void runScenario() throws Exception {
+        // 1. Seed bootstrap quotes for every symbol so the assigned MMs have
+        //    something to replace.
+        System.out.println(&quot;[ERR10] seeding bootstrap quotes...&quot;);
+        List&lt;String&gt; seedList = new ArrayList&lt;&gt;(SEED_SYMBOLS);
+        List&lt;UUID&gt; bootstrapIds = seedQuotes(seedList);
+        Set&lt;UUID&gt; bootstrapQuoteIds = new HashSet&lt;&gt;(bootstrapIds);
+        assertEquals(SEED_SYMBOLS.size(), bootstrapQuoteIds.size(),
+                &quot;publisher must return one quoteId per symbol&quot;);
+
+        System.out.println(&quot;[ERR10] warmup: driving &quot; + WARMUP_WAVES + &quot; waves to force initial replace cycles...&quot;);
+        for (int wave = 1; wave &lt;= WARMUP_WAVES; wave++) {
+            driveOneWave(wave);
+            Thread.sleep(WAVE_INTERVAL_MS);
+        }
+
+        // Wait for the MM-published quote to land in the exchange for the
+        // target symbol. Without this, the orphan-window assertion below
+        // might catch a bootstrap quote that the MM never owned.
+        awaitCondition(Duration.ofSeconds(30), () -&gt; {
+            Quote q = currentExchangeQuote(TARGET_SYMBOL);
+            return q != null &amp;&amp; !bootstrapQuoteIds.contains(q.quoteId());
+        }, &quot;no MM-generated quote for &quot; + TARGET_SYMBOL + &quot; after &quot; + WARMUP_WAVES + &quot; waves&quot;);
+
+        Quote preCrashQuote = currentExchangeQuote(TARGET_SYMBOL);
+        assertNotNull(preCrashQuote, &quot;pre-crash exchange must hold a quote for &quot; + TARGET_SYMBOL);
+        assertNotEquals(true, bootstrapQuoteIds.contains(preCrashQuote.quoteId()),
+                &quot;pre-crash quote must be MM-generated, not bootstrap: &quot; + preCrashQuote);
+        System.out.println(&quot;[ERR10] pre-crash quote: &quot; + preCrashQuote);
+
+        // 3. Find which MM owns the target symbol via /marketmaker/status.
+        int ownerPort = findOwnerPort(TARGET_SYMBOL);
+        String ownerService = MM_PORT_TO_SERVICE.get(ownerPort);
+        assertNotNull(ownerService, &quot;no MM owner found for &quot; + TARGET_SYMBOL);
+        diagnosticTarget = ownerService;
+        System.out.println(&quot;[ERR10] &quot; + TARGET_SYMBOL + &quot; owner: &quot; + ownerService + &quot; on port &quot; + ownerPort);
+
+        // 4. Snapshot the global exposure state. Post-crash the release call
+        //    fired by the FaultInjector must drop the active reservation
+        //    count by exactly 1 (this symbol&#x27;s reservation), proving the
+        //    documented &quot;release before crash&quot; half of error case 10.
+        ExposureState preCrashExposure = currentExposure();
+        assertNotNull(preCrashExposure, &quot;exposure-reservation /exposure must return state pre-crash&quot;);
+        int preCrashActive = preCrashExposure.activeReservations();
+        System.out.println(&quot;[ERR10] pre-crash exposure: &quot; + preCrashExposure);
+        assertTrue(preCrashActive &gt;= 1,
+                &quot;pre-crash there must be at least one active reservation; got &quot; + preCrashActive);
+
+        // 5. Arm the fault injector on the owner MM. The next time that MM
+        //    processes a replace cycle for TARGET_SYMBOL it will release the
+        //    reservation and halt.
+        armFaultInjector(ownerPort, TARGET_SYMBOL);
+        System.out.println(&quot;[ERR10] armed &quot; + ownerService + &quot; to crash on next replace of &quot; + TARGET_SYMBOL);
+
+        // 6. Drive wide orders on the target symbol until the owner MM dies
+        //    (or the timeout elapses). A single order isn&#x27;t reliable: it may
+        //    not cross, the quote may expire and be replaced between
+        //    observation and submission, or the exchange may reject it
+        //    transiently. Sustained pressure guarantees at least one fill
+        //    once the MM republishes a fresh quote, which produces a
+        //    position update → replace cycle → hook fires.
+        long crashTriggerMillis = System.currentTimeMillis();
+        boolean crashed = driveOrdersUntilCrash(ownerPort, ownerService, TARGET_SYMBOL,
+                Duration.ofSeconds(60));
+        if (!crashed) {
+            // Dump diagnostic info into the test output BEFORE failing,
+            // because @AfterAll tears the stack down and the user can&#x27;t
+            // shell into a dead container.
+            dumpMmDiagnostics(ownerService);
+            fail(&quot;owner MM &quot; + ownerService
+                    + &quot; did not crash within 60s of arm — fault injector may not have fired. &quot;
+                    + &quot;Check that the fault-injection profile is active on the MM (compose.yml / k8s) &quot;
+                    + &quot;and that position updates for &quot; + TARGET_SYMBOL + &quot; are reaching this node.&quot;);
+        }
+        long crashObservedMillis = System.currentTimeMillis();
+        System.out.println(&quot;[ERR10] &quot; + ownerService + &quot; confirmed crashed (~&quot; +
+                (crashObservedMillis - crashTriggerMillis) + &quot;ms after first trigger)&quot;);
+
+        // 8. Observe the *documented* error-case-10 inconsistency: the
+        //    pre-crash quote is still in the exchange while the reservation
+        //    backing it has been released. The window opens the moment the
+        //    FaultInjector&#x27;s release call returns and closes when either
+        //    (a) the orphan quote&#x27;s TTL fires, or (b) HA failover reassigns
+        //    the symbol and the new owner republishes (which also requests
+        //    a fresh reservation). We poll on 100ms granularity for up to
+        //    5 seconds so a fast HA failover doesn&#x27;t beat us to the punch.
+        boolean leakObserved = pollOrphanWithoutReservation(
+                TARGET_SYMBOL, preCrashQuote.quoteId(), preCrashActive,
+                Duration.ofSeconds(5));
+        ExposureState postCrashExposure = currentExposure();
+        if (leakObserved) {
+            System.out.println(&quot;[ERR10] CONFIRMED error-case-10 invariant violation: &quot;
+                    + &quot;exchange held orphan quoteId=&quot; + preCrashQuote.quoteId()
+                    + &quot; while activeReservations &lt; &quot; + preCrashActive
+                    + &quot; (proves release-then-crash sequence)&quot;);
+        } else {
+            // HA failover beat the observation window — strictly better than
+            // the documented ≤30s TTL bound. We can&#x27;t *prove* the leak in
+            // this run, but the FAULT-INJECTION log lines in the dead MM
+            // container show the release call did fire. Print the dead
+            // MM&#x27;s logs so a CI reviewer can verify out-of-band.
+            System.out.println(&quot;[ERR10] leak window not directly observed at 100ms granularity &quot;
+                    + &quot;(HA failover faster than measurement). FaultInjector logs follow:&quot;);
+            dumpMmDiagnostics(ownerService);
+        }
+        System.out.println(&quot;[ERR10] post-crash exposure: &quot; + postCrashExposure);
+
+        Quote orphanQuote = currentExchangeQuote(TARGET_SYMBOL);
+        assertNotNull(orphanQuote,
+                &quot;exchange must still hold *some* quote for &quot; + TARGET_SYMBOL
+                        + &quot; immediately after crash (either the orphan or a fresh &quot;
+                        + &quot;post-HA-failover replacement)&quot;);
+        boolean orphanObserved = preCrashQuote.quoteId().equals(orphanQuote.quoteId());
+        if (orphanObserved) {
+            System.out.println(&quot;[ERR10] orphan quote confirmed (still the pre-crash quoteId): &quot;
+                    + orphanQuote);
+        } else {
+            // HA failover (PR #88) reassigned the target symbol to another
+            // MM, which republished a fresh quote before we could query.
+            // The inconsistency window was strictly shorter than the
+            // documented 30s TTL bound — strictly better than error case
+            // 10&#x27;s worst case.
+            System.out.println(&quot;[ERR10] orphan already replaced before query — HA failover faster than orphan-window measurement&quot;
+                    + &quot; (pre=&quot; + preCrashQuote.quoteId() + &quot; now=&quot; + orphanQuote.quoteId() + &quot;)&quot;);
+        }
+
+        // 9. ASSERT — TTL bound (only meaningful if we actually observed
+        //    the orphan; if HA failover already replaced it, the window
+        //    was strictly shorter than the documented bound and there&#x27;s
+        //    nothing to wait for).
+        if (orphanObserved) {
+            long ttlDeadline = orphanQuote.expiresAt() + 2_000L; // small safety margin
+            long waitForTtl = Math.max(0L, ttlDeadline - System.currentTimeMillis());
+            System.out.println(&quot;[ERR10] waiting &quot; + waitForTtl + &quot;ms for orphan TTL to elapse...&quot;);
+            Thread.sleep(waitForTtl);
+            assertTrue(orphanQuote.expiresAt() &lt; System.currentTimeMillis(),
+                    &quot;orphan quote must be past its TTL by now: expiresAt=&quot; + orphanQuote.expiresAt()
+                            + &quot; now=&quot; + System.currentTimeMillis());
+            System.out.println(&quot;[ERR10] orphan quote TTL elapsed (expiresAt was &quot;
+                    + orphanQuote.expiresAt() + &quot;)&quot;);
+
+            // After the TTL: two valid states.
+            //   (a) The orphan quote (same quoteId) is still in the
+            //       exchange. FillOrderDispatcher must reject orders
+            //       against it (FillOrderDispatcher.java:55).
+            //   (b) HA failover finally kicked in and the orphan was
+            //       replaced sometime during our wait — the bound held.
+            Quote postTtlQuote = currentExchangeQuote(TARGET_SYMBOL);
+            if (postTtlQuote != null &amp;&amp; orphanQuote.quoteId().equals(postTtlQuote.quoteId())) {
+                System.out.println(&quot;[ERR10] orphan still resident in exchange — verifying rejection&quot;);
+                assertExpiredQuoteRejectsOrders(TARGET_SYMBOL, orphanQuote.quoteId());
+            } else {
+                System.out.println(&quot;[ERR10] orphan replaced via HA failover during TTL wait: &quot;
+                        + postTtlQuote);
+            }
+        } else {
+            System.out.println(&quot;[ERR10] skipping TTL/rejection checks — orphan never observed (HA failover beat us to it)&quot;);
+        }
+
+        // 10. Recovery via HA failover: we deliberately leave the crashed MM
+        //     down. The cluster must detect the failure, evict the dead node,
+        //     and reassign TARGET_SYMBOL to a surviving MM on its own.
+        final int crashedPort = ownerPort;
+        int expectedMembers = MM_PORT_TO_SERVICE.size() - 1;
+        System.out.println(&quot;[ERR10] waiting for cluster to evict &quot; + ownerService
+                + &quot; and converge to &quot; + expectedMembers + &quot; members...&quot;);
+        awaitCondition(Duration.ofMinutes(4),
+                () -&gt; clusterConvergedExcluding(crashedPort),
+                &quot;cluster did not evict &quot; + ownerService + &quot; and reconverge within 4 minutes&quot;);
+
+        // 11. Wait for some surviving MM to take ownership of TARGET_SYMBOL.
+        System.out.println(&quot;[ERR10] waiting for HA reassignment of &quot; + TARGET_SYMBOL + &quot;...&quot;);
+        awaitCondition(Duration.ofMinutes(2),
+                () -&gt; ownerPortOrMinusOne(TARGET_SYMBOL, crashedPort) != -1,
+                TARGET_SYMBOL + &quot; was not reassigned to a different MM within 2 minutes&quot;);
+        int newOwnerPort = ownerPortOrMinusOne(TARGET_SYMBOL, crashedPort);
+        String newOwnerService = MM_PORT_TO_SERVICE.get(newOwnerPort);
+        System.out.println(&quot;[ERR10] &quot; + TARGET_SYMBOL + &quot; reassigned to &quot; + newOwnerService
+                + &quot; on port &quot; + newOwnerPort);
+
+        // 12. ASSERT — recovery: the new owner of TARGET_SYMBOL must publish
+        //     a fresh MM quote on its own. AssignmentListener bootstraps a
+        //     quote for newly-assigned symbols by fetching the current
+        //     position from trading-state, so node-2 doesn&#x27;t need a fill to
+        //     produce its first quote — which is essential here because the
+        //     orphan in the exchange is expired and would reject any order
+        //     before a new quote replaces it.
+        awaitCondition(Duration.ofSeconds(30), () -&gt; {
+            Quote q = currentExchangeQuote(TARGET_SYMBOL);
+            return q != null
+                    &amp;&amp; !preCrashQuote.quoteId().equals(q.quoteId())
+                    &amp;&amp; q.expiresAt() &gt; System.currentTimeMillis();
+        }, &quot;after HA failover, the new owner of &quot; + TARGET_SYMBOL
+                + &quot; did not publish a fresh MM quote within 30s — cluster did not self-recover&quot;);
+
+        Quote recoveryQuote = currentExchangeQuote(TARGET_SYMBOL);
+        System.out.println(&quot;[ERR10] recovery quote: &quot; + recoveryQuote);
+        System.out.println(&quot;[ERR10] post-recovery exposure (informational): &quot; + currentExposure());
+    }
+
+    // ---------- per-test helpers ----------
+
+    private static void driveOneWave(int wave) {
+        int accepted = submitOrdersViaPublisher(ORDERS_PER_SYMBOL_PER_WAVE,
+                new ArrayList&lt;&gt;(SEED_SYMBOLS));
+        System.out.println(&quot;[ERR10] wave &quot; + wave + &quot;: exchange accepted &quot; + accepted + &quot; orders&quot;);
+    }
+
+    /**
+     * Print diagnostic information about the owner MM container to
+     * {@code System.out} so the JUnit report captures it before
+     * {@code @AfterAll} tears the stack down.
+     *
+     * &lt;p&gt;Three sections, each answering a specific question about why the
+     * fault injector might not have fired:
+     * &lt;ol&gt;
+     *   &lt;li&gt;{@code env | grep SPRING_PROFILES_ACTIVE} — is the
+     *       {@code fault-injection} profile actually active inside the
+     *       container? (If not, neither the controller nor the injector
+     *       bean exist; the arm endpoint should have returned 404 but if
+     *       it returned 200 against a stale image this is the smoking gun.)&lt;/li&gt;
+     *   &lt;li&gt;{@code curl /test/fault-injection/status} from inside the
+     *       container — is the injector still armed for the target symbol?
+     *       If yes, the hook never reached {@code consumeIfArmed}. If null,
+     *       the hook fired but didn&#x27;t halt (shouldn&#x27;t be possible).&lt;/li&gt;
+     *   &lt;li&gt;FAULT-INJECTION log lines — answers whether {@code generateQuote}
+     *       even ran for the armed symbol on this MM.&lt;/li&gt;
+     * &lt;/ol&gt;
+     */
+    private static void dumpMmDiagnostics(String service) {
+        System.out.println(&quot;\n[ERR10] ============ DIAGNOSTICS for &quot; + service + &quot; ============&quot;);
+
+        System.out.println(&quot;[ERR10] ---- SPRING_PROFILES_ACTIVE inside container ----&quot;);
+        runDockerCapture(TimeUnit.SECONDS.toMillis(15),
+                &quot;compose&quot;, &quot;exec&quot;, &quot;-T&quot;, service, &quot;sh&quot;, &quot;-c&quot;,
+                &quot;env | grep SPRING_PROFILES_ACTIVE || echo &#x27;&lt;not set&gt;&#x27;&quot;);
+
+        System.out.println(&quot;[ERR10] ---- /test/fault-injection/status (from inside) ----&quot;);
+        runDockerCapture(TimeUnit.SECONDS.toMillis(15),
+                &quot;compose&quot;, &quot;exec&quot;, &quot;-T&quot;, service, &quot;sh&quot;, &quot;-c&quot;,
+                &quot;wget -qO- http://localhost:8080/test/fault-injection/status &quot;
+                        + &quot;|| echo &#x27;&lt;endpoint unreachable — profile likely not active&gt;&#x27;&quot;);
+
+        System.out.println(&quot;[ERR10] ---- FAULT-INJECTION log lines ----&quot;);
+        runDockerCapture(TimeUnit.SECONDS.toMillis(30),
+                &quot;compose&quot;, &quot;logs&quot;, &quot;--tail&quot;, &quot;500&quot;, service);
+
+        System.out.println(&quot;[ERR10] ============ END DIAGNOSTICS ============\n&quot;);
+    }
+
+    private static void runDockerCapture(long timeoutMs, String... args) {
+        try {
+            List&lt;String&gt; cmd = new ArrayList&lt;&gt;();
+            cmd.add(&quot;docker&quot;);
+            Collections.addAll(cmd, args);
+            ProcessBuilder pb = new ProcessBuilder(cmd)
+                    .directory(PROJECT_ROOT.toFile())
+                    .redirectErrorStream(true);
+            Process p = pb.start();
+            try (java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(p.getInputStream()))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    System.out.println(line);
+                }
+            }
+            if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
+                p.destroyForcibly();
+                System.out.println(&quot;[timed out]&quot;);
+            }
+        } catch (Exception e) {
+            System.out.println(&quot;[diagnostics error: &quot; + e + &quot;]&quot;);
+        }
+    }
+
+    /**
+     * Hammer the exchange with wide orders on {@code symbol}, alternating
+     * BUY and SELL across the MM&#x27;s spread, until {@code mmAlive(ownerPort)}
+     * returns false or {@code timeout} elapses. Returns true on crash.
+     *
+     * &lt;p&gt;Two complications justify the loop rather than a single fire-and-poll:
+     * &lt;ol&gt;
+     *   &lt;li&gt;The MM republishes quotes frequently; a fill won&#x27;t happen unless
+     *       our order arrives while a fresh quote is live. A burst makes
+     *       this near-certain.&lt;/li&gt;
+     *   &lt;li&gt;Once the MM publishes its next quote after we arm, that publish
+     *       call hits the hook and crashes — but only if a position update
+     *       actually triggers a replace cycle. We drive fills to guarantee
+     *       updates.&lt;/li&gt;
+     * &lt;/ol&gt;
+     */
+    private static boolean driveOrdersUntilCrash(int ownerPort, String ownerService,
+                                                 String symbol, Duration timeout)
+            throws InterruptedException {
+        Instant deadline = Instant.now().plus(timeout);
+        int sent = 0;
+        int accepted = 0;
+        List&lt;String&gt; oneSymbol = List.of(symbol);
+        while (Instant.now().isBefore(deadline)) {
+            if (!mmAlive(ownerPort)) {
+                System.out.println(&quot;[ERR10] &quot; + ownerService + &quot; stopped responding after &quot;
+                        + sent + &quot; trigger orders (&quot; + accepted + &quot; accepted)&quot;);
+                return true;
+            }
+            accepted += submitOrdersViaPublisher(1, oneSymbol);
+            sent++;
+            // Brief pause between orders so the MM has time to receive the
+            // position update, enter the replace cycle, and hit the hook.
+            Thread.sleep(250);
+        }
+        System.out.println(&quot;[ERR10] driveOrdersUntilCrash giving up after &quot; + sent
+                + &quot; orders (&quot; + accepted + &quot; accepted); &quot; + ownerService + &quot; still alive&quot;);
+        return false;
+    }
+
+    /**
+     * Iterate MM ports and ask each {@code GET /marketmaker/status} who owns
+     * {@code symbol}. The first MM whose {@code assigned} set contains the
+     * symbol wins. Symbol→node assignment is deterministic (sharding by
+     * hash) so this returns the same MM run-to-run for the same symbol.
+     */
+    private static int findOwnerPort(String symbol) throws Exception {
+        for (Map.Entry&lt;Integer, String&gt; e : MM_PORT_TO_SERVICE.entrySet()) {
+            int port = e.getKey();
+            try {
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/marketmaker/status&quot;))
+                        .timeout(Duration.ofSeconds(3))
+                        .GET().build();
+                HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() != 200) continue;
+                JsonNode body = JSON.readTree(resp.body());
+                JsonNode assigned = body.path(&quot;assigned&quot;);
+                if (!assigned.isArray()) continue;
+                for (JsonNode s : assigned) {
+                    if (symbol.equals(s.asText())) return port;
+                }
+            } catch (Exception ignored) {
+                // try next port
+            }
+        }
+        return -1;
+    }
+
+    private static void armFaultInjector(int mmPort, String symbol) throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://localhost:&quot; + mmPort
+                        + &quot;/test/fault-injection/arm-quote-replace-crash?symbol=&quot; + symbol))
+                .timeout(Duration.ofSeconds(5))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, resp.statusCode(),
+                &quot;POST /test/fault-injection/arm-quote-replace-crash must return 200 &quot;
+                        + &quot;(profile fault-injection should be active on the MM); body=&quot; + resp.body());
+    }
+
+    /**
+     * Try to catch the error-case-10 inconsistency: the pre-crash quote
+     * still resident in the exchange AND the global reservation count
+     * dropped from {@code preCrashActive}. Both conditions must hold
+     * simultaneously in a single poll — observing them across separate
+     * polls would not rule out a fast &quot;orphan replaced THEN new
+     * reservation created&quot; sequence and wouldn&#x27;t prove the leak.
+     *
+     * &lt;p&gt;100ms granularity, capped at {@code timeout}. Returns true the
+     * first poll that catches the inconsistency.
+     */
+    private static boolean pollOrphanWithoutReservation(String symbol,
+                                                       UUID preCrashQuoteId,
+                                                       int preCrashActive,
+                                                       Duration timeout)
+            throws InterruptedException {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            Quote q = currentExchangeQuote(symbol);
+            ExposureState e = currentExposure();
+            if (q != null &amp;&amp; preCrashQuoteId.equals(q.quoteId())
+                    &amp;&amp; e != null &amp;&amp; e.activeReservations() &lt; preCrashActive) {
+                return true;
+            }
+            Thread.sleep(100);
+        }
+        return false;
+    }
+
+    private static void assertExpiredQuoteRejectsOrders(String symbol, UUID orphanId) {
+        // Submit a single wide order via the publisher (which routes to the
+        // exchange leader). The check has to tolerate a tight race: HA
+        // self-recovery (AssignmentListener.bootstrapQuoteForNewlyAssigned)
+        // can publish a fresh, valid quote between our caller&#x27;s pre-check
+        // and the order landing at the exchange. If that happens, the order
+        // legitimately fills against the *new* quote and the orphan-rejection
+        // property no longer applies. We fail only when an order is accepted
+        // and the exchange still shows the orphan — that would mean the
+        // exchange failed to enforce the TTL bound.
+        int accepted = submitOrdersViaPublisher(1, List.of(symbol));
+        if (accepted == 0) return;
+        Quote afterSubmit = currentExchangeQuote(symbol);
+        assertTrue(afterSubmit == null || !orphanId.equals(afterSubmit.quoteId()),
+                &quot;order accepted while exchange still holds the expired orphan quote for &quot;
+                        + symbol + &quot; — exchange must enforce quote TTL bound&quot;);
+        System.out.println(&quot;[ERR10] order filled against post-recovery quote, not orphan: &quot;
+                + afterSubmit);
+    }
+
+    // ---------- generic helpers (mirror ClusterIntegrationWithSystemTest) ----------
+
+    private static boolean allNodesConverged() {
+        int responding = 0;
+        Set&lt;String&gt; leaders = new HashSet&lt;&gt;();
+        for (int port : MM_PORT_TO_SERVICE.keySet()) {
+            JsonNode status = clusterStatusOrNull(port);
+            if (status == null) return false;
+            responding++;
+            String lid = status.path(&quot;leaderId&quot;).asText(null);
+            if (lid == null) return false;
+            leaders.add(lid);
+            if (status.path(&quot;members&quot;).size() != MM_PORT_TO_SERVICE.size()) return false;
+        }
+        return responding == MM_PORT_TO_SERVICE.size() &amp;&amp; leaders.size() == 1;
+    }
+
+    /**
+     * Convergence check that excludes a known-dead MM. The remaining
+     * {@code MM_PORT_TO_SERVICE.size() - 1} nodes must all respond, see
+     * each other (members count == survivors), and agree on a single leader.
+     */
+    private static boolean clusterConvergedExcluding(int excludedPort) {
+        int expected = MM_PORT_TO_SERVICE.size() - 1;
+        int responding = 0;
+        Set&lt;String&gt; leaders = new HashSet&lt;&gt;();
+        for (int port : MM_PORT_TO_SERVICE.keySet()) {
+            if (port == excludedPort) continue;
+            JsonNode status = clusterStatusOrNull(port);
+            if (status == null) return false;
+            responding++;
+            String lid = status.path(&quot;leaderId&quot;).asText(null);
+            if (lid == null) return false;
+            leaders.add(lid);
+            if (status.path(&quot;members&quot;).size() != expected) return false;
+        }
+        return responding == expected &amp;&amp; leaders.size() == 1;
+    }
+
+    /**
+     * Like {@link #findOwnerPort(String)} but returns -1 if the only owner
+     * is {@code excludedPort} (or if no owner exists yet) and swallows
+     * transient HTTP errors so it can be called from inside a polling lambda.
+     */
+    private static int ownerPortOrMinusOne(String symbol, int excludedPort) {
+        try {
+            int p = findOwnerPort(symbol);
+            return (p == excludedPort) ? -1 : p;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private static JsonNode clusterStatusOrNull(int port) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/cluster/status&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readTree(resp.body());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean mmAlive(int port) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/marketmaker/status&quot;))
+                    .timeout(Duration.ofSeconds(2))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            return resp.statusCode() == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static void awaitHealthy(String serviceName, int port, Duration timeout) throws Exception {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            if (healthy(port)) {
+                System.out.println(&quot;[ERR10] &quot; + serviceName + &quot; healthy on port &quot; + port);
+                return;
+            }
+            Thread.sleep(2000);
+        }
+        throw new AssertionError(serviceName + &quot; not healthy within &quot; + timeout);
+    }
+
+    private static boolean healthy(int port) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/health&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            return resp.statusCode() == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static List&lt;UUID&gt; seedQuotes(List&lt;String&gt; symbols) throws Exception {
+        String body = JSON.writeValueAsString(symbols);
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://localhost:&quot; + PUBLISHER_PORT + &quot;/publisher/seed-quotes&quot;))
+                .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                .timeout(Duration.ofSeconds(30))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            fail(&quot;seed-quotes returned &quot; + resp.statusCode() + &quot;: &quot; + resp.body());
+        }
+        return JSON.readValue(resp.body(), new TypeReference&lt;List&lt;UUID&gt;&gt;() {});
+    }
+
+    /**
+     * Submit orders through the external-publisher&#x27;s {@code /publisher/submit-orders}
+     * endpoint. The publisher resolves the current exchange leader from
+     * ZooKeeper and retries on transient 503s — using it means we never get
+     * killed by the round-robin nginx alias dropping requests on follower
+     * replicas (which {@link edu.yu.velocitytrading.ha.LeaderGuardFilter} rejects
+     * with 503 for any mutating method).
+     *
+     * @return the number of orders the exchange accepted (HTTP 200).
+     */
+    private static int submitOrdersViaPublisher(int countPerSymbol, List&lt;String&gt; symbols) {
+        try {
+            String body = JSON.writeValueAsString(symbols);
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://localhost:&quot; + PUBLISHER_PORT
+                            + &quot;/publisher/submit-orders?count=&quot; + countPerSymbol))
+                    .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                    .timeout(Duration.ofSeconds(30))
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return 0;
+            return Integer.parseInt(resp.body().trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static Quote currentExchangeQuote(String symbol) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://localhost:&quot; + EXCHANGE_PORT + &quot;/quotes/&quot; + symbol))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readValue(resp.body(), Quote.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static ExposureState currentExposure() {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://localhost:&quot; + EXPOSURE_RES_PORT + &quot;/exposure&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readValue(resp.body(), ExposureState.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static int runDocker(Map&lt;String, String&gt; env, long timeoutMs, String... args) throws Exception {
+        List&lt;String&gt; cmd = new ArrayList&lt;&gt;();
+        cmd.add(&quot;docker&quot;);
+        Collections.addAll(cmd, args);
+        ProcessBuilder pb = new ProcessBuilder(cmd)
+                .directory(PROJECT_ROOT.toFile())
+                .redirectErrorStream(true)
+                .inheritIO();
+        if (env != null) pb.environment().putAll(env);
+        Process p = pb.start();
+        if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
+            p.destroyForcibly();
+            throw new AssertionError(&quot;timeout running: &quot; + String.join(&quot; &quot;, cmd));
+        }
+        return p.exitValue();
+    }
+
+    private static void awaitCondition(Duration timeout, BooleanSupplier condition, String failureMessage) {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            if (condition.getAsBoolean()) return;
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        throw new AssertionError(failureMessage);
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

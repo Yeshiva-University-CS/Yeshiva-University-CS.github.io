@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">DistributedSecretsVault</a> / <a href="index.html">scripts</a> / <span>test-dsvclient-same-key-namespaces.sh</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">78 lines · 2.9 KB · <a href="test-dsvclient-same-key-namespaces.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env bash
+# High concurrency against the same small key namespace across several users.
+set -euo pipefail
+
+SCRIPT_DIR=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)&quot;
+source &quot;${SCRIPT_DIR}/dsvclient-cluster-helpers.sh&quot;
+parse_gateway_arg &quot;$@&quot;
+
+USERS=&quot;${USERS:-10}&quot;
+KEYS=&quot;${KEYS:-20}&quot;
+REQUESTS_PER_USER=&quot;${REQUESTS_PER_USER:-500}&quot;
+PARALLELISM=&quot;${PARALLELISM:-200}&quot;
+PROGRESS_INTERVAL=&quot;${PROGRESS_INTERVAL:-200}&quot;
+
+setup_suite
+section &quot;Five users writing the same key names concurrently&quot;
+
+RESULTS_DIR=&quot;${WORK_DIR}/same-key-namespaces&quot;
+mkdir -p &quot;$RESULTS_DIR&quot;
+
+# Pre-create the shared key names for each user, so the heavy phase can hammer updates/reads.
+for u in $(seq 1 &quot;$USERS&quot;); do
+    user=&quot;namespace-user-${u}-${RUN_ID}&quot;
+    for k in $(seq 1 &quot;$KEYS&quot;); do
+        name=&quot;shared-key-${k}&quot;
+        out=&quot;$(dsvc &quot;$user&quot; create &quot;$name&quot; &quot;initial-${u}-${k}&quot; 2&gt;&amp;1)&quot; || true
+        printf &quot;%s\n&quot; &quot;$out&quot; &gt;&quot;${RESULTS_DIR}/seed-${u}-${k}.log&quot;
+        if printf &quot;%s&quot; &quot;$out&quot; | grep -Fq &quot;Secret created&quot;; then
+            write_status &quot;${RESULTS_DIR}/status-seed-${u}-${k}&quot; &quot;PASS&quot;
+        else
+            write_status &quot;${RESULTS_DIR}/status-seed-${u}-${k}&quot; &quot;CHECK&quot;
+        fi
+    done
+    progress_status &quot;Namespace seed progress ${u}/${USERS} users&quot; &quot;$RESULTS_DIR&quot; &quot;status-seed-*&quot;
+done
+
+op_id=0
+for u in $(seq 1 &quot;$USERS&quot;); do
+    user=&quot;namespace-user-${u}-${RUN_ID}&quot;
+    for r in $(seq 1 &quot;$REQUESTS_PER_USER&quot;); do
+        op_id=$((op_id + 1))
+        key_index=$((((r - 1) % KEYS) + 1))
+        name=&quot;shared-key-${key_index}&quot;
+        (
+            case $((r % 4)) in
+                0) out=&quot;$(dsvc &quot;$user&quot; get &quot;$name&quot; 2&gt;&amp;1)&quot; ;;
+                1) out=&quot;$(dsvc &quot;$user&quot; update &quot;$name&quot; &quot;user-${u}-write-${r}&quot; 2&gt;&amp;1)&quot; ;;
+                2) out=&quot;$(dsvc &quot;$user&quot; get &quot;$name&quot; --all 2&gt;&amp;1)&quot; ;;
+                3) out=&quot;$(dsvc &quot;$user&quot; get &quot;$name&quot; --version 1 2&gt;&amp;1)&quot; ;;
+            esac
+            printf &quot;%s\n&quot; &quot;$out&quot; &gt; &quot;${RESULTS_DIR}/op-${op_id}.log&quot;
+            if printf &quot;%s&quot; &quot;$out&quot; | grep -Eq &quot;Secret updated|initial-|user-${u}-write-|\\{|\\[&quot;; then
+                write_status &quot;${RESULTS_DIR}/status-op-${op_id}&quot; &quot;PASS&quot;
+            else
+                write_status &quot;${RESULTS_DIR}/status-op-${op_id}&quot; &quot;CHECK&quot;
+            fi
+        ) &amp;
+        if (( op_id % PARALLELISM == 0 )); then
+            wait
+            if (( op_id % PROGRESS_INTERVAL == 0 )); then
+                progress_status &quot;Namespace load progress ${op_id}/$((USERS * REQUESTS_PER_USER))&quot; &quot;$RESULTS_DIR&quot; &quot;status-op-*&quot;
+            fi
+        fi
+    done
+done
+wait
+progress_status &quot;Namespace load final progress ${op_id}/${op_id}&quot; &quot;$RESULTS_DIR&quot; &quot;status-op-*&quot;
+
+passed=&quot;$(count_status &quot;$RESULTS_DIR&quot; PASS)&quot;
+check=&quot;$(count_status &quot;$RESULTS_DIR&quot; CHECK)&quot;
+if (( check == 0 )); then
+    pass &quot;Same-key namespace load completed: users=${USERS}, keys=${KEYS}, operations=${passed}&quot;
+else
+    fail &quot;Same-key namespace load needs review: pass=${passed}, check=${check}. Logs: ${RESULTS_DIR}&quot;
+fi
+
+print_summary
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

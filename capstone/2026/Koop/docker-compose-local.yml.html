@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2026 archive</a> / <a href="index.html">Koop</a> / <span>docker-compose-local.yml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">175 lines · 6.2 KB · <a href="docker-compose-local.yml">View raw file</a></p>
+            <pre class="code-view"><code>services:
+  # --- 6 Explicit Storage Nodes ---
+  storage-node-1: &amp;storage-node-base
+    image: &quot;ygins/storage-node:latest&quot;
+    ports:
+      - &quot;8001:8080&quot;
+    environment:
+      - APP_PORT=8080
+      - ETCD_URL=http://etcd1:2379
+      - REDIS_URL=redis://redis-master:6379
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - NODE_IP=storage-node-1
+    depends_on:
+      - etcd1
+      - redis-master
+      - kafka
+
+  storage-node-2:
+    &lt;&lt;: *storage-node-base
+    ports:
+      - &quot;8002:8080&quot;
+    environment:
+      - APP_PORT=8080
+      - ETCD_URL=http://etcd1:2379
+      - REDIS_URL=redis://redis-master:6379
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - NODE_IP=storage-node-2
+
+  storage-node-3:
+    &lt;&lt;: *storage-node-base
+    ports:
+      - &quot;8003:8080&quot;
+    environment:
+      - APP_PORT=8080
+      - ETCD_URL=http://etcd1:2379
+      - REDIS_URL=redis://redis-master:6379
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - NODE_IP=storage-node-3
+
+  storage-node-4:
+    &lt;&lt;: *storage-node-base
+    ports:
+      - &quot;8004:8080&quot;
+    environment:
+      - APP_PORT=8080
+      - ETCD_URL=http://etcd1:2379
+      - REDIS_URL=redis://redis-master:6379
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - NODE_IP=storage-node-4
+
+  storage-node-5:
+    &lt;&lt;: *storage-node-base
+    ports:
+      - &quot;8005:8080&quot;
+    environment:
+      - APP_PORT=8080
+      - ETCD_URL=http://etcd1:2379
+      - REDIS_URL=redis://redis-master:6379
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - NODE_IP=storage-node-5
+
+  storage-node-6:
+    &lt;&lt;: *storage-node-base
+    ports:
+      - &quot;8006:8080&quot;
+    environment:
+      - APP_PORT=8080
+      - ETCD_URL=http://etcd1:2379
+      - REDIS_URL=redis://redis-master:6379
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - NODE_IP=storage-node-6
+
+  # --- 3 Explicit Query Processors ---
+  query-processor-1: &amp;qp-base
+    image: &quot;ygins/query-processor:latest&quot;
+    ports:
+      - &quot;9001:8080&quot;
+    environment:
+      - APP_PORT=8080
+      - ETCD_URL=http://etcd1:2379
+      - STORAGE_NODE_URL=http://storage-node-1:8080
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - REDIS_URL=redis://redis-master:6379
+      - NODE_IP=query-processor-1
+    depends_on:
+      - storage-node-1
+      - storage-node-2
+      - storage-node-3
+      - storage-node-4
+      - storage-node-5
+      - storage-node-6
+      - kafka
+      - etcd-seeder
+
+  query-processor-2:
+    &lt;&lt;: *qp-base
+    ports:
+      - &quot;9002:8080&quot;
+    environment:
+      - APP_PORT=8080
+      - ETCD_URL=http://etcd1:2379
+      - STORAGE_NODE_URL=http://storage-node-1:8080
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - REDIS_URL=redis://redis-master:6379
+      - NODE_IP=query-processor-2
+
+  query-processor-3:
+    &lt;&lt;: *qp-base
+    ports:
+      - &quot;9003:8080&quot;
+    environment:
+      - APP_PORT=8080
+      - ETCD_URL=http://etcd1:2379
+      - STORAGE_NODE_URL=http://storage-node-1:8080
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - REDIS_URL=redis://redis-master:6379
+      - NODE_IP=query-processor-3
+
+  # --- Etcd Seeder (runs once at startup) ---
+  etcd-seeder:
+    image: quay.io/coreos/etcd:v3.5.0
+    depends_on:
+      - etcd1
+      - etcd2
+      - etcd3
+    restart: &quot;no&quot;
+    entrypoint: [ &quot;/bin/sh&quot;, &quot;-c&quot; ]
+    command:
+      - |
+        sleep 5
+        etcdctl --endpoints=http://etcd1:2379 put erasure_set_configurations &#x27;{&quot;erasure_sets&quot;:[{&quot;number&quot;:1,&quot;n&quot;:6,&quot;m&quot;:4,&quot;write_quorum&quot;:5,&quot;machines&quot;:[{&quot;ip&quot;:&quot;storage-node-1&quot;,&quot;port&quot;:8080},{&quot;ip&quot;:&quot;storage-node-2&quot;,&quot;port&quot;:8080},{&quot;ip&quot;:&quot;storage-node-3&quot;,&quot;port&quot;:8080},{&quot;ip&quot;:&quot;storage-node-4&quot;,&quot;port&quot;:8080},{&quot;ip&quot;:&quot;storage-node-5&quot;,&quot;port&quot;:8080},{&quot;ip&quot;:&quot;storage-node-6&quot;,&quot;port&quot;:8080}]},{&quot;number&quot;:2,&quot;n&quot;:6,&quot;m&quot;:4,&quot;write_quorum&quot;:5,&quot;machines&quot;:[{&quot;ip&quot;:&quot;storage-node-1&quot;,&quot;port&quot;:8080},{&quot;ip&quot;:&quot;storage-node-2&quot;,&quot;port&quot;:8080},{&quot;ip&quot;:&quot;storage-node-3&quot;,&quot;port&quot;:8080},{&quot;ip&quot;:&quot;storage-node-4&quot;,&quot;port&quot;:8080},{&quot;ip&quot;:&quot;storage-node-5&quot;,&quot;port&quot;:8080},{&quot;ip&quot;:&quot;storage-node-6&quot;,&quot;port&quot;:8080}]}]}&#x27;
+        etcdctl --endpoints=http://etcd1:2379 put partition_spread_configurations &#x27;{&quot;partition_spread&quot;:[{&quot;erasure_set&quot;:1,&quot;partitions&quot;:[0,1,2]},{&quot;erasure_set&quot;:2,&quot;partitions&quot;:[3,4,5]}]}&#x27;
+        echo &quot;Etcd seeding complete&quot;
+
+  # --- Kafka (KRaft mode, no Zookeeper) ---
+  kafka:
+    image: confluentinc/cp-kafka:7.7.8
+    ports:
+      - &quot;9092:9092&quot;
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: &quot;true&quot;
+      CLUSTER_ID: &quot;MkU3OEVBNTcwNTJENDM2Qk&quot;
+    healthcheck:
+      test: [&quot;CMD&quot;, &quot;kafka-topics&quot;, &quot;--bootstrap-server&quot;, &quot;localhost:9092&quot;, &quot;--list&quot;]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # --- Single Redis Instance ---
+  redis-master:
+    image: redis:7-alpine
+    ports:
+      - &quot;6379:6379&quot;
+
+  # --- ETCD Cluster (Quorum of 3) ---
+  etcd1: &amp;etcd_base
+    image: quay.io/coreos/etcd:v3.5.0
+    command: etcd --name etcd1 --initial-advertise-peer-urls http://etcd1:2380 --listen-peer-urls http://0.0.0.0:2380 --listen-client-urls http://0.0.0.0:2379 --advertise-client-urls http://etcd1:2379 --initial-cluster-token etcd-cluster-1 --initial-cluster etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380 --initial-cluster-state new
+  etcd2:
+    &lt;&lt;: *etcd_base
+    command: etcd --name etcd2 --initial-advertise-peer-urls http://etcd2:2380 --listen-peer-urls http://0.0.0.0:2380 --listen-client-urls http://0.0.0.0:2379 --advertise-client-urls http://etcd2:2379 --initial-cluster-token etcd-cluster-1 --initial-cluster etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380 --initial-cluster-state new
+  etcd3:
+    &lt;&lt;: *etcd_base
+    command: etcd --name etcd3 --initial-advertise-peer-urls http://etcd3:2380 --listen-peer-urls http://0.0.0.0:2380 --listen-client-urls http://0.0.0.0:2379 --advertise-client-urls http://etcd3:2379 --initial-cluster-token etcd-cluster-1 --initial-cluster etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380 --initial-cluster-state new</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

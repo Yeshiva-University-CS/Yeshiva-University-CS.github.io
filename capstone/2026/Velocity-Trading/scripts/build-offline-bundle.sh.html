@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Velocity-Trading</a> / <a href="index.html">scripts</a> / <span>build-offline-bundle.sh</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">64 lines · 1.6 KB · <a href="build-offline-bundle.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env bash
+# Build an offline bundle for the air-gapped k3s cluster.
+#
+# Run this on a machine WITH internet access. Produces dist/images.tar
+# containing the market-maker app image plus every base image the cluster
+# needs. Copy that tarball to each k3s node and import it with:
+#
+#   sudo k3s ctr images import images.tar
+#
+# Usage:
+#   ./scripts/build-offline-bundle.sh [version]
+# Defaults to version 1.0.0.
+
+set -euo pipefail
+
+VERSION=&quot;${1:-1.0.0}&quot;
+APP_IMAGE=&quot;market-maker:${VERSION}&quot;
+
+BASE_IMAGES=(
+  &quot;eclipse-temurin:21-jre-alpine&quot;
+  &quot;postgres:16-alpine&quot;
+  &quot;zookeeper:3.9&quot;
+)
+
+ROOT_DIR=&quot;$(cd &quot;$(dirname &quot;$0&quot;)/..&quot; &amp;&amp; pwd)&quot;
+DIST_DIR=&quot;${ROOT_DIR}/dist&quot;
+mkdir -p &quot;${DIST_DIR}&quot;
+
+cd &quot;${ROOT_DIR}&quot;
+
+echo &quot;==&gt; Building jar with Maven (online)&quot;
+if [[ -x &quot;./mvnw&quot; ]]; then
+  ./mvnw -B -DskipTests clean package
+else
+  mvn -B -DskipTests clean package
+fi
+
+JAR_COUNT=$(ls target/marketmaker-*.jar 2&gt;/dev/null | wc -l | tr -d &#x27; &#x27;)
+if [[ &quot;${JAR_COUNT}&quot; -eq 0 ]]; then
+  echo &quot;ERROR: no target/marketmaker-*.jar produced&quot; &gt;&amp;2
+  exit 1
+fi
+
+echo &quot;==&gt; Building Docker image ${APP_IMAGE} from Dockerfile.offline&quot;
+docker build -f Dockerfile.offline -t &quot;${APP_IMAGE}&quot; .
+
+echo &quot;==&gt; Pulling base images&quot;
+for img in &quot;${BASE_IMAGES[@]}&quot;; do
+  docker pull &quot;${img}&quot;
+done
+
+OUT=&quot;${DIST_DIR}/images.tar&quot;
+echo &quot;==&gt; Saving images to ${OUT}&quot;
+docker save -o &quot;${OUT}&quot; &quot;${APP_IMAGE}&quot; &quot;${BASE_IMAGES[@]}&quot;
+
+SIZE=$(du -h &quot;${OUT}&quot; | cut -f1)
+echo
+echo &quot;Done. Bundle: ${OUT} (${SIZE})&quot;
+echo &quot;Contains:&quot;
+echo &quot;  - ${APP_IMAGE}&quot;
+for img in &quot;${BASE_IMAGES[@]}&quot;; do echo &quot;  - ${img}&quot;; done
+echo
+echo &quot;On each k3s node:&quot;
+echo &quot;  sudo k3s ctr images import images.tar&quot;</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

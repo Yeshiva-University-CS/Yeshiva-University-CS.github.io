@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">upload-service</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">upload</a> / <a href="index.html">processing</a> / <span>VideoSegmentationWorkflow.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">333 lines · 14.1 KB · <a href="VideoSegmentationWorkflow.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.upload.processing;
+
+import com.distributed26.videostreaming.shared.upload.StatusEventBus;
+import com.distributed26.videostreaming.shared.upload.FailedVideoRegistry;
+import com.distributed26.videostreaming.shared.upload.events.UploadMetaEvent;
+import com.distributed26.videostreaming.upload.db.VideoUploadRepository;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.stream.Stream;
+import net.bramp.ffmpeg.builder.FFmpegBuilder;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+public final class VideoSegmentationWorkflow {
+    private static final Logger logger = LogManager.getLogger(VideoSegmentationWorkflow.class);
+
+    private final UploadInitializationService initializationService;
+    private final SegmentUploadCoordinator uploadCoordinator;
+    private final VideoUploadRepository videoUploadRepository;
+    private final StatusEventBus statusEventBus;
+    private final ExecutorService ffmpegExecutor;
+    private final long processingTimeoutMillis;
+    private final long pollingIntervalMillis;
+    private final String machineId;
+    private final String containerId;
+    private final FailedVideoRegistry failedVideoRegistry;
+    private final StorageStateTracker storageStateTracker;
+
+    public VideoSegmentationWorkflow(
+            UploadInitializationService initializationService,
+            SegmentUploadCoordinator uploadCoordinator,
+            VideoUploadRepository videoUploadRepository,
+            StatusEventBus statusEventBus,
+            ExecutorService ffmpegExecutor,
+            long processingTimeoutMillis,
+            long pollingIntervalMillis,
+            String machineId,
+            String containerId,
+            FailedVideoRegistry failedVideoRegistry,
+            StorageStateTracker storageStateTracker
+    ) {
+        this.initializationService = initializationService;
+        this.uploadCoordinator = uploadCoordinator;
+        this.videoUploadRepository = videoUploadRepository;
+        this.statusEventBus = statusEventBus;
+        this.ffmpegExecutor = ffmpegExecutor;
+        this.processingTimeoutMillis = processingTimeoutMillis;
+        this.pollingIntervalMillis = pollingIntervalMillis;
+        this.machineId = machineId;
+        this.containerId = containerId;
+        this.failedVideoRegistry = failedVideoRegistry;
+        this.storageStateTracker = storageStateTracker;
+    }
+
+    public void processVideo(UploadRequest request, Path inputPath, long startTime) {
+        String videoId = request.videoId();
+        Path tempOutput = null;
+        Map&lt;Path, SegmentUploadCoordinator.PendingUpload&gt; inFlightUploads = new ConcurrentHashMap&lt;&gt;();
+        boolean cancelInFlightUploads = false;
+        CompletableFuture&lt;Void&gt; ffmpegFuture = null;
+
+        try {
+            ensureVideoActive(videoId);
+            initializationService.ensureVideoMetadataStored(request.videoId(), request.videoName());
+            tempOutput = Files.createTempDirectory(&quot;hls-&quot; + videoId);
+            Path tempOutputFinal = tempOutput;
+
+            logger.info(&quot;Starting FFmpeg segmentation for video: {}&quot;, videoId);
+
+            ffmpegFuture = CompletableFuture.runAsync(() -&gt; {
+                try {
+                    runFfmpegSegmentation(inputPath, tempOutputFinal, videoId);
+                } catch (IOException e) {
+                    throw new CompletionException(e);
+                }
+            }, ffmpegExecutor);
+
+            Set&lt;Path&gt; uploadedFiles = ConcurrentHashMap.newKeySet();
+            Set&lt;Integer&gt; uploadedSegmentNumbers = ConcurrentHashMap.newKeySet();
+            uploadCoordinator.preloadUploadedSegmentNumbers(videoId, uploadedSegmentNumbers);
+
+            logger.info(&quot;Starting segment monitoring loop for video: {}&quot;, videoId);
+
+            long loopStartTime = System.currentTimeMillis();
+            long lastSegmentTime = System.currentTimeMillis();
+            long currentPollingInterval = pollingIntervalMillis;
+            long storageWaitAccumulatedMillis = 0L;
+            long storageWaitStartedAt = -1L;
+
+            while (!ffmpegFuture.isDone()) {
+                ensureVideoActive(videoId);
+                long now = System.currentTimeMillis();
+                boolean waitingOnStorage = storageStateTracker.isVideoWaiting(videoId);
+                if (waitingOnStorage) {
+                    if (storageWaitStartedAt &lt; 0L) {
+                        storageWaitStartedAt = now;
+                    }
+                } else if (storageWaitStartedAt &gt;= 0L) {
+                    storageWaitAccumulatedMillis += now - storageWaitStartedAt;
+                    storageWaitStartedAt = -1L;
+                }
+
+                if (now - loopStartTime - storageWaitAccumulatedMillis &gt; processingTimeoutMillis) {
+                    logger.error(&quot;Video processing timed out for video: {}&quot;, videoId);
+                    ffmpegFuture.cancel(true);
+                    throw new RuntimeException(&quot;Processing timed out after &quot; + processingTimeoutMillis + &quot;ms&quot;);
+                }
+
+                int uploadedCount = uploadCoordinator.uploadReadySegments(
+                        tempOutput,
+                        videoId,
+                        uploadedFiles,
+                        uploadedSegmentNumbers,
+                        inFlightUploads,
+                        false
+                );
+
+                if (uploadedCount &gt; 0) {
+                    lastSegmentTime = System.currentTimeMillis();
+                    currentPollingInterval = pollingIntervalMillis;
+                } else if (System.currentTimeMillis() - lastSegmentTime &gt; 10000) {
+                    currentPollingInterval = Math.min(5000, currentPollingInterval * 2);
+                }
+
+                try {
+                    Thread.sleep(currentPollingInterval);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    ffmpegFuture.cancel(true);
+                    throw new RuntimeException(&quot;Upload interrupted&quot;, e);
+                }
+            }
+
+            try {
+                ffmpegFuture.join();
+            } catch (CompletionException e) {
+                throw new RuntimeException(&quot;FFmpeg processing failed&quot;, e.getCause());
+            }
+
+            ensureVideoActive(videoId);
+            long totalSegments = countSegments(tempOutput);
+            if (videoUploadRepository != null &amp;&amp; totalSegments &gt; 0) {
+                videoUploadRepository.updateTotalSegments(videoId, (int) totalSegments);
+                statusEventBus.publish(new UploadMetaEvent(videoId, (int) totalSegments));
+                logger.info(&quot;Successfully updated total segments to {} segments&quot;, totalSegments);
+            }
+
+            ensureVideoActive(videoId);
+            uploadCoordinator.uploadReadySegments(
+                    tempOutput,
+                    videoId,
+                    uploadedFiles,
+                    uploadedSegmentNumbers,
+                    inFlightUploads,
+                    true
+            );
+
+            long duration = System.currentTimeMillis() - startTime;
+            logger.info(
+                    &quot;Successfully segmented and uploaded video: {}. Uploaded {} chunks (including playlist). Total time: {} ms&quot;,
+                    videoId,
+                    uploadedFiles.size(),
+                    duration
+            );
+            if (videoUploadRepository != null) {
+                videoUploadRepository.updateStatus(videoId, &quot;UPLOADED&quot;);
+            }
+        } catch (java.util.concurrent.CancellationException e) {
+            cancelInFlightUploads = true;
+            if (ffmpegFuture != null) {
+                ffmpegFuture.cancel(true);
+            }
+            if (failedVideoRegistry != null &amp;&amp; failedVideoRegistry.isFailed(videoId)) {
+                logger.info(&quot;Upload processing cancelled after terminal failure videoId={}&quot;, videoId);
+                initializationService.deleteVideoMetadata(videoId);
+            } else {
+                logger.info(&quot;Upload processing cancelled videoId={}&quot;, videoId, e);
+            }
+        } catch (Exception e) {
+            cancelInFlightUploads = true;
+            if (ffmpegFuture != null) {
+                ffmpegFuture.cancel(true);
+            }
+            logger.error(&quot;Upload/Processing failed for video: {}&quot;, videoId, e);
+            logger.warn(&quot;Recording failure for videoId={} machineId={} containerId={} reason={}&quot;,
+                    videoId, machineId, containerId, e.getMessage());
+            if (videoUploadRepository != null) {
+                videoUploadRepository.updateStatus(videoId, &quot;FAILED&quot;);
+            }
+            initializationService.deleteVideoMetadata(videoId);
+        } finally {
+            uploadCoordinator.waitForOrCancelInFlightUploads(inFlightUploads, cancelInFlightUploads);
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            cleanup(inputPath, tempOutput);
+        }
+    }
+
+    private void ensureVideoActive(String videoId) {
+        if (failedVideoRegistry != null &amp;&amp; failedVideoRegistry.isFailed(videoId)) {
+            throw new java.util.concurrent.CancellationException(&quot;Video already marked FAILED for videoId=&quot; + videoId);
+        }
+    }
+
+    private long countSegments(Path tempOutput) throws IOException {
+        try (Stream&lt;Path&gt; stream = Files.list(tempOutput)) {
+            return stream.filter(path -&gt; path.getFileName().toString().endsWith(&quot;.ts&quot;)).count();
+        }
+    }
+
+    private FFmpegBuilder buildSegmentationJob(Path inputPath, Path tempOutput) {
+        return new FFmpegBuilder()
+                .setInput(inputPath.toString())
+                .addOutput(tempOutput.resolve(&quot;output.m3u8&quot;).toString())
+                .setFormat(&quot;hls&quot;)
+                .addExtraArgs(&quot;-start_number&quot;, &quot;0&quot;)
+                .addExtraArgs(&quot;-hls_time&quot;, String.valueOf(initializationService.getSegmentDuration()))
+                .addExtraArgs(&quot;-hls_list_size&quot;, &quot;0&quot;)
+                .addExtraArgs(&quot;-c:v&quot;, &quot;copy&quot;)
+                .addExtraArgs(&quot;-c:a&quot;, &quot;copy&quot;)
+                .done();
+    }
+
+    private void runFfmpegSegmentation(Path inputPath, Path tempOutput, String videoId) throws IOException {
+        FFmpegBuilder builder = buildSegmentationJob(inputPath, tempOutput);
+        List&lt;String&gt; command = new ArrayList&lt;&gt;();
+        command.add(&quot;ffmpeg&quot;);
+        command.addAll(builder.build());
+        runCommandWithDiagnostics(command, &quot;videoId=&quot; + videoId + &quot; input=&quot; + inputPath.getFileName());
+    }
+
+    static void runCommandWithDiagnostics(List&lt;String&gt; command, String operationContext) throws IOException {
+        if (logger.isDebugEnabled()) {
+            logger.debug(&quot;FFmpeg command for {}: {}&quot;, operationContext, String.join(&quot; &quot;, command));
+        }
+
+        ProcessBuilder processBuilder = new ProcessBuilder(command);
+        processBuilder.redirectErrorStream(false);
+
+        Process process;
+        try {
+            process = processBuilder.start();
+        } catch (IOException e) {
+            throw new IOException(&quot;Failed to start FFmpeg process for &quot; + operationContext + &quot;: &quot; + e.getMessage(), e);
+        }
+
+        CompletableFuture&lt;String&gt; stdoutFuture = CompletableFuture.supplyAsync(
+                () -&gt; readProcessStream(process.getInputStream(), &quot;stdout&quot;, operationContext)
+        );
+        CompletableFuture&lt;String&gt; stderrFuture = CompletableFuture.supplyAsync(
+                () -&gt; readProcessStream(process.getErrorStream(), &quot;stderr&quot;, operationContext)
+        );
+
+        int exitCode;
+        try {
+            exitCode = process.waitFor();
+        } catch (InterruptedException e) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw new IOException(&quot;FFmpeg process interrupted for &quot; + operationContext, e);
+        }
+
+        String stdout = stdoutFuture.join();
+        String stderr = stderrFuture.join();
+
+        if (exitCode != 0) {
+            String stderrTail = truncateTail(stderr, 4000);
+            String stdoutTail = truncateTail(stdout, 2000);
+            logger.error(
+                    &quot;FFmpeg exited with code {} for {}.\n--- stderr ---\n{}\n--- stdout ---\n{}&quot;,
+                    exitCode,
+                    operationContext,
+                    stderrTail,
+                    stdoutTail
+            );
+
+            throw new IOException(
+                    &quot;FFmpeg returned exit code &quot; + exitCode + &quot; for &quot; + operationContext + &quot;. stderr: &quot;
+                            + truncateTail(stderr, 500).strip()
+            );
+        }
+
+        if (!stderr.isBlank()) {
+            logger.debug(&quot;FFmpeg stderr (exit 0) for {}:\n{}&quot;, operationContext, truncateTail(stderr, 2000));
+        }
+    }
+
+    private static String readProcessStream(InputStream stream, String streamName, String operationContext) {
+        try {
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return &quot;[failed to read &quot; + streamName + &quot; for &quot; + operationContext + &quot;: &quot; + e.getMessage() + &quot;]&quot;;
+        }
+    }
+
+    private static String truncateTail(String value, int maxLength) {
+        if (value == null || value.length() &lt;= maxLength) {
+            return value == null ? &quot;&quot; : value;
+        }
+        return &quot;…(truncated)…\n&quot; + value.substring(value.length() - maxLength);
+    }
+
+    private void cleanup(Path inputPath, Path tempOutput) {
+        if (inputPath != null) {
+            try {
+                Files.deleteIfExists(inputPath);
+            } catch (IOException ignored) {
+            }
+        }
+        if (tempOutput != null) {
+            try (Stream&lt;Path&gt; walk = Files.walk(tempOutput)) {
+                walk.sorted(Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
+            } catch (IOException ignored) {
+            }
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Ubarber · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-B/Ubarber from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="Ubarber · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-B/Ubarber from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../index.html">
+                    <img src="../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../index.html">2023 archive</a> / <a href="../../../../../index.html">Ubarber</a> / <a href="../../../../index.html">backend</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">main</a> / <a href="../index.html">java</a> / <a href="index.html">services</a> / <span>DatabaseLeader.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/YCCS-DS-Capstone-Group-B/Ubarber" target="_blank" rel="noopener">YCCS-DS-Capstone-Group-B/Ubarber</a>, commit <code>f6c4396d0b90</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">206 lines · 10.3 KB · <a href="DatabaseLeader.java">View raw file</a></p>
+            <pre class="code-view"><code>package services;
+
+import utils.Http;
+
+import java.io.IOException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Logger;
+
+public class DatabaseLeader extends Thread {
+    ConcurrentHashMap&lt;String, String&gt; databases;
+    ConcurrentHashMap&lt;Integer, String&gt; idToServers = new ConcurrentHashMap&lt;&gt;(); // map of ids to server ip addresses
+    ConcurrentHashMap&lt;Integer, String&gt; idToReplicas = new ConcurrentHashMap&lt;&gt;(); // map of ids to replica ip addresses
+    ConcurrentHashMap&lt;String, Integer&gt; ipToId = new ConcurrentHashMap&lt;&gt;(); // map of ip addresses to its id
+    LinkedBlockingQueue&lt;Integer&gt; downServers = new LinkedBlockingQueue&lt;&gt;(); // id&#x27;s of down servers
+    LinkedBlockingQueue&lt;Integer&gt; downReplicas = new LinkedBlockingQueue&lt;&gt;(); // id&#x27;s of down replicas
+    LinkedBlockingQueue&lt;String&gt; waitingServers = new LinkedBlockingQueue&lt;&gt;(); // IP addreses of servers up but not in the list
+    int numDatabases;
+    Logger logger;
+    AtomicInteger counter = new AtomicInteger(0);
+
+    public DatabaseLeader(){
+        this.databases = ListEBSEnvironmentInstances.getAllDatabase(); //get all the databases upon creation
+        numDatabases = databases.size() / 2; //half of the databases are servers and the other half are replicas
+        setIdToServers();
+        setIdToReplicas();
+        this.logger = Logger.getLogger(String.valueOf(DatabaseLeader.class));
+        awsTalker.start();
+        validateStaged.start();
+    }
+
+
+    Thread awsTalker = new Thread()
+    {
+        @Override
+        public void run () {
+        //super.run();
+        while (true) { //check every 10 seconds if a database is down
+            logger.info(&quot;try number &quot; + counter.incrementAndGet());
+            ConcurrentHashMap&lt;String, String&gt; newMap = ListEBSEnvironmentInstances.getAllDatabase();
+            if (DatabaseLeader.this.databases.size() &gt; 0) {
+                for (String key : DatabaseLeader.this.databases.keySet()) {
+                    if (!newMap.containsKey(key)) { //if the database is down
+                        logger.info(&quot;Database &quot; + ipToId.get(databases.get(key)) + &quot; at &quot; + databases.get(key) + &quot; is down&quot;);
+                        if(idToServers.containsValue(databases.get(key))){
+                            if(waitingServers.peek() != null){ //if there is a server waiting to be added to the list
+                                String url = waitingServers.peek();
+                                idToServers.put(ipToId.get(databases.get(key)), waitingServers.poll()); //add the waiting server to the list
+                                ipToId.put(url, ipToId.get(databases.get(key))); //add the id to the ip
+                                logger.info(&quot;had a database waiting, database &quot; + ipToId.get(databases.get(key)) + &quot; at &quot; + databases.get(key) + &quot; is now up&quot;);
+                            }
+                            else {
+                                downServers.add(ipToId.get(databases.get(key))); //add the id of the down server to the list of down servers
+                                idToServers.put(ipToId.get(databases.get(key)), idToReplicas.get(ipToId.get(databases.get(key)))); //server is down so only send to its replica,
+                            }
+                            ipToId.remove(databases.get(key));
+                        }
+                        else if(idToReplicas.containsValue(databases.get(key))){ //replica is down
+                            //TODO do not know what to do if the replica is down for now just ignore it and hope main stays till it is back up
+                            logger.info(&quot;replica &quot; + ipToId.get(databases.get(key)) + &quot; at &quot; + databases.get(key) + &quot; is down&quot;);
+                            downReplicas.add(ipToId.get(databases.get(key))); //add the id of the down replica to the list of down replicas
+                            idToReplicas.put(ipToId.get(databases.get(key)), idToServers.get(ipToId.get(databases.get(key)))); //replica is down so only send to its server
+                        }
+                    }
+                }
+            }
+            if(newMap.size() &gt; DatabaseLeader.this.databases.size()){ // a new database came up
+                for(String url: newMap.values()){
+                    if(!ipToId.containsKey(url)){ //if this is the new database
+                        if(downServers.peek() == null){ //if there are no down servers
+                            if(downReplicas.peek() == null){ //if there are no down replicas
+                                logger.info(&quot;Database &quot; + url + &quot; is up but no down servers or replicas to replace&quot;);
+                                waitingServers.add(url);
+                                //TODO if there are 2 more servers up make one a database the other its replica
+                                //TODO repartition the data Professor Sacknovitz said don&#x27;t need to deal with this
+                                continue;
+                            }
+                            else{
+                                int replicaId = downReplicas.poll();
+                                idToReplicas.put(replicaId, url); //add the new database to the list of replicas to replace the down replica
+                                ipToId.put(url, ipToId.get(databases.get(url)));
+                                //tell the new replica up to get the data from the main
+                                HttpRequest request = HttpRequest.newBuilder()
+                                        .uri(java.net.URI.create(&quot;http://&quot; + url + &quot;/updateDatabase/&quot;+idToServers.get(replicaId)))
+                                        .build();
+
+                                HttpResponse&lt;String&gt; response = null;
+                                try {
+                                    response = HttpClient.newBuilder()
+                                            .build()
+                                            .send(request, HttpResponse.BodyHandlers.ofString());
+                                } catch (IOException | InterruptedException e) {
+                                    logger.warning(&quot;problem in sending the updateDatabase request&quot;);
+                                    e.printStackTrace();
+                                }
+
+                                if (response != null) {
+                                    logger.info(response.body());
+                                } else {
+                                    logger.warning(&quot;the update Database response was null&quot;);
+                                }
+                                logger.info(&quot;Database replica&quot; + replicaId + &quot; is up at &quot; + url);
+                                continue;
+                            }
+                        }
+                        int serverId = downServers.poll();
+                        idToServers.put(serverId, url); //add the new database to the list of servers to replace the down server
+                        ipToId.put(url, ipToId.get(databases.get(url)));
+                        //tell the new server up to get the data from the replica (/the main) while it was down
+                        HttpRequest request = HttpRequest.newBuilder()
+                                .uri(java.net.URI.create(&quot;http://&quot; + url + &quot;/updateDatabase/&quot;+idToReplicas.get(serverId)))
+                                .build();
+
+                        HttpResponse&lt;String&gt; response = null;
+                        try {
+                            response = HttpClient.newBuilder()
+                                    .build()
+                                    .send(request, HttpResponse.BodyHandlers.ofString());
+                        } catch (IOException | InterruptedException e) {
+                            logger.warning(&quot;problem in sending the updateDatabase request&quot;);
+                            e.printStackTrace();
+                        }
+                        if (response != null) {
+                            logger.info(response.body());
+                        } else {
+                            logger.warning(&quot;the update Database response was null&quot;);
+                        }
+                        logger.info(&quot;Database &quot; + serverId + &quot; is up at &quot; + url);
+                    }
+                }
+            }
+            DatabaseLeader.this.databases = newMap; //update the databases
+            try {
+                Thread.sleep(0);
+            } catch (InterruptedException e) {
+                e.printStackTrace();
+            }
+        }
+    }
+    };
+
+    public ConcurrentHashMap&lt;String, String&gt; getDatabases() {
+        return this.databases;
+    }
+
+    private void setIdToServers(){
+        int i = 1;
+        for(String url: databases.values()){
+            if(i &lt;= databases.size() / 2){ //first half of the databases are servers
+                idToServers.put(i, url);
+                ipToId.put(url, i);
+            }
+            i++;
+        }
+    }
+
+    private void setIdToReplicas(){
+        int i = 1;
+        int j = 1;
+        for(String url: databases.values()){ //second half of the databases are replicas
+            if(i &gt; databases.size() / 2){
+                idToReplicas.put(j, url);
+                ipToId.put(url, j);
+                j++;
+            }
+            i++;
+        }
+    }
+
+    private void validatesStaged(){
+        Random rand = new Random();
+        int randomNum = rand.nextInt((idToServers.size()) +1);
+        String serverUrl = idToServers.get(randomNum);
+        String replicaUrl = idToReplicas.get(randomNum);
+        //TODO send a request to the server to check staged of the replica
+        Http.get(&quot;http://&quot; + serverUrl + &quot;/checkStaged/&quot; + replicaUrl);
+        //TODO send a request to replica to check staged of the server
+        Http.get(&quot;http://&quot; + replicaUrl + &quot;/checkStaged/&quot; + serverUrl);
+    }
+
+    Thread validateStaged = new Thread(){
+        @Override
+        public void run() {
+            while(true){
+                validatesStaged();
+                try {
+                    Thread.sleep(2100);
+                } catch (InterruptedException e) {
+                    e.printStackTrace();
+                }
+            }
+        }
+    };
+    public ConcurrentHashMap&lt;Integer, String&gt; getReplicas() {
+        return idToReplicas;
+    }
+
+    public ConcurrentHashMap&lt;Integer, String&gt; getServers(){
+        return idToServers;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../main.js"></script>
+</body>
+
+</html>

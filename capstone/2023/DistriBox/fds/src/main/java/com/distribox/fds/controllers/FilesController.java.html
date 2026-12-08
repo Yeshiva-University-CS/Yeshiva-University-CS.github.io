@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistriBox · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistriBox · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../index.html">DistriBox</a> / <a href="../../../../../../../index.html">fds</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">distribox</a> / <a href="../index.html">fds</a> / <a href="index.html">controllers</a> / <span>FilesController.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/yolshin/DistriBox" target="_blank" rel="noopener">yolshin/DistriBox</a>, commit <code>45ca88343c25</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">232 lines · 7.7 KB · <a href="FilesController.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distribox.fds.controllers;
+
+import com.distribox.fds.entities.File;
+import com.distribox.fds.entities.Server;
+import com.distribox.fds.entities.User;
+import com.distribox.fds.repos.FilesRepository;
+import com.distribox.fds.repos.ServersRepository;
+import com.distribox.fds.repos.UsersRepository;
+import com.distribox.fds.zookeeper.ZookeeperConfig;
+import org.apache.coyote.Request;
+import org.apache.curator.framework.recipes.leader.Participant;
+import io.swagger.v3.oas.annotations.servers.Servers;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.RequestEntity;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriUtils;
+
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@RestController
+public class FilesController {
+	@Autowired
+	ServersRepository serversRepository;
+
+	@Autowired
+	UsersRepository usersRepository;
+
+	@Autowired
+	FilesRepository filesRepository;
+
+	@Autowired
+	ZookeeperConfig zookeeperConfig;
+
+//	@Autowired
+//	RestTemplate restTemplate;
+
+	Map&lt;String, File&gt; fileMap = new HashMap&lt;&gt;();
+
+	private static final Logger log = LoggerFactory.getLogger(FilesController.class);
+
+	@PostMapping(&quot;/saveFile&quot;)
+	public ResponseEntity&lt;File&gt; saveFilesRequest(@RequestBody Map&lt;String, Object&gt; body) {
+		log.info(&quot;Save!&quot;);
+		boolean invalid = false;
+		String filepath = (String) body.get(&quot;filepath&quot;);
+		String userid = (String) body.get(&quot;userid&quot;);
+		List&lt;String&gt; serverids = (List&lt;String&gt;) body.get(&quot;serverids&quot;);
+		if (filepath == null || filepath.equals(&quot;&quot;)) {
+			invalid = true;
+		}
+		if (userid == null || userid.equals(&quot;&quot;)) {
+			invalid = true;
+		}
+		if (serverids == null || serverids.size() == 0) {
+			invalid = true;
+		}
+		if (invalid) {
+			return ResponseEntity.badRequest().build();
+		}
+		User user;
+		if (!usersRepository.existsByUseridLike(userid)) {
+			user = new User(userid);
+			usersRepository.save(user);
+		} else {
+			user = usersRepository.findByUserid(userid);
+		}
+		Optional&lt;File&gt; existingFile = filesRepository.findById(filepath);
+		if (fileMap.containsKey(filepath)) {
+			return mergeServers(fileMap.get(filepath), serverids, body);
+		}
+		if (existingFile.isPresent()) {
+			return mergeServers(existingFile.get(), serverids, body);
+		}
+
+		Set&lt;Server&gt; serverSet = new HashSet&lt;&gt;();
+		for (String serverid : serverids) {
+			Server s = serversRepository.findById(serverid).get();
+			serverSet.add(s);
+		}
+		File newFile = new File(filepath, user);
+		newFile.addServers(serverSet);
+		fileMap.put(newFile.getFilepath(), newFile);
+//		ResponseEntity&lt;File&gt; response = saveFileToDB(newFile);
+		System.out.println(&quot;hey!!!!&quot;);
+		resendRequest(HttpMethod.POST, &quot;/saveFile&quot;, body);
+		return ResponseEntity.ok(newFile);
+	}
+
+	public ResponseEntity&lt;File&gt; mergeServers(File existingFile, List&lt;String&gt;newIds, Map&lt;String, Object&gt; body) {
+		Set&lt;Server&gt;incomingServerSet = newIds.stream()
+				.map(id -&gt; serversRepository.findById(id).get()).collect(Collectors.toSet());
+		existingFile.addServers(incomingServerSet);
+		fileMap.put(existingFile.getFilepath(), existingFile);
+		resendRequest(HttpMethod.POST, &quot;/saveFile&quot;, body);
+		return ResponseEntity.ok(existingFile);
+	}
+
+
+	@PostMapping(&quot;/getFile&quot;)
+	public ResponseEntity&lt;File&gt; getFileById(@RequestBody String filePath) {
+		String decodedPath = UriUtils.decode(filePath, StandardCharsets.UTF_8)
+				.replaceAll(&quot;filePath=&quot;, &quot;&quot;);
+		Optional&lt;File&gt; fileOp = filesRepository.findByFilepath(decodedPath);
+		if (fileOp.isEmpty()) {
+			return ResponseEntity.notFound().build();
+		} else {
+			File file = fileOp.get();
+			return ResponseEntity.ok(file);
+		}
+	}
+
+	@PostMapping(&quot;/getFileList&quot;)
+	public ResponseEntity&lt;List&lt;String&gt;&gt; getFileServerListById(@RequestBody String filePath) {
+		String decodedPath = UriUtils.decode(filePath, StandardCharsets.UTF_8)
+				.replaceAll(&quot;filePath=&quot;, &quot;&quot;);
+		Optional&lt;File&gt; fileOp = filesRepository.findByFilepath(decodedPath);
+		if (fileOp.isEmpty()) {
+			return ResponseEntity.badRequest().body(null);
+		} else {
+			File file = fileOp.get();
+			return ResponseEntity.ok(
+					file.getServers()
+					.stream()
+					.map(Server::getId)
+					.collect(Collectors.toList()));
+		}
+	}
+
+	@PostMapping(&quot;/deleteFile&quot;)
+	public ResponseEntity&lt;File&gt; deleteFilesReuqest(@RequestBody String filepath) {
+		String decodedPath = UriUtils.decode(filepath, StandardCharsets.UTF_8)
+				.replaceAll(&quot;filepath=&quot;, &quot;&quot;);
+		System.out.println(&quot;filePath to delete: &quot; + decodedPath);
+		Optional&lt;File&gt; fileOpt = filesRepository.findById(decodedPath);
+		if (fileOpt.isEmpty()) {
+			return ResponseEntity.notFound().build();
+		}
+		File file = fileOpt.get();
+		for (Server server: file.getServers()) {
+			file.removeServer(server);
+			serversRepository.save(server);
+		}
+		filesRepository.delete(file);
+		fileMap.remove(decodedPath);
+		//TODO: Test that it&#x27;s also gone from owning servers
+		resendRequest(HttpMethod.POST, &quot;/deleteFile&quot;, filepath);
+		return ResponseEntity.ok(file);
+	}
+
+	/**
+	 * Endpoint for ACK
+	 * @param filePath ID of the file sending an ACK for
+	 * @return An OK response if the file exists and is saved, badRequest if not.
+	 */
+	@PostMapping(&quot;/savedFile&quot;)
+	public ResponseEntity&lt;String&gt; saveAck(@RequestBody String filePath) {
+		String decodedPath = UriUtils.decode(filePath, StandardCharsets.UTF_8)
+				.replaceAll(&quot;filePath=&quot;, &quot;&quot;);
+		File fileToSave = fileMap.get(decodedPath);
+		if (fileToSave == null) {
+				return ResponseEntity.badRequest().body(&quot;Invalid filepath&quot;);
+		}
+		saveFileToDB(fileToSave);
+		resendRequest(HttpMethod.POST, &quot;/savedFile&quot;, filePath);
+		return ResponseEntity.ok(&quot;OK&quot;);
+	}
+
+	private ResponseEntity&lt;File&gt; saveFileToDB(File fileToSave) {
+		fileToSave = filesRepository.save(fileToSave);
+		Set&lt;Server&gt; serverSet = fileToSave.getServers();
+		serverSet = new HashSet&lt;&gt;(serversRepository.saveAll(serverSet));
+		for (Server server : serverSet) {
+			server.addFile(fileToSave);
+			fileToSave.addServer(server);
+			serversRepository.save(server);
+		}
+		filesRepository.save(fileToSave);
+		fileMap.remove(fileToSave.getFilepath());
+		return ResponseEntity.ok(fileToSave);
+	}
+
+	//TODO: Send DB updates to other DBs
+
+	@DeleteMapping(&quot;/removeServerFromFile&quot;)
+	public ResponseEntity&lt;String&gt; removeServerFromFile(@RequestBody Map&lt;String, String&gt;removeInfo) {
+		String filePath = removeInfo.get(&quot;filePath&quot;);
+		String serverid = removeInfo.get(&quot;serverid&quot;);
+		Optional&lt;File&gt; fileOpt = filesRepository.findByFilepath(filePath);
+		if (fileOpt.isEmpty()) {
+			return ResponseEntity.notFound().build();
+		}
+		File file = fileOpt.get();
+		Optional&lt;Server&gt; serverOpt = serversRepository.findById(serverid);
+		if (serverOpt.isEmpty()) {
+			return ResponseEntity.notFound().build();
+		}
+		Server server = serverOpt.get();
+		file.removeServer(server);
+		file = filesRepository.save(file);
+		server = serversRepository.save(server);
+		resendRequest(HttpMethod.DELETE, &quot;/removeServerFromFile&quot;, removeInfo);
+		return ResponseEntity.ok(&quot;Removed &quot; + serverid + &quot; from &quot; + filePath);
+	}
+
+	public void resendRequest(HttpMethod method, String urlPath, Object body) {
+		if (!zookeeperConfig.isLeader()) {
+			return;
+		}
+		List&lt;Participant&gt; participants = zookeeperConfig.getParticipants();
+		for (Participant participant: participants) {
+			String baseURL = participant.getId();
+			if (baseURL.equals(zookeeperConfig.leaderId())) {
+				continue;
+			}
+			String url = baseURL + urlPath;
+			System.out.println(baseURL);
+			RequestEntity&lt;Object&gt; request = RequestEntity.method(method, url).body(body);
+			log.info(&quot;Sending request &quot; + request.toString() + &quot; to server &quot; + url);
+			RestTemplate template = new RestTemplate();
+			ResponseEntity&lt;String&gt; response = template.exchange(request, String.class);
+
+		}
+	}
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

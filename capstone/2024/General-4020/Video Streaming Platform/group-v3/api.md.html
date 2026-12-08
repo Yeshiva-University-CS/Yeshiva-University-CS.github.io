@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">General-4020</a> / <a href="../index.html">Video Streaming Platform</a> / <a href="index.html">group-v3</a> / <span>api.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="api.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="controller-package-comexamplemongodbdemocontroller">Controller Package (com.example.mongodbdemo.controller)</h1>
+<h2 id="taskcontroller-class">TaskController Class</h2>
+<p>This class is responsible for handling HTTP requests related to tasks.</p>
+<h3 id="methods">Methods:</h3>
+<ol>
+<li>
+<p><code>streamTaskUpdates()</code>:
+   - <strong>Description:</strong> Establishes a server-sent event (SSE) stream for sending task update events to clients.
+   - <strong>Returns:</strong> A Flux of ServerSentEvent<String> containing task update events.</p>
+</li>
+<li>
+<p><code>getAllTasks()</code>:
+   - <strong>Description:</strong> Retrieves all tasks.
+   - <strong>Returns:</strong> A List of Task objects.</p>
+</li>
+<li>
+<p><code>getTasksByJobId(String jobId)</code>:
+   - <strong>Description:</strong> Retrieves tasks by job ID.
+   - <strong>Parameters:</strong></p>
+<ul>
+<li><code>jobId</code>: The ID of the job.</li>
+<li><strong>Returns:</strong> A List of Task objects filtered by the provided job ID.</li>
+</ul>
+</li>
+<li>
+<p><code>getTaskByTaskId(String taskId)</code>:
+   - <strong>Description:</strong> Retrieves a task by its ID.
+   - <strong>Parameters:</strong></p>
+<ul>
+<li><code>taskId</code>: The ID of the task.</li>
+<li><strong>Returns:</strong> The Task object with the provided ID.</li>
+</ul>
+</li>
+<li>
+<p><code>addTask(Task task)</code>:
+   - <strong>Description:</strong> Adds a new task.
+   - <strong>Parameters:</strong></p>
+<ul>
+<li><code>task</code>: The Task object to be added.</li>
+<li><strong>Returns:</strong> The added Task object.</li>
+</ul>
+</li>
+<li>
+<p><code>getAllTaskUpdates()</code>:
+   - <strong>Description:</strong> Retrieves all task updates.
+   - <strong>Returns:</strong> A List of TaskUpdate objects.</p>
+</li>
+<li>
+<p><code>updateTask(String taskId, TaskUpdateRequest updateRequest)</code>:
+   - <strong>Description:</strong> Updates a task with the provided ID.
+   - <strong>Parameters:</strong></p>
+<ul>
+<li><code>taskId</code>: The ID of the task to be updated.</li>
+<li><code>updateRequest</code>: An object containing update information (EventType, EventName, TaskStatus, requeueNum).</li>
+<li><strong>Returns:</strong> The updated TaskUpdate object.</li>
+</ul>
+</li>
+</ol>
+<h1 id="service-package-comexamplemongodbdemoservice">Service Package (com.example.mongodbdemo.service)</h1>
+<h2 id="taskservice-class">TaskService Class</h2>
+<p>This class manages task updates and provides methods for emitting and subscribing to task updates.</p>
+<h3 id="methods_1">Methods:</h3>
+<ol>
+<li>
+<p><code>emitTaskUpdate(TaskUpdate task)</code>:
+   - <strong>Description:</strong> Emits a task update.
+   - <strong>Parameters:</strong></p>
+<ul>
+<li><code>task</code>: The TaskUpdate object to be emitted.</li>
+</ul>
+</li>
+<li>
+<p><code>getTaskUpdates()</code>:
+   - <strong>Description:</strong> Retrieves a Flux of task updates.
+   - <strong>Returns:</strong> A Flux of TaskUpdate objects.</p>
+</li>
+</ol>
+<h1 id="repository-package-comexamplemongodbdemorepository">Repository Package (com.example.mongodbdemo.repository)</h1>
+<h2 id="taskrepository-interface">TaskRepository Interface</h2>
+<p>This interface defines methods for interacting with the Task collection in the MongoDB database.</p>
+<h3 id="methods_2">Methods:</h3>
+<ol>
+<li>
+<p><code>findByJobId(String jobId)</code>:
+   - <strong>Description:</strong> Finds tasks by job ID.
+   - <strong>Parameters:</strong></p>
+<ul>
+<li><code>jobId</code>: The ID of the job.</li>
+<li><strong>Returns:</strong> A List of Task objects filtered by the provided job ID.</li>
+</ul>
+</li>
+<li>
+<p><code>findByTaskId(String taskId)</code>:
+   - <strong>Description:</strong> Finds a task by its ID.
+   - <strong>Parameters:</strong></p>
+<ul>
+<li><code>taskId</code>: The ID of the task.</li>
+<li><strong>Returns:</strong> The Task object with the provided ID.</li>
+</ul>
+</li>
+</ol>
+<h2 id="taskupdaterepository-interface">TaskUpdateRepository Interface</h2>
+<p>This interface defines methods for interacting with the TaskUpdate collection in the MongoDB database.</p>
+<h3 id="methods_3">Methods:</h3>
+<ol>
+<li>
+<p><code>findAll()</code>:
+   - <strong>Description:</strong> Finds all task updates.
+   - <strong>Returns:</strong> A List of TaskUpdate objects.</p>
+</li>
+<li>
+<p><code>save(TaskUpdate taskUpdate)</code>:
+   - <strong>Description:</strong> Saves a task update.
+   - <strong>Parameters:</strong></p>
+<ul>
+<li><code>taskUpdate</code>: The TaskUpdate object to be saved.</li>
+<li><strong>Returns:</strong> The saved TaskUpdate object.</li>
+</ul>
+</li>
+</ol>
+<h1 id="fileuploadcontroller-class">FileUploadController Class</h1>
+<p>This class handles file upload requests.</p>
+<h3 id="methods_4">Methods:</h3>
+<ol>
+<li><code>handleFileUpload(MultipartFile file)</code>:
+   - <strong>Description:</strong> Handles file upload requests by saving the uploaded file to a specified directory.
+   - <strong>Parameters:</strong><ul>
+<li><code>file</code>: The MultipartFile representing the uploaded file.</li>
+<li><strong>Returns:</strong> A message indicating the status of the file upload process.</li>
+</ul>
+</li>
+</ol>
+<h3 id="private-methods">Private Methods:</h3>
+<ol>
+<li><code>createUploadDirectory(String directory)</code>:
+   - <strong>Description:</strong> Creates the directory to store uploaded files if it doesn't exist.
+   - <strong>Parameters:</strong><ul>
+<li><code>directory</code>: The name of the directory to be created.</li>
+<li><strong>Throws:</strong> IOException if an I/O error occurs when creating the directory.</li>
+</ul>
+</li>
+</ol>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

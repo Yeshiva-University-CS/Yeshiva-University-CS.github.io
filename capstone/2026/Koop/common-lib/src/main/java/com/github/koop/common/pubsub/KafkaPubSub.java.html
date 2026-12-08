@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">common-lib</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">common</a> / <a href="index.html">pubsub</a> / <span>KafkaPubSub.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">294 lines · 12.8 KB · <a href="KafkaPubSub.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.common.pubsub;
+
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.errors.WakeupException;
+import org.apache.kafka.common.serialization.ByteArrayDeserializer;
+import org.apache.kafka.common.serialization.ByteArraySerializer;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import java.net.InetAddress;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Kafka-backed implementation of {@link PubSub}.
+ *
+ * &lt;p&gt;Each instance creates one {@link KafkaProducer} for publishing and one
+ * {@link KafkaConsumer} running on a dedicated virtual thread for consuming.
+ * The consumer polls in a tight loop and dispatches messages to the single
+ * {@link PubSubListener} registered via {@link #start}.
+ *
+ * &lt;h2&gt;Consumer group design&lt;/h2&gt;
+ * Each SN instance gets a &lt;em&gt;unique&lt;/em&gt; consumer group ID so that every SN
+ * receives every commit message published to the partitions it owns. If SNs
+ * shared a group, Kafka would load-balance partitions across them and each SN
+ * would only see a subset of commits — causing silent data loss.
+ *
+ * &lt;p&gt;The group ID defaults to {@code koop-{hostname}-{pid}} but can be
+ * overridden via the {@code KAFKA_CONSUMER_GROUP_ID} environment variable.
+ *
+ * &lt;h2&gt;Configuration&lt;/h2&gt;
+ * Reads {@code KAFKA_BOOTSTRAP_SERVERS} from the environment
+ * (e.g. {@code kafka:9092}). Throws {@link IllegalStateException} at
+ * construction time if the variable is not set.
+ *
+ * &lt;h2&gt;Topic management&lt;/h2&gt;
+ * Topics follow the {@code partition-N} naming convention defined by
+ * {@link CommitTopics}. Topics must exist before messages are published or
+ * consumed — use {@code auto.create.topics.enable=true} on the broker for
+ * development, or pre-create them in production.
+ */
+public class KafkaPubSub implements PubSub {
+
+    private static final Logger logger = LogManager.getLogger(KafkaPubSub.class);
+
+    private static final Duration POLL_TIMEOUT = Duration.ofMillis(100);
+    private static final long CLOSE_TIMEOUT_SECONDS = 10;
+
+    private final KafkaProducer&lt;String, byte[]&gt; producer;
+    private final KafkaConsumer&lt;String, byte[]&gt; consumer;
+    private final Set&lt;String&gt; subscribedTopics = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean running = new AtomicBoolean(false);
+    private final AtomicBoolean subscriptionDirty = new AtomicBoolean(false);
+    private final BlockingQueue&lt;Runnable&gt; subscriptionChanges = new LinkedBlockingQueue&lt;&gt;();
+    private final ExecutorService consumerThread =
+    Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name(&quot;kafka-consumer-&quot;, 0).factory());
+
+    private volatile PubSubListener listener;
+
+    // ─── Construction ─────────────────────────────────────────────────────────
+
+    /**
+     * Creates a {@code KafkaPubSub} using the {@code KAFKA_BOOTSTRAP_SERVERS}
+     * environment variable.
+     */
+    public KafkaPubSub() {
+        this(requireBootstrapServers(), resolveGroupId());
+    }
+
+    /**
+     * Creates a {@code KafkaPubSub} with explicit bootstrap servers and group ID.
+     * Prefer the no-arg constructor in production; this overload exists for tests.
+     */
+    public KafkaPubSub(String bootstrapServers, String groupId) {
+        this.producer = new KafkaProducer&lt;&gt;(producerProperties(bootstrapServers));
+        this.consumer = new KafkaConsumer&lt;&gt;(consumerProperties(bootstrapServers, groupId));
+        logger.info(&quot;KafkaPubSub created — brokers={} groupId={}&quot;, bootstrapServers, groupId);
+    }
+
+    // ─── PubSub interface ─────────────────────────────────────────────────────
+
+    /**
+     * Publishes {@code message} to {@code topic} asynchronously.
+     * Errors are logged but not rethrown — consistent with fire-and-forget
+     * publish semantics used throughout the commit protocol.
+     */
+    @Override
+    public void pub(String topic, byte[] message) {
+        producer.send(new ProducerRecord&lt;&gt;(topic, message), (metadata, ex) -&gt; {
+            if (ex != null) {
+                logger.error(&quot;Failed to publish to topic {}: {}&quot;, topic, ex.getMessage(), ex);
+            } else {
+                logger.trace(&quot;Published to topic {} partition {} offset {}&quot;,
+                        topic, metadata.partition(), metadata.offset());
+            }
+        });
+    }
+
+    /**
+     * Subscribes to {@code topic}. The subscription change is queued and applied
+     * on the consumer poll thread to avoid KafkaConsumer thread-safety violations.
+     */
+    @Override
+    public void sub(String topic) {
+        subscribedTopics.add(topic);
+        subscriptionChanges.offer(() -&gt; updateConsumerSubscription());
+        consumer.wakeup(); // interrupt current poll() so the change is picked up quickly
+        logger.debug(&quot;Queued subscription for topic {}&quot;, topic);
+    }
+
+    /**
+     * Unsubscribes from {@code topic}. The change is queued and applied on the
+     * consumer poll thread.
+     */
+    @Override
+    public void drop(String topic) {
+        subscribedTopics.remove(topic);
+        subscriptionChanges.offer(() -&gt; updateConsumerSubscription());
+        consumer.wakeup();
+        logger.debug(&quot;Queued drop for topic {}&quot;, topic);
+    }
+
+    /**
+     * Starts the consumer poll loop on a dedicated daemon thread.
+     * Must be called once before messages will be delivered to {@code listener}.
+     *
+     * @param listener the single listener that receives all consumed messages.
+     */
+    @Override
+    public void start(PubSubListener listener) {
+        this.listener = listener;
+        running.set(true);
+        consumerThread.submit(this::pollLoop);
+        logger.info(&quot;KafkaPubSub consumer loop started&quot;);
+    }
+
+    @Override
+    public void close() {
+        running.set(false);
+        consumer.wakeup(); // interrupts the blocking poll() call so loop checks running flag
+        consumerThread.shutdown();
+        try {
+            if (!consumerThread.awaitTermination(CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                logger.warn(&quot;Kafka consumer thread did not stop within {}s&quot;, CLOSE_TIMEOUT_SECONDS);
+                consumerThread.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            consumerThread.shutdownNow();
+        }
+        try {
+            producer.close(Duration.ofSeconds(CLOSE_TIMEOUT_SECONDS));
+        } catch (Exception e) {
+            logger.warn(&quot;Error closing Kafka producer: {}&quot;, e.getMessage());
+        }
+        try {
+            consumer.close(Duration.ofSeconds(CLOSE_TIMEOUT_SECONDS));
+        } catch (Exception e) {
+            logger.warn(&quot;Error closing Kafka consumer: {}&quot;, e.getMessage());
+        }
+        logger.info(&quot;KafkaPubSub closed&quot;);
+    }
+
+    // ─── Private helpers ──────────────────────────────────────────────────────
+
+    private void pollLoop() {
+        try {
+            while (running.get()) {
+                // Drain any pending subscription changes on this thread
+                // (KafkaConsumer is not thread-safe — subscribe() must be called here)
+                Runnable change;
+                while ((change = subscriptionChanges.poll()) != null) {
+                    change.run();
+                }
+
+                // If not subscribed to anything, skip poll to avoid IllegalStateException
+                if (subscribedTopics.isEmpty()) {
+                    Thread.sleep(100);
+                    continue;
+                }
+
+                try {
+                    ConsumerRecords&lt;String, byte[]&gt; records = consumer.poll(POLL_TIMEOUT);
+                    records.forEach(record -&gt; {
+                        PubSubListener l = listener;
+                        if (l != null) {
+                            try {
+                                l.onMessage(record.topic(), record.offset(), record.value());
+                            } catch (Exception e) {
+                                logger.error(&quot;Error dispatching message from topic {} offset {}: {}&quot;,
+                                        record.topic(), record.offset(), e.getMessage(), e);
+                            }
+                        }
+                    });
+                } catch (WakeupException e) {
+                    // Wakeup was triggered by sub()/drop()/close() — loop back to
+                    // drain the subscription queue or check running flag
+                    logger.debug(&quot;Consumer woken up — reprocessing subscription changes&quot;);
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            logger.error(&quot;Kafka consumer poll loop failed: {}&quot;, e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Re-subscribes the consumer to the current set of topics.
+     * MUST be called from the consumer poll thread only.
+     */
+    private void updateConsumerSubscription() {
+        if (subscribedTopics.isEmpty()) {
+            consumer.unsubscribe();
+            logger.debug(&quot;Unsubscribed from all topics&quot;);
+        } else {
+            consumer.subscribe(new ArrayList&lt;&gt;(subscribedTopics));
+            logger.debug(&quot;Updated subscription to topics: {}&quot;, subscribedTopics);
+        }
+    }
+
+    private static Properties producerProperties(String bootstrapServers) {
+        Properties props = new Properties();
+        props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
+        props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class.getName());
+        // Wait for all in-sync replicas to acknowledge — prevents data loss
+        props.put(ProducerConfig.ACKS_CONFIG, &quot;all&quot;);
+        // Retry transient broker errors
+        props.put(ProducerConfig.RETRIES_CONFIG, 3);
+        props.put(ProducerConfig.RETRY_BACKOFF_MS_CONFIG, 100);
+        return props;
+    }
+
+    private static Properties consumerProperties(String bootstrapServers, String groupId) {
+        Properties props = new Properties();
+        props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        props.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
+        props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+        props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class.getName());
+        // Start from the earliest offset when a new group first connects
+        props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, &quot;earliest&quot;);
+        // Commit offsets automatically — commit messages are idempotent so
+        // at-least-once delivery is acceptable
+        props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, &quot;true&quot;);
+        props.put(ConsumerConfig.AUTO_COMMIT_INTERVAL_MS_CONFIG, &quot;1000&quot;);
+        return props;
+    }
+
+    private static String requireBootstrapServers() {
+        String brokers = System.getenv(&quot;KAFKA_BOOTSTRAP_SERVERS&quot;);
+        if (brokers == null || brokers.isBlank()) {
+            throw new IllegalStateException(
+                    &quot;KAFKA_BOOTSTRAP_SERVERS environment variable is not set&quot;);
+        }
+        return brokers;
+    }
+
+    /**
+     * Builds a unique consumer group ID from hostname and PID so that every
+     * SN instance receives all messages for its partitions independently.
+     * Can be overridden via {@code KAFKA_CONSUMER_GROUP_ID}.
+     */
+    private static String resolveGroupId() {
+        String override = System.getenv(&quot;KAFKA_CONSUMER_GROUP_ID&quot;);
+        if (override != null &amp;&amp; !override.isBlank()) {
+            return override;
+        }
+        try {
+            String hostname = InetAddress.getLocalHost().getHostName();
+            long pid = ProcessHandle.current().pid();
+            return &quot;koop-&quot; + hostname + &quot;-&quot; + pid;
+        } catch (Exception e) {
+            return &quot;koop-&quot; + System.currentTimeMillis();
+        }
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

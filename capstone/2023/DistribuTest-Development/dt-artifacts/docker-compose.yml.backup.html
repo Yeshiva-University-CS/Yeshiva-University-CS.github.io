@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2023 archive</a> / <a href="../index.html">DistribuTest-Development</a> / <a href="index.html">dt-artifacts</a> / <span>docker-compose.yml.backup</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">152 lines · 3.4 KB · <a href="docker-compose.yml.backup">View raw file</a></p>
+            <pre class="code-view"><code>version: &#x27;3.1&#x27;
+services:
+  zookeeper:
+    container_name: zookeeper
+    image: wurstmeister/zookeeper
+    ports:
+      - &#x27;2181:2181&#x27;
+    networks:
+      - dt-network
+  kafka:
+    container_name: kafka
+    image: wurstmeister/kafka
+    ports:
+      - &#x27;9093:9092&#x27;
+      # - &#x27;9094:9094&#x27;
+    environment:
+      # KAFKA_ADVERTISED_HOST_NAME: kafka
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29094,PLAINTEXT_HOST://localhost:9093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29094,PLAINTEXT_HOST://0.0.0.0:9092
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_CREATE_TOPICS: node1:1:1,node2:1:1,node3:1:1
+    networks:
+      - dt-network
+    depends_on:
+      - zookeeper
+    healthcheck:
+      test:
+        [
+          &quot;CMD-SHELL&quot;,
+          &quot;kafka-topics.sh --bootstrap-server 127.0.0.1:29094 --topic node1 --describe&quot;
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  node1:
+    container_name: node1
+    image: sv1266/distributest:nodeimage
+    ports:
+      - &#x27;9002&#x27;
+      - &#x27;9003&#x27;
+    environment:
+      PORTS: 9002/TCP;9003/UDP;
+      PROXY: node1-proxy
+    volumes:
+      - ../dt-artifacts:/dt-artifacts
+    command: sh -c &quot;/dt-artifacts/run-rules.sh &amp;&amp; java -jar /dt-artifacts/Test.jar node1 node2 node3&quot;
+    cap_add:
+      - ALL
+    networks:
+      - dt-network
+    depends_on:
+      - node1-proxy
+  node1-proxy:
+    container_name: node1-proxy
+    image: sv1266/distributest:nodeimage
+    ports:
+      - &#x27;9000&#x27;
+      - &#x27;9001&#x27;
+    environment:
+      NODE: node1
+    volumes:
+      - ../dt-artifacts:/dt-artifacts
+    command:
+      - java
+      - -jar
+      - /dt-artifacts/Proxy.jar
+      - Main
+    networks:
+      - dt-network
+    depends_on:
+      kafka:
+        condition: service_healthy
+  node2:
+    container_name: node2
+    image: sv1266/distributest:nodeimage
+    ports:
+      - &#x27;9002&#x27;
+      - &#x27;9003&#x27;
+    environment:
+      PORTS: 9002/TCP;9003/UDP;
+      PROXY: node2-proxy
+    volumes:
+      - ../dt-artifacts:/dt-artifacts
+    command: sh -c &quot;/dt-artifacts/run-rules.sh &amp;&amp; java -jar /dt-artifacts/Test.jar node2 node1 node3&quot;
+    cap_add:
+      - ALL
+    networks:
+      - dt-network
+    depends_on:
+      - node2-proxy
+  node2-proxy:
+    container_name: node2-proxy
+    image: sv1266/distributest:nodeimage
+    ports:
+      - &#x27;9000&#x27;
+      - &#x27;9001&#x27;
+    environment:
+      NODE: node2
+    volumes:
+      - ../dt-artifacts:/dt-artifacts
+    command:
+      - java
+      - -jar
+      - /dt-artifacts/Proxy.jar
+      - Main
+    networks:
+      - dt-network
+    depends_on:
+      kafka:
+        condition: service_healthy
+  node3:
+    container_name: node3
+    image: sv1266/distributest:nodeimage
+    ports:
+      - &#x27;9002&#x27;
+      - &#x27;9003&#x27;
+    environment:
+      PORTS: 9002/TCP;9003/UDP;
+      PROXY: node3-proxy
+    volumes:
+      - ../dt-artifacts:/dt-artifacts
+    command: sh -c &quot;/dt-artifacts/run-rules.sh &amp;&amp; java -jar /dt-artifacts/Test.jar node3 node1 node2&quot;
+    cap_add:
+      - ALL
+    networks:
+      - dt-network
+    depends_on:
+      - node3-proxy
+  node3-proxy:
+    container_name: node3-proxy
+    image: sv1266/distributest:nodeimage
+    ports:
+      - &#x27;9000&#x27;
+      - &#x27;9001&#x27;
+    environment:
+      NODE: node3
+    volumes:
+      - ../dt-artifacts:/dt-artifacts
+    command:
+      - java
+      - -jar
+      - /dt-artifacts/Proxy.jar
+      - Main
+    networks:
+      - dt-network
+    depends_on:
+      kafka:
+        condition: service_healthy
+networks:
+  dt-network:
+    driver: bridge
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

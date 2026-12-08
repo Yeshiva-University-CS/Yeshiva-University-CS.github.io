@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V3 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V3 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../index.html">V3</a> / <a href="../../../../../../../index.html">mongodb-demo</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">example</a> / <a href="../index.html">mongodbdemo</a> / <a href="index.html">controller</a> / <span>TaskController.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V3</code>, commit <code>0c206260bc18</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">91 lines · 2.9 KB · <a href="TaskController.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.example.mongodbdemo.controller;
+
+import com.example.mongodbdemo.model.*;
+import com.example.mongodbdemo.repository.TaskRepository;
+import com.example.mongodbdemo.repository.TaskUpdateRepository;
+import com.example.mongodbdemo.service.TaskService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.stereotype.Component;
+import org.springframework.web.bind.annotation.*;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Sinks;
+
+import java.util.List;
+
+@RestController
+@RequestMapping(&quot;/tasks&quot;)
+public class TaskController {
+
+    private final Sinks.Many&lt;TaskUpdate&gt; sink;
+
+
+    @Autowired
+    private TaskRepository taskRepository;
+
+    @Autowired // Add this annotation to inject TaskUpdateRepository
+    private TaskUpdateRepository taskUpdateRepository;
+    private final TaskService taskService;
+
+    @Autowired
+    public TaskController(TaskRepository taskRepository, TaskService taskService) {
+        this.taskRepository = taskRepository;
+        this.taskService = taskService;
+        this.sink = Sinks.many().multicast().onBackpressureBuffer();
+    }
+
+    @GetMapping(&quot;/events/stream&quot;)
+    public Flux&lt;ServerSentEvent&lt;TaskUpdate&gt;&gt; streamTaskUpdates() {
+        return sink.asFlux().map(taskUpdate -&gt; ServerSentEvent.builder(taskUpdate).build());
+    }
+
+    @GetMapping
+    public List&lt;Task&gt; getAllTasks() {
+        return taskRepository.findAll();
+    }
+
+    @GetMapping(&quot;/job/{jobId}&quot;)
+    public List&lt;Task&gt; getTasksByJobId(@PathVariable String jobId) {
+        return taskRepository.findByJobId(jobId);
+    }
+
+    @GetMapping(&quot;/task/{taskId}&quot;)
+    public Task getTaskByTaskId(@PathVariable String taskId) {
+        return taskRepository.findByTaskId(taskId);
+    }
+
+//    @GetMapping(&quot;/taskUpdate/{taskId}&quot;)
+//    public TaskUpdate getTaskUpdateByTaskId(@PathVariable String taskId) {
+//        return taskRepository.findByTaskUpdateId(taskId);
+//    }
+
+    @PostMapping(&quot;/add&quot;)
+    public Task addTask(@RequestBody Task task) {
+        return taskRepository.save(task);
+    }
+
+    @GetMapping(&quot;/taskUpdates&quot;)
+    public List&lt;TaskUpdate&gt; getAllTaskUpdates() {
+        return taskUpdateRepository.findAll();
+    }
+
+    public record TaskUpdateRequest(EventType eventType, EventName eventName, TaskStatus status, Integer requeueNum) {}
+
+
+    @PutMapping(&quot;/update/{taskId}&quot;)
+    public TaskUpdate updateTask(@PathVariable String taskId, @RequestBody TaskUpdateRequest updateRequest) {
+
+        EventType eventType = updateRequest.eventType;
+        EventName eventName = updateRequest.eventName;
+        TaskStatus status = updateRequest.status;
+        Integer requeueNum = updateRequest.requeueNum;
+        TaskUpdate taskUpdate = new TaskUpdate(taskId, eventType, eventName, status, requeueNum);
+        sink.tryEmitNext(taskUpdate);
+
+        return taskUpdateRepository.save(taskUpdate); // Use the save method to save TaskUpdate
+    }
+}
+
+
+
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

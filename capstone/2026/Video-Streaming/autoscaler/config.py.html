@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">autoscaler</a> / <span>config.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">110 lines · 4.0 KB · <a href="config.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+config.py — Autoscaler configuration loaded from environment variables.
+&quot;&quot;&quot;
+import os
+from dataclasses import dataclass
+
+
+def _get(key: str, default: str) -&gt; str:
+    return os.environ.get(key, default).strip()
+
+
+def _get_int(key: str, default: int) -&gt; int:
+    try:
+        return int(os.environ.get(key, str(default)))
+    except (ValueError, TypeError):
+        return default
+
+
+@dataclass
+class Config:
+    # Kubernetes
+    kube_namespace: str
+    statefulset_name: str
+    node_label_selector: str
+    lease_name: str
+
+    # Scaling logic
+    total_nodes: int
+    min_active_nodes: int
+    replicas_per_node: int    # minimum / floor replicas for any node
+    replicas_per_cpu: float   # desired replicas per CPU core; actual = max(replicas_per_node, floor(cpus * replicas_per_cpu))
+    scale_up_threshold: int
+    scale_down_threshold: int
+    max_scale_up_step: int    # max nodes to activate in a single poll cycle
+    max_scale_down_step: int  # max nodes to deactivate in a single poll cycle (keep conservative)
+    poll_interval_seconds: int
+    scale_cooldown_seconds: int
+    scale_down_idle_polls: int
+    processing_task_claim_stale_millis: int
+
+    # RabbitMQ connection
+    rabbitmq_host: str
+    rabbitmq_port: int
+    rabbitmq_management_port: int
+    rabbitmq_user: str
+    rabbitmq_pass: str
+    rabbitmq_vhost: str
+    rabbitmq_exchange: str
+    rabbitmq_task_queue: str
+    rabbitmq_task_binding: str
+
+    # Postgres connection for processing backlog checks
+    pg_url: str
+    pg_user: str
+    pg_password: str
+    upload_task_recovery_stale_millis: int
+
+    # HTTP health server
+    health_port: int
+
+
+def load() -&gt; Config:
+    release_name = _get(&quot;HELM_RELEASE_NAME&quot;, &quot;vs&quot;)
+    default_ss = f&quot;{release_name}-processing&quot;
+
+    cfg = Config(
+        kube_namespace=_get(&quot;KUBE_NAMESPACE&quot;, &quot;default&quot;),
+        statefulset_name=_get(&quot;STATEFULSET_NAME&quot;, default_ss) or default_ss,
+        node_label_selector=_get(&quot;NODE_LABEL_SELECTOR&quot;, &quot;workload-role=app&quot;),
+        lease_name=_get(&quot;LEASE_NAME&quot;, &quot;autoscaler-leader&quot;),
+
+        total_nodes=_get_int(&quot;TOTAL_NODES&quot;, 11),
+        min_active_nodes=_get_int(&quot;MIN_ACTIVE_NODES&quot;, 2),
+        replicas_per_node=_get_int(&quot;REPLICAS_PER_NODE&quot;, 1),
+        replicas_per_cpu=float(os.environ.get(&quot;REPLICAS_PER_CPU&quot;, &quot;1.0&quot;)),
+        scale_up_threshold=_get_int(&quot;SCALE_UP_THRESHOLD&quot;, 20),
+        scale_down_threshold=_get_int(&quot;SCALE_DOWN_THRESHOLD&quot;, 5),
+        max_scale_up_step=_get_int(&quot;MAX_SCALE_UP_STEP&quot;, 3),
+        max_scale_down_step=_get_int(&quot;MAX_SCALE_DOWN_STEP&quot;, 1),
+        poll_interval_seconds=_get_int(&quot;POLL_INTERVAL_SECONDS&quot;, 10),
+        scale_cooldown_seconds=_get_int(&quot;SCALE_COOLDOWN_SECONDS&quot;, 10),
+        scale_down_idle_polls=_get_int(&quot;SCALE_DOWN_IDLE_POLLS&quot;, 6),
+        processing_task_claim_stale_millis=_get_int(&quot;PROCESSING_TASK_CLAIM_STALE_MILLIS&quot;, 10_000),
+
+        rabbitmq_host=_get(&quot;RABBITMQ_HOST&quot;, &quot;localhost&quot;),
+        rabbitmq_port=_get_int(&quot;RABBITMQ_PORT&quot;, 5672),
+        rabbitmq_management_port=_get_int(&quot;RABBITMQ_MANAGEMENT_PORT&quot;, 15672),
+        rabbitmq_user=_get(&quot;RABBITMQ_USER&quot;, &quot;guest&quot;),
+        rabbitmq_pass=_get(&quot;RABBITMQ_PASS&quot;, &quot;REDACTED&quot;),
+        rabbitmq_vhost=_get(&quot;RABBITMQ_VHOST&quot;, &quot;/&quot;),
+        rabbitmq_exchange=_get(&quot;RABBITMQ_EXCHANGE&quot;, &quot;upload.events&quot;),
+        rabbitmq_task_queue=_get(&quot;RABBITMQ_TASK_QUEUE&quot;, &quot;processing.tasks.queue&quot;),
+        rabbitmq_task_binding=_get(&quot;RABBITMQ_TASK_BINDING&quot;, &quot;upload.task.transcode&quot;),
+        pg_url=_get(&quot;PG_URL&quot;, &quot;&quot;),
+        pg_user=_get(&quot;PG_USER&quot;, &quot;&quot;),
+        pg_password=os.environ.get(&quot;PG_PASSWORD&quot;, &quot;&quot;),
+        upload_task_recovery_stale_millis=_get_int(&quot;UPLOAD_TASK_RECOVERY_STALE_MILLIS&quot;, 60_000),
+
+        health_port=_get_int(&quot;AUTOSCALER_HEALTH_PORT&quot;, 8084),
+    )
+
+    # Sanity checks
+    if cfg.min_active_nodes &lt; 1:
+        raise ValueError(&quot;MIN_ACTIVE_NODES must be &gt;= 1&quot;)
+    if cfg.min_active_nodes &gt; cfg.total_nodes:
+        raise ValueError(&quot;MIN_ACTIVE_NODES must be &lt;= TOTAL_NODES&quot;)
+    if cfg.scale_down_threshold &gt;= cfg.scale_up_threshold:
+        raise ValueError(&quot;SCALE_DOWN_THRESHOLD must be &lt; SCALE_UP_THRESHOLD&quot;)
+
+    return cfg
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

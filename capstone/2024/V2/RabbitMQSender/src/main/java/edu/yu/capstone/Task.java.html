@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V2 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V2 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../index.html">V2</a> / <a href="../../../../../../index.html">RabbitMQSender</a> / <a href="../../../../../index.html">src</a> / <a href="../../../../index.html">main</a> / <a href="../../../index.html">java</a> / <a href="../../index.html">edu</a> / <a href="../index.html">yu</a> / <a href="index.html">capstone</a> / <span>Task.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V2</code>, commit <code>c3b410466e9c</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">91 lines · 2.5 KB · <a href="Task.java">View raw file</a></p>
+            <pre class="code-view"><code>/*
+ * Task class represents the transcoding task to be sent to the RabbitMQ queue for processing.
+ */
+package edu.yu.capstone;
+
+import java.util.Map;
+
+/**
+ * Represents the transcoding task to be sent to the RabbitMQ queue for processing.
+ */
+public class Task implements TranscodingTask {
+    private int jobId;
+    private int taskId;
+    private Map&lt;String, String&gt; segmentsToPartition;
+    private String bucketPull;
+    private String bucketPush;
+    private String resolution;
+    private String uploadName;
+    private TaskStatus status;
+    private int requeueNumber;
+
+    /**
+     * Constructs a new Task object with the specified parameters.
+     *
+     * @param jobId The ID of the job
+     * @param taskId The ID of the task
+     * @param segmentsToPartition The map of segment names to partition names
+     * @param bucketPull The bucket from which to pull the video segments
+     * @param bucketPush The bucket to which to push the processed video
+     * @param resolution The resolution of the video
+     * @param uploadName The name of the uploaded video
+     * @param status The status of the task
+     * @param requeueNumber The number of times to put this task back onto the queue if it fails
+     */
+    public Task(int jobId, int taskId, Map&lt;String, String&gt; segmentsToPartition, String bucketPull, String bucketPush, String resolution, String uploadName, TaskStatus status, int requeueNumber) {
+        this.jobId = jobId;
+        this.taskId = taskId;
+        this.segmentsToPartition = segmentsToPartition;
+        this.bucketPull = bucketPull;
+        this.bucketPush = bucketPush;
+        this.resolution = resolution;
+        this.uploadName = uploadName;
+        this.status = status;
+        this.requeueNumber = requeueNumber;
+    }
+
+    @Override
+    public int getJobId() {
+        return this.jobId;
+    }
+
+    @Override
+    public int getTaskId() {
+        return this.taskId;
+    }
+
+    @Override
+    public Map getMap() {
+        return this.segmentsToPartition;
+    }
+
+    @Override
+    public String getBucketPull() {
+        return bucketPull;
+    }
+
+    @Override
+    public String getBucketPush() {
+        return this.bucketPush;
+    }
+
+    @Override
+    public String getResolution() {
+        return this.resolution;
+    }
+
+    @Override
+    public String getUploadName() {
+        return this.uploadName;
+    }
+
+    @Override
+    public TaskStatus getStatus() {
+        return this.status;
+    }
+
+    @Override
+    public int getRequeueNumber() {
+        return this.requeueNumber;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

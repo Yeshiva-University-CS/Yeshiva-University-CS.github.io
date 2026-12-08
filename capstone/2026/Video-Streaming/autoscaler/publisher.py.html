@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">autoscaler</a> / <span>publisher.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">116 lines · 3.8 KB · <a href="publisher.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+publisher.py — Publishes NodeStatusEvent to RabbitMQ for the status-service to forward
+to all browser WebSocket clients.
+&quot;&quot;&quot;
+import json
+import logging
+import time
+from typing import Dict, List, Optional
+
+import pika
+import pika.exceptions
+from config import Config
+
+log = logging.getLogger(__name__)
+
+_NODE_STATUS_ROUTING_KEY = &quot;upload.cluster.node_status&quot;
+_RECONNECT_DELAY_SECONDS = 5
+
+
+class Publisher:
+    def __init__(self, cfg: Config):
+        self._cfg = cfg
+        self._connection: Optional[pika.BlockingConnection] = None
+        self._channel = None
+
+    def _connect(self) -&gt; None:
+        credentials = pika.PlainCredentials(self._cfg.rabbitmq_user, self._cfg.rabbitmq_pass)
+        params = pika.ConnectionParameters(
+            host=self._cfg.rabbitmq_host,
+            port=self._cfg.rabbitmq_port,
+            virtual_host=self._cfg.rabbitmq_vhost,
+            credentials=credentials,
+            heartbeat=60,
+            connection_attempts=5,
+            retry_delay=2,
+        )
+        self._connection = pika.BlockingConnection(params)
+        self._channel = self._connection.channel()
+        self._channel.exchange_declare(
+            exchange=self._cfg.rabbitmq_exchange,
+            exchange_type=&quot;topic&quot;,
+            durable=True,
+        )
+        log.info(&quot;Publisher connected to RabbitMQ at %s:%d&quot;, self._cfg.rabbitmq_host, self._cfg.rabbitmq_port)
+
+    def _ensure_connected(self) -&gt; None:
+        if self._connection is None or self._connection.is_closed:
+            self._connect()
+
+    def publish_node_status(
+        self,
+        node_states: Dict[str, dict],
+        processing_pool_nodes: set[str],
+        queue_depth: int,
+    ) -&gt; None:
+        &quot;&quot;&quot;
+        Publishes a NodeStatusEvent to the exchange.
+        node_states: {node_name: {&quot;cordoned&quot;: bool}}
+        &quot;&quot;&quot;
+        nodes = []
+        active_count = 0
+        for name, state in node_states.items():
+            in_processing_pool = name in processing_pool_nodes
+            s = &quot;active&quot; if in_processing_pool else &quot;inactive&quot;
+            if in_processing_pool:
+                active_count += 1
+            nodes.append({
+                &quot;name&quot;: name,
+                &quot;state&quot;: s,
+                &quot;ready&quot;: bool(state.get(&quot;ready&quot;, False)),
+                &quot;cpuCount&quot;: state.get(&quot;cpu_count&quot;, 0),
+            })
+
+        payload = {
+            &quot;jobId&quot;: &quot;__cluster__&quot;,
+            &quot;taskId&quot;: &quot;node_status&quot;,
+            &quot;type&quot;: &quot;node_status&quot;,
+            &quot;nodes&quot;: nodes,
+            &quot;queueDepth&quot;: queue_depth,
+            &quot;activeCount&quot;: active_count,
+            &quot;totalCount&quot;: len(nodes),
+        }
+
+        body = json.dumps(payload).encode(&quot;utf-8&quot;)
+        retries = 3
+        for attempt in range(retries):
+            try:
+                self._ensure_connected()
+                self._channel.basic_publish(
+                    exchange=self._cfg.rabbitmq_exchange,
+                    routing_key=_NODE_STATUS_ROUTING_KEY,
+                    body=body,
+                    properties=pika.BasicProperties(content_type=&quot;application/json&quot;),
+                )
+                log.info(
+                    &quot;Published NodeStatusEvent: active=%d/%d queueDepth=%d&quot;,
+                    active_count, len(nodes), queue_depth,
+                )
+                return
+            except (pika.exceptions.AMQPError, Exception) as exc:
+                log.warning(
+                    &quot;Failed to publish NodeStatusEvent (attempt %d/%d): %s&quot;,
+                    attempt + 1, retries, exc,
+                )
+                self._connection = None
+                if attempt &lt; retries - 1:
+                    time.sleep(_RECONNECT_DELAY_SECONDS)
+
+        log.error(&quot;Gave up publishing NodeStatusEvent after %d attempts&quot;, retries)
+
+    def close(self) -&gt; None:
+        try:
+            if self._connection and not self._connection.is_closed:
+                self._connection.close()
+        except Exception:
+            pass
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

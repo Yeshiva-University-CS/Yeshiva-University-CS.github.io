@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">cluster</a> / <span>ClusterIntegrationWithSystemTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">701 lines · 34.3 KB · <a href="ClusterIntegrationWithSystemTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.cluster;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.yu.velocitytrading.model.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.http.*;
+import java.nio.file.*;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * End-to-end docker-compose system test. Mirrors {@link ClusterIntegrationWithSystemK8sTest}
+ * but boots the stack via {@code docker compose} rather than reaching a running k3s
+ * cluster.
+ *
+ * &lt;p&gt;Stack: postgres, zookeeper (3-node ensemble), trading-state, exposure-reservation,
+ * exchange, external-publisher, and 7 market-maker nodes running the
+ * {@code production-quote-generator} profile.
+ *
+ * &lt;p&gt;Order-submission strategy: orders are POSTed directly to the exchange — never
+ * through the publisher&#x27;s bulk {@code /publisher/submit-orders} endpoint. Each wave
+ * submits exactly one order per symbol; the side alternates per wave (BUY @
+ * {@link #WIDE_BUY_LIMIT} on odd waves, SELL @ {@link #WIDE_SELL_LIMIT} on even
+ * waves). Limits are set to cross both the bootstrap spread (99.50/100.50) and any
+ * tighter MM quote, and the alternation keeps net position oscillating near zero so
+ * the MM doesn&#x27;t saturate against its ±100 exposure cap. The exchange has no
+ * peer-matching logic — every order must cross the MM&#x27;s quote — so each fill drives
+ * a position snapshot back to the MM, which is what triggers quote refresh.
+ *
+ * &lt;p&gt;Assertions:
+ * &lt;ul&gt;
+ *   &lt;li&gt;Every seed symbol records at least one fill in trading-state.&lt;/li&gt;
+ *   &lt;li&gt;Each symbol eventually has a quote in the exchange whose quoteId is not in
+ *       the bootstrap set — proves the assigned MM wrote a fresh quote back via
+ *       the shared Hazelcast {@code quotes} map.&lt;/li&gt;
+ *   &lt;li&gt;Each MM-generated quote is structurally valid (correct symbol, non-crossed,
+ *       expected spread, sane mid, capped quantities).&lt;/li&gt;
+ * &lt;/ul&gt;
+ *
+ * &lt;p&gt;Opt-in: {@code -Dcluster.it=true}; docker must be running locally.
+ */
+@EnabledIfSystemProperty(named = &quot;cluster.it&quot;, matches = &quot;true&quot;)
+class ClusterIntegrationWithSystemTest {
+
+    /** Host port -&gt; compose service name, for the 7 MM nodes. */
+    private static final SortedMap&lt;Integer, String&gt; MM_PORT_TO_SERVICE;
+    static {
+        SortedMap&lt;Integer, String&gt; m = new TreeMap&lt;&gt;();
+        m.put(8081, &quot;market-maker-node-1&quot;);
+        m.put(8082, &quot;market-maker-node-2&quot;);
+        m.put(8083, &quot;market-maker-node-3&quot;);
+        m.put(8084, &quot;market-maker-node-4&quot;);
+        m.put(8085, &quot;market-maker-node-5&quot;);
+        m.put(8086, &quot;market-maker-node-6&quot;);
+        m.put(8087, &quot;market-maker-node-7&quot;);
+        MM_PORT_TO_SERVICE = Collections.unmodifiableSortedMap(m);
+    }
+
+    private static final Set&lt;String&gt; SEED_SYMBOLS = new TreeSet&lt;&gt;(List.of(
+            &quot;AAPL&quot;, &quot;MSFT&quot;, &quot;GOOG&quot;, &quot;TSLA&quot;, &quot;NVDA&quot;, &quot;AMZN&quot;, &quot;META&quot;));
+
+    private static final int TRADING_STATE_PORT = 18080;
+    private static final int EXCHANGE_PORT = 18081;
+    private static final int EXPOSURE_RES_PORT = 18082;
+    private static final int PUBLISHER_PORT = 18083;
+
+    private static final int TOTAL_WAVES = 50;
+    private static final long WAVE_INTERVAL_MS = 1500;
+    private static final double WIDE_BUY_LIMIT = 101.00;
+    private static final double WIDE_SELL_LIMIT = 99.00;
+
+    // Mirrors marketmaker.target-spread in application-market-maker-node.properties.
+    private static final double EXPECTED_SPREAD = 0.10;
+    private static final double SPREAD_TOLERANCE = 1e-3;
+    private static final double MIN_REASONABLE_MID = 95.0;
+    private static final double MAX_REASONABLE_MID = 105.0;
+    private static final int MAX_QUANTITY_PER_SIDE = 200;
+
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Path PROJECT_ROOT = Path.of(&quot;.&quot;).toAbsolutePath().normalize();
+
+    @BeforeAll
+    static void bootStack() throws Exception {
+        System.out.println(&quot;[E2E] cleaning any prior stack...&quot;);
+        runDocker(null, TimeUnit.MINUTES.toMillis(3), &quot;compose&quot;, &quot;down&quot;, &quot;-v&quot;, &quot;--remove-orphans&quot;);
+
+        System.out.println(&quot;[E2E] docker compose build (first run may take several minutes)...&quot;);
+        int buildRc = runDocker(Map.of(&quot;QUOTE_GENERATOR_PROFILE&quot;, &quot;production-quote-generator&quot;),
+                TimeUnit.MINUTES.toMillis(20),
+                &quot;compose&quot;, &quot;build&quot;, &quot;market-maker-node-1&quot;);
+        assertEquals(0, buildRc, &quot;docker compose build failed&quot;);
+
+        System.out.println(&quot;[E2E] bringing up core infra (zk + postgres + trading-state + exposure-reservation)...&quot;);
+        int rcCore = runDocker(Map.of(&quot;QUOTE_GENERATOR_PROFILE&quot;, &quot;production-quote-generator&quot;),
+                TimeUnit.MINUTES.toMillis(5),
+                &quot;compose&quot;, &quot;up&quot;, &quot;-d&quot;,
+                &quot;zookeeper1&quot;, &quot;zookeeper2&quot;, &quot;zookeeper3&quot;, &quot;postgres&quot;,
+                &quot;trading-state-1&quot;, &quot;trading-state-2&quot;, &quot;trading-state-3&quot;,
+                &quot;exposure-reservation-1&quot;, &quot;exposure-reservation-2&quot;, &quot;exposure-reservation-3&quot;,
+                &quot;service-lb&quot;);
+        assertEquals(0, rcCore, &quot;docker compose up (core) failed&quot;);
+
+        awaitHealthy(&quot;trading-state&quot;, TRADING_STATE_PORT, Duration.ofMinutes(4));
+        awaitHealthy(&quot;exposure-reservation&quot;, EXPOSURE_RES_PORT, Duration.ofMinutes(4));
+
+        System.out.println(&quot;[E2E] bringing up exchange...&quot;);
+        int rcExchange = runDocker(Map.of(&quot;QUOTE_GENERATOR_PROFILE&quot;, &quot;production-quote-generator&quot;),
+                TimeUnit.MINUTES.toMillis(3),
+                &quot;compose&quot;, &quot;up&quot;, &quot;-d&quot;, &quot;exchange-1&quot;, &quot;exchange-2&quot;, &quot;exchange-3&quot;);
+        assertEquals(0, rcExchange, &quot;docker compose up (exchange) failed&quot;);
+        awaitHealthy(&quot;exchange&quot;, EXCHANGE_PORT, Duration.ofMinutes(4));
+
+        System.out.println(&quot;[E2E] bringing up external-publisher...&quot;);
+        int rcPub = runDocker(Map.of(&quot;QUOTE_GENERATOR_PROFILE&quot;, &quot;production-quote-generator&quot;),
+                TimeUnit.MINUTES.toMillis(3),
+                &quot;compose&quot;, &quot;up&quot;, &quot;-d&quot;, &quot;external-publisher&quot;);
+        assertEquals(0, rcPub, &quot;docker compose up (external-publisher) failed&quot;);
+        awaitHealthy(&quot;external-publisher&quot;, PUBLISHER_PORT, Duration.ofMinutes(4));
+
+        System.out.println(&quot;[E2E] bringing up market-maker nodes (production-quote-generator profile)...&quot;);
+        List&lt;String&gt; upCmd = new ArrayList&lt;&gt;(List.of(&quot;compose&quot;, &quot;up&quot;, &quot;-d&quot;));
+        upCmd.addAll(MM_PORT_TO_SERVICE.values());
+        int rcMm = runDocker(Map.of(&quot;QUOTE_GENERATOR_PROFILE&quot;, &quot;production-quote-generator&quot;),
+                TimeUnit.MINUTES.toMillis(5),
+                upCmd.toArray(String[]::new));
+        assertEquals(0, rcMm, &quot;docker compose up (market-maker nodes) failed&quot;);
+
+        System.out.println(&quot;[E2E] waiting for 7-node cluster convergence...&quot;);
+        awaitClusterConvergence(Duration.ofMinutes(6));
+        System.out.println(&quot;[E2E] full stack up.&quot;);
+    }
+
+    @AfterAll
+    static void teardownStack() throws Exception {
+        System.out.println(&quot;[E2E] docker compose down -v&quot;);
+        runDocker(null, TimeUnit.MINUTES.toMillis(2), &quot;compose&quot;, &quot;down&quot;, &quot;-v&quot;);
+    }
+
+    @Test
+    void ordersFlowThroughEntireSystemAndMarketMakersProduceQuotes() throws Exception {
+        Map&lt;String, List&lt;TimedLine&gt;&gt; eventLog = new TreeMap&lt;&gt;();
+        for (String s : SEED_SYMBOLS) {
+            eventLog.put(s, new ArrayList&lt;&gt;());
+        }
+        Map&lt;String, UUID&gt; lastSeenQuoteIdBySymbol = new HashMap&lt;&gt;();
+        Map&lt;String, Set&lt;UUID&gt;&gt; loggedQuoteIdsBySymbol = new HashMap&lt;&gt;();
+        for (String s : SEED_SYMBOLS) {
+            loggedQuoteIdsBySymbol.put(s, new HashSet&lt;&gt;());
+        }
+
+        // /state/fills returns the entire historical fill table; capture this
+        // run&#x27;s start so prior-run fills aren&#x27;t folded into the per-symbol logs.
+        long testStartMillis = System.currentTimeMillis() - 5_000;
+
+        System.out.println(&quot;[E2E] seeding bootstrap quotes via external-publisher...&quot;);
+        List&lt;String&gt; seedSymbolList = new ArrayList&lt;&gt;(SEED_SYMBOLS);
+        List&lt;UUID&gt; bootstrapList = seedQuotes(seedSymbolList);
+        Set&lt;UUID&gt; bootstrapQuoteIds = new HashSet&lt;&gt;(bootstrapList);
+        assertEquals(SEED_SYMBOLS.size(), bootstrapQuoteIds.size(),
+                &quot;publisher must return one quoteId per symbol&quot;);
+
+        long seedTime = System.currentTimeMillis();
+        for (int i = 0; i &lt; seedSymbolList.size(); i++) {
+            String sym = seedSymbolList.get(i);
+            UUID id = bootstrapList.get(i);
+            Quote bq = currentExchangeQuote(sym);
+            String detail = (bq != null &amp;&amp; id.equals(bq.quoteId()))
+                    ? formatQuoteFields(bq)
+                    : &quot;(details unavailable)&quot;;
+            eventLog.get(sym).add(new TimedLine(seedTime,
+                    &quot;QUOTE [bootstrap] id=&quot; + id + &quot; &quot; + detail));
+            lastSeenQuoteIdBySymbol.put(sym, id);
+            loggedQuoteIdsBySymbol.get(sym).add(id);
+        }
+
+        Set&lt;String&gt; symbolsWithFills = new TreeSet&lt;&gt;();
+        Map&lt;String, Quote&gt; firstMmQuoteBySymbol = new TreeMap&lt;&gt;();
+        Random rnd = new Random(0xC0FFEE);
+        for (int wave = 1; wave &lt;= TOTAL_WAVES; wave++) {
+            long waveStart = System.currentTimeMillis();
+            int accepted = 0;
+            for (String symbol : SEED_SYMBOLS) {
+                Side side = (wave % 2 == 1) ? Side.BUY : Side.SELL;
+                double limit = side == Side.BUY ? WIDE_BUY_LIMIT : WIDE_SELL_LIMIT;
+                int qty = 1 + rnd.nextInt(3);
+                boolean ok = postOrderToExchange(new ExternalOrder(
+                        UUID.randomUUID(), symbol, qty, limit, side));
+                if (ok) accepted++;
+
+                eventLog.get(symbol).add(new TimedLine(waveStart,
+                        &quot;ORDER wave=&quot; + wave
+                                + &quot; &quot; + side + &quot;@&quot; + String.format(&quot;%.2f&quot;, limit)
+                                + &quot; qty=&quot; + qty
+                                + (ok ? &quot;&quot; : &quot; (rejected)&quot;)));
+            }
+            System.out.println(&quot;[E2E] wave &quot; + wave + &quot;: exchange accepted &quot; + accepted + &quot; orders&quot;);
+
+            for (String symbol : SEED_SYMBOLS) {
+                if (!symbolsWithFills.contains(symbol) &amp;&amp; hasNonZeroPosition(symbol)) {
+                    symbolsWithFills.add(symbol);
+                }
+                Quote quote = currentExchangeQuote(symbol);
+                if (quote != null &amp;&amp; !quote.quoteId().equals(lastSeenQuoteIdBySymbol.get(symbol))) {
+                    long now = System.currentTimeMillis();
+                    String origin = bootstrapQuoteIds.contains(quote.quoteId()) ? &quot;bootstrap&quot; : &quot;mm&quot;;
+                    eventLog.get(symbol).add(new TimedLine(now,
+                            &quot;QUOTE [&quot; + origin + &quot;] id=&quot; + quote.quoteId() + &quot; &quot; + formatQuoteFields(quote)));
+                    lastSeenQuoteIdBySymbol.put(symbol, quote.quoteId());
+                    loggedQuoteIdsBySymbol.get(symbol).add(quote.quoteId());
+                    if (!firstMmQuoteBySymbol.containsKey(symbol)
+                            &amp;&amp; !bootstrapQuoteIds.contains(quote.quoteId())) {
+                        firstMmQuoteBySymbol.put(symbol, quote);
+                    }
+                }
+            }
+            Thread.sleep(WAVE_INTERVAL_MS);
+        }
+
+        Map&lt;String, Map&lt;UUID, List&lt;Fill&gt;&gt;&gt; fillsByQuoteIdBySymbol = new TreeMap&lt;&gt;();
+        for (String s : SEED_SYMBOLS) {
+            fillsByQuoteIdBySymbol.put(s, new LinkedHashMap&lt;&gt;());
+        }
+        for (Fill fill : getAllFills()) {
+            if (fill.createdAt() &lt; testStartMillis) continue;
+            List&lt;TimedLine&gt; log = eventLog.get(fill.symbol());
+            if (log == null) continue;
+            log.add(new TimedLine(fill.createdAt(),
+                    &quot;FILL orderId=&quot; + fill.orderId() + &quot; side=&quot; + fill.side()
+                            + &quot; qty=&quot; + fill.quantity() + &quot; price=&quot; + fill.price()
+                            + &quot; quoteId=&quot; + fill.quoteId()));
+            fillsByQuoteIdBySymbol.get(fill.symbol())
+                    .computeIfAbsent(fill.quoteId(), k -&gt; new ArrayList&lt;&gt;())
+                    .add(fill);
+        }
+
+        for (String symbol : SEED_SYMBOLS) {
+            Set&lt;UUID&gt; loggedIds = loggedQuoteIdsBySymbol.get(symbol);
+            for (Map.Entry&lt;UUID, List&lt;Fill&gt;&gt; entry
+                    : fillsByQuoteIdBySymbol.get(symbol).entrySet()) {
+                UUID qid = entry.getKey();
+                if (loggedIds.contains(qid)) continue;
+                List&lt;Fill&gt; fills = entry.getValue();
+                long earliest = Long.MAX_VALUE;
+                Double bid = null;
+                Double ask = null;
+                for (Fill f : fills) {
+                    if (f.createdAt() &lt; earliest) earliest = f.createdAt();
+                    if (f.side() == Side.SELL &amp;&amp; ask == null) ask = f.price();
+                    else if (f.side() == Side.BUY &amp;&amp; bid == null) bid = f.price();
+                }
+                String bidStr = bid == null ? &quot;?&quot; : String.format(&quot;%.4f&quot;, bid);
+                String askStr = ask == null ? &quot;?&quot; : String.format(&quot;%.4f&quot;, ask);
+                eventLog.get(symbol).add(new TimedLine(earliest,
+                        &quot;QUOTE [from-fill] id=&quot; + qid + &quot; bid=&quot; + bidStr + &quot; ask=&quot; + askStr
+                                + &quot; (inferred from &quot; + fills.size() + &quot; fill&quot;
+                                + (fills.size() == 1 ? &quot;&quot; : &quot;s&quot;) + &quot;)&quot;));
+                loggedIds.add(qid);
+            }
+        }
+
+        writePerSymbolLogs(eventLog);
+
+        System.out.println(&quot;[E2E] symbols with fills: &quot; + symbolsWithFills);
+        System.out.println(&quot;[E2E] symbols with MM-generated quote in exchange: &quot; + firstMmQuoteBySymbol.keySet());
+        printOrderRejectionSummary();
+        if (symbolsWithFills.isEmpty()) {
+            for (String exch : List.of(&quot;exchange-1&quot;, &quot;exchange-2&quot;, &quot;exchange-3&quot;)) {
+                System.err.println(&quot;---- docker compose logs --tail 300 &quot; + exch + &quot; (grep Dispatch/Limit) ----&quot;);
+                String logs = runDockerCapturing(TimeUnit.MINUTES.toMillis(1),
+                        &quot;compose&quot;, &quot;logs&quot;, &quot;--tail&quot;, &quot;300&quot;, exch);
+                for (String line : logs.split(&quot;\n&quot;)) {
+                    if (line.contains(&quot;Dispatching&quot;) || line.contains(&quot;Limit price&quot;)
+                            || line.contains(&quot;expired&quot;) || line.contains(&quot;Quote &quot;)
+                            || line.contains(&quot;ERROR&quot;) || line.contains(&quot;Exception&quot;)) {
+                        System.err.println(line);
+                    }
+                }
+            }
+        }
+
+        assertEquals(SEED_SYMBOLS, symbolsWithFills,
+                &quot;every seed symbol must have at least one fill in trading-state; &quot;
+                        + &quot;proves external-publisher → exchange → trading-state wiring&quot;);
+        assertEquals(SEED_SYMBOLS, firstMmQuoteBySymbol.keySet(),
+                &quot;after &quot; + TOTAL_WAVES + &quot; waves every seed symbol must have produced &quot;
+                        + &quot;an exchange quote whose quoteId is not in the bootstrap set; &quot;
+                        + &quot;proves each symbol&#x27;s assigned market-maker wrote a quote back &quot;
+                        + &quot;via the shared Hazelcast quotes map. bootstrap ids=&quot;
+                        + bootstrapQuoteIds);
+
+        for (String symbol : SEED_SYMBOLS) {
+            Quote quote = firstMmQuoteBySymbol.get(symbol);
+            assertNotNull(quote, &quot;no MM-generated quote captured for &quot; + symbol);
+            assertEquals(symbol, quote.symbol(),
+                    &quot;quote.symbol must match requested symbol: &quot; + quote);
+            assertFalse(bootstrapQuoteIds.contains(quote.quoteId()),
+                    &quot;quote.quoteId must not be a bootstrap id (i.e. an MM wrote it): &quot; + quote);
+            assertTrue(quote.bidPrice() &gt; 0.0, &quot;quote.bidPrice must be &gt; 0: &quot; + quote);
+            assertTrue(quote.askPrice() &gt; 0.0, &quot;quote.askPrice must be &gt; 0: &quot; + quote);
+            assertTrue(quote.bidQuantity() &gt;= 0, &quot;quote.bidQuantity must be &gt;= 0: &quot; + quote);
+            assertTrue(quote.askQuantity() &gt;= 0, &quot;quote.askQuantity must be &gt;= 0: &quot; + quote);
+            assertTrue(quote.bidPrice() &lt;= quote.askPrice(),
+                    &quot;bid must not cross ask: &quot; + quote);
+            assertTrue(quote.expiresAt() &gt; 0, &quot;quote.expiresAt must be &gt; 0: &quot; + quote);
+
+            double spread = quote.askPrice() - quote.bidPrice();
+            assertEquals(EXPECTED_SPREAD, spread, SPREAD_TOLERANCE,
+                    &quot;spread must equal marketmaker.target-spread (&quot; + EXPECTED_SPREAD + &quot;): &quot; + quote);
+
+            double mid = (quote.bidPrice() + quote.askPrice()) / 2.0;
+            assertTrue(mid &gt;= MIN_REASONABLE_MID &amp;&amp; mid &lt;= MAX_REASONABLE_MID,
+                    &quot;mid (&quot; + mid + &quot;) must be in [&quot; + MIN_REASONABLE_MID + &quot;, &quot;
+                            + MAX_REASONABLE_MID + &quot;]: &quot; + quote);
+
+            assertTrue(quote.bidQuantity() &lt;= MAX_QUANTITY_PER_SIDE,
+                    &quot;bidQuantity must be &lt;= &quot; + MAX_QUANTITY_PER_SIDE + &quot;: &quot; + quote);
+            assertTrue(quote.askQuantity() &lt;= MAX_QUANTITY_PER_SIDE,
+                    &quot;askQuantity must be &lt;= &quot; + MAX_QUANTITY_PER_SIDE + &quot;: &quot; + quote);
+        }
+
+        List&lt;Fill&gt; allFills = new ArrayList&lt;&gt;();
+        for (Fill fill : getAllFills()) {
+            if (fill.createdAt() &gt;= testStartMillis) {
+                allFills.add(fill);
+            }
+        }
+        assertFalse(allFills.isEmpty(),
+                &quot;trading-state /state/fills returned no fills from this run (after &quot; + testStartMillis + &quot;)&quot;);
+
+        Set&lt;String&gt; symbolsSeenInFills = new TreeSet&lt;&gt;();
+        Map&lt;String, Long&gt; signedNetBySymbolFromFills = new TreeMap&lt;&gt;();
+        Set&lt;UUID&gt; quoteIdsSeenInFills = new HashSet&lt;&gt;();
+        for (Fill fill : allFills) {
+            assertNotNull(fill.orderId(), &quot;fill orderId must be present: &quot; + fill);
+            assertTrue(SEED_SYMBOLS.contains(fill.symbol()),
+                    &quot;fill symbol must be one of seed symbols: &quot; + fill.symbol());
+            assertNotNull(fill.side(), &quot;fill side must be present: &quot; + fill);
+            assertTrue(fill.quantity() &gt; 0, &quot;fill quantity must be &gt; 0: &quot; + fill);
+            assertTrue(fill.price() &gt; 0.0, &quot;fill price must be &gt; 0: &quot; + fill);
+            assertNotNull(fill.quoteId(), &quot;fill quoteId must be present: &quot; + fill);
+            assertTrue(fill.createdAt() &gt; 0, &quot;fill createdAt must be positive: &quot; + fill);
+
+            if (fill.side() == Side.BUY) {
+                assertTrue(fill.price() &gt;= 99.0,
+                        &quot;BUY fills must execute at/beyond the SELL limit (&gt;=99.0): &quot; + fill);
+            } else {
+                assertTrue(fill.price() &lt;= 101.0,
+                        &quot;SELL fills must execute at/below the BUY limit (&lt;=101.0): &quot; + fill);
+            }
+
+            symbolsSeenInFills.add(fill.symbol());
+            quoteIdsSeenInFills.add(fill.quoteId());
+            long signed = fill.side() == Side.BUY ? fill.quantity() : -fill.quantity();
+            signedNetBySymbolFromFills.merge(fill.symbol(), signed, Long::sum);
+        }
+
+        assertEquals(SEED_SYMBOLS, symbolsSeenInFills,
+                &quot;every seed symbol must appear in /state/fills at least once&quot;);
+        assertEquals(SEED_SYMBOLS, signedNetBySymbolFromFills.keySet(),
+                &quot;net position must be derivable from fills for every seed symbol&quot;);
+        assertTrue(quoteIdsSeenInFills.stream().anyMatch(id -&gt; !bootstrapQuoteIds.contains(id)),
+                &quot;fills should include at least one market-maker quoteId not in bootstrap set&quot;);
+    }
+
+    // ---------- helpers ----------
+
+    /**
+     * Polls /cluster/status on every MM node until: all 7 respond, all agree on a single
+     * leaderId, and each reports {@code MM_PORT_TO_SERVICE.size()} members. On timeout,
+     * dumps the last-seen status per node and tails MM container logs so the failure
+     * isn&#x27;t an opaque &quot;did not converge&quot;.
+     */
+    private static void awaitClusterConvergence(Duration timeout) throws Exception {
+        Instant deadline = Instant.now().plus(timeout);
+        Map&lt;Integer, JsonNode&gt; lastStatus = new LinkedHashMap&lt;&gt;();
+        Map&lt;Integer, String&gt; lastError = new LinkedHashMap&lt;&gt;();
+        while (Instant.now().isBefore(deadline)) {
+            lastStatus.clear();
+            lastError.clear();
+            int responding = 0;
+            Set&lt;String&gt; leaders = new HashSet&lt;&gt;();
+            boolean allMembersFull = true;
+            boolean allHaveLeader = true;
+            for (int port : MM_PORT_TO_SERVICE.keySet()) {
+                JsonNode status;
+                try {
+                    status = clusterStatusOrNull(port);
+                } catch (Exception e) {
+                    lastError.put(port, e.toString());
+                    status = null;
+                }
+                if (status == null) {
+                    lastError.putIfAbsent(port, &quot;no response&quot;);
+                    continue;
+                }
+                lastStatus.put(port, status);
+                responding++;
+                String lid = status.path(&quot;leaderId&quot;).asText(null);
+                if (lid == null) {
+                    allHaveLeader = false;
+                } else {
+                    leaders.add(lid);
+                }
+                if (status.path(&quot;members&quot;).size() != MM_PORT_TO_SERVICE.size()) {
+                    allMembersFull = false;
+                }
+            }
+            if (responding == MM_PORT_TO_SERVICE.size()
+                    &amp;&amp; allHaveLeader
+                    &amp;&amp; allMembersFull
+                    &amp;&amp; leaders.size() == 1) {
+                return;
+            }
+            Thread.sleep(1000);
+        }
+
+        System.err.println(&quot;[E2E] cluster did not converge within &quot; + timeout);
+        System.err.println(&quot;---- per-node /cluster/status (last poll) ----&quot;);
+        for (Map.Entry&lt;Integer, String&gt; svc : MM_PORT_TO_SERVICE.entrySet()) {
+            int port = svc.getKey();
+            JsonNode s = lastStatus.get(port);
+            if (s != null) {
+                String leader = s.path(&quot;leaderId&quot;).asText(&quot;&lt;none&gt;&quot;);
+                int members = s.path(&quot;members&quot;).size();
+                System.err.println(&quot;  &quot; + svc.getValue() + &quot; (port &quot; + port + &quot;): leaderId=&quot;
+                        + leader + &quot; members=&quot; + members + &quot; body=&quot; + s);
+            } else {
+                System.err.println(&quot;  &quot; + svc.getValue() + &quot; (port &quot; + port + &quot;): UNREACHABLE (&quot;
+                        + lastError.getOrDefault(port, &quot;unknown&quot;) + &quot;)&quot;);
+            }
+        }
+        for (String service : MM_PORT_TO_SERVICE.values()) {
+            System.err.println(&quot;---- docker compose logs --tail 200 &quot; + service + &quot; ----&quot;);
+            System.err.println(runDockerCapturing(TimeUnit.MINUTES.toMillis(1),
+                    &quot;compose&quot;, &quot;logs&quot;, &quot;--tail&quot;, &quot;200&quot;, service));
+        }
+        System.err.println(&quot;---- end convergence diagnostics ----&quot;);
+        throw new AssertionError(&quot;cluster did not converge within &quot; + timeout);
+    }
+
+    private static JsonNode clusterStatusOrNull(int port) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/cluster/status&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readTree(resp.body());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void awaitHealthy(String serviceName, int port, Duration timeout) throws Exception {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            if (healthy(port)) {
+                System.out.println(&quot;[E2E] &quot; + serviceName + &quot; healthy on port &quot; + port);
+                return;
+            }
+            Thread.sleep(2000);
+        }
+        System.err.println(&quot;[E2E] &quot; + serviceName + &quot; did not respond on /health within &quot; + timeout);
+        System.err.println(&quot;---- docker compose ps &quot; + serviceName + &quot; ----&quot;);
+        System.err.println(runDockerCapturing(TimeUnit.SECONDS.toMillis(30),
+                &quot;compose&quot;, &quot;ps&quot;, serviceName));
+        System.err.println(&quot;---- docker compose logs --tail 300 &quot; + serviceName + &quot; ----&quot;);
+        System.err.println(runDockerCapturing(TimeUnit.MINUTES.toMillis(1),
+                &quot;compose&quot;, &quot;logs&quot;, &quot;--tail&quot;, &quot;300&quot;, serviceName));
+        System.err.println(&quot;---- end logs ----&quot;);
+        throw new AssertionError(serviceName + &quot; not healthy within &quot; + timeout);
+    }
+
+    private static String runDockerCapturing(long timeoutMs, String... args) throws Exception {
+        List&lt;String&gt; cmd = new ArrayList&lt;&gt;();
+        cmd.add(&quot;docker&quot;);
+        Collections.addAll(cmd, args);
+        ProcessBuilder pb = new ProcessBuilder(cmd)
+                .directory(PROJECT_ROOT.toFile())
+                .redirectErrorStream(true);
+        Process p = pb.start();
+        StringBuilder output = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                output.append(line).append(&#x27;\n&#x27;);
+            }
+        }
+        if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
+            p.destroyForcibly();
+            output.append(&quot;[timed out waiting for docker command]\n&quot;);
+        }
+        return output.toString();
+    }
+
+    private static boolean healthy(int port) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/health&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            return resp.statusCode() == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static List&lt;UUID&gt; seedQuotes(List&lt;String&gt; symbols) throws Exception {
+        String body = JSON.writeValueAsString(symbols);
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://localhost:&quot; + PUBLISHER_PORT + &quot;/publisher/seed-quotes&quot;))
+                .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                .timeout(Duration.ofSeconds(30))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            System.err.println(&quot;[E2E] seed-quotes failed: &quot; + resp.statusCode() + &quot; &quot; + resp.body());
+            for (String service : List.of(&quot;external-publisher&quot;, &quot;exchange-1&quot;, &quot;exchange-2&quot;, &quot;exchange-3&quot;)) {
+                System.err.println(&quot;---- docker compose logs --tail 200 &quot; + service + &quot; ----&quot;);
+                System.err.println(runDockerCapturing(TimeUnit.MINUTES.toMillis(1),
+                        &quot;compose&quot;, &quot;logs&quot;, &quot;--tail&quot;, &quot;200&quot;, service));
+            }
+            System.err.println(&quot;---- end seed-quotes diagnostics ----&quot;);
+            fail(&quot;seed-quotes returned &quot; + resp.statusCode() + &quot;: &quot; + resp.body());
+        }
+        return JSON.readValue(resp.body(), new TypeReference&lt;List&lt;UUID&gt;&gt;() {});
+    }
+
+    /**
+     * Submit a single order directly to the exchange. Returns true on HTTP 200
+     * (the exchange accepted the order — it may have filled, partially filled,
+     * or been booked). Non-200 / transport error → false.
+     */
+    // Per-status rejection counters + a sample order/body for each distinct status seen.
+    private static final Map&lt;Integer, Integer&gt; REJECTION_COUNTS = new ConcurrentHashMap&lt;&gt;();
+    private static final Map&lt;Integer, String&gt; REJECTION_SAMPLES = new ConcurrentHashMap&lt;&gt;();
+
+    static void printOrderRejectionSummary() {
+        if (REJECTION_COUNTS.isEmpty()) return;
+        System.err.println(&quot;[E2E] order rejection summary:&quot;);
+        REJECTION_COUNTS.forEach((status, count) -&gt;
+                System.err.println(&quot;  status=&quot; + status + &quot; count=&quot; + count
+                        + &quot; sample=&quot; + REJECTION_SAMPLES.get(status)));
+    }
+
+    private static boolean postOrderToExchange(ExternalOrder order) {
+        // The 3 exchange replicas sit behind nginx round-robin (compose.yml -&gt; service-lb).
+        // Only the leader accepts POSTs; the other two return 503 via LeaderGuardFilter.
+        // Retry briefly so a single round-robin miss doesn&#x27;t drop the order.
+        long deadline = System.currentTimeMillis() + 2_000;
+        int lastStatus = -1;
+        String lastBody = null;
+        Exception lastEx = null;
+        try {
+            String body = JSON.writeValueAsString(order);
+            while (System.currentTimeMillis() &lt; deadline) {
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create(&quot;http://localhost:&quot; + EXCHANGE_PORT + &quot;/orders&quot;))
+                        .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                        .timeout(Duration.ofSeconds(10))
+                        .POST(HttpRequest.BodyPublishers.ofString(body))
+                        .build();
+                try {
+                    HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+                    lastStatus = resp.statusCode();
+                    lastBody = resp.body();
+                    if (lastStatus == 200) return true;
+                    if (lastStatus != 503) break; // non-503 non-200: real reject, don&#x27;t retry
+                } catch (Exception e) {
+                    lastEx = e;
+                }
+                Thread.sleep(50);
+            }
+        } catch (Exception e) {
+            lastEx = e;
+        }
+        int key = lastEx != null ? -1 : lastStatus;
+        REJECTION_COUNTS.merge(key, 1, Integer::sum);
+        REJECTION_SAMPLES.putIfAbsent(key,
+                &quot;order=&quot; + order.side() + &quot; &quot; + order.symbol() + &quot; qty=&quot; + order.quantity()
+                        + &quot; @ &quot; + order.limitPrice()
+                        + &quot; body=&quot; + lastBody
+                        + (lastEx != null ? &quot; exception=&quot; + lastEx : &quot;&quot;));
+        return false;
+    }
+
+    private static List&lt;Fill&gt; getAllFills() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://localhost:&quot; + TRADING_STATE_PORT + &quot;/state/fills&quot;))
+                .timeout(Duration.ofSeconds(10))
+                .GET().build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            fail(&quot;GET /state/fills returned &quot; + resp.statusCode() + &quot;: &quot; + resp.body());
+        }
+        return JSON.copy()
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                .readValue(resp.body(), new TypeReference&lt;List&lt;Fill&gt;&gt;() {});
+    }
+
+    private static boolean hasNonZeroPosition(String symbol) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://localhost:&quot; + TRADING_STATE_PORT + &quot;/positions/&quot; + symbol))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return false;
+            JsonNode node = JSON.readTree(resp.body());
+            JsonNode pos = node.has(&quot;value&quot;) ? node.path(&quot;value&quot;) : node;
+            if (pos.isMissingNode() || pos.isNull()) return false;
+            JsonNode netQty = pos.path(&quot;netQuantity&quot;);
+            return !netQty.isMissingNode() &amp;&amp; netQty.asLong(0) != 0;
+        } catch (IOException | InterruptedException e) {
+            return false;
+        }
+    }
+
+    private static Quote currentExchangeQuote(String symbol) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://localhost:&quot; + EXCHANGE_PORT + &quot;/quotes/&quot; + symbol))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.copy()
+                    .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                    .readValue(resp.body(), Quote.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static int runDocker(Map&lt;String, String&gt; env, long timeoutMs, String... args) throws Exception {
+        List&lt;String&gt; cmd = new ArrayList&lt;&gt;();
+        cmd.add(&quot;docker&quot;);
+        Collections.addAll(cmd, args);
+        ProcessBuilder pb = new ProcessBuilder(cmd)
+                .directory(PROJECT_ROOT.toFile())
+                .redirectErrorStream(true)
+                .inheritIO();
+        if (env != null) {
+            pb.environment().putAll(env);
+        }
+        Process p = pb.start();
+        if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
+            p.destroyForcibly();
+            throw new AssertionError(&quot;timeout running: &quot; + String.join(&quot; &quot;, cmd));
+        }
+        return p.exitValue();
+    }
+
+    private record TimedLine(long epochMillis, String text) {}
+
+    private static final DateTimeFormatter LOG_TS = DateTimeFormatter
+            .ofPattern(&quot;yyyy-MM-dd&#x27;T&#x27;HH:mm:ss.SSS&#x27;Z&#x27;&quot;)
+            .withZone(ZoneOffset.UTC);
+
+    private static String formatQuoteFields(Quote q) {
+        return String.format(&quot;bid=%.4f@%d ask=%.4f@%d expires=%d&quot;,
+                q.bidPrice(), q.bidQuantity(), q.askPrice(), q.askQuantity(), q.expiresAt());
+    }
+
+    private static void writePerSymbolLogs(Map&lt;String, List&lt;TimedLine&gt;&gt; eventLog) throws IOException {
+        Path dir = Paths.get(&quot;target&quot;, &quot;integration-logs&quot;);
+        Files.createDirectories(dir);
+        for (Map.Entry&lt;String, List&lt;TimedLine&gt;&gt; entry : eventLog.entrySet()) {
+            String symbol = entry.getKey();
+            List&lt;TimedLine&gt; lines = new ArrayList&lt;&gt;(entry.getValue());
+            lines.sort(Comparator.comparingLong(TimedLine::epochMillis));
+            List&lt;String&gt; rendered = new ArrayList&lt;&gt;(lines.size());
+            for (TimedLine line : lines) {
+                rendered.add(LOG_TS.format(Instant.ofEpochMilli(line.epochMillis())) + &quot; &quot; + line.text());
+            }
+            Path file = dir.resolve(symbol + &quot;.log&quot;);
+            Files.write(file, rendered);
+            System.out.println(&quot;[E2E] wrote &quot; + lines.size() + &quot; events to &quot; + file.toAbsolutePath());
+        }
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

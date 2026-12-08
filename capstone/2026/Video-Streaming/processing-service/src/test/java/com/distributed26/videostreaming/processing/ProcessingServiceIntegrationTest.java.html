@@ -1,0 +1,1396 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../index.html">processing-service</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">distributed26</a> / <a href="../index.html">videostreaming</a> / <a href="index.html">processing</a> / <span>ProcessingServiceIntegrationTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">1337 lines · 53.4 KB · <a href="ProcessingServiceIntegrationTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.processing;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+
+import com.distributed26.videostreaming.processing.db.ProcessingTaskClaimRepository;
+import com.distributed26.videostreaming.processing.db.ProcessingUploadTaskRepository;
+import com.distributed26.videostreaming.processing.db.TranscodedSegmentStatusRepository;
+import com.distributed26.videostreaming.processing.db.VideoProcessingRepository;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+import com.distributed26.videostreaming.processing.runtime.LocalSpoolUploadWorkerPool;
+import com.distributed26.videostreaming.processing.runtime.ProcessingRuntime;
+import com.distributed26.videostreaming.processing.runtime.StartupRecoveryService;
+import com.distributed26.videostreaming.shared.jobs.Worker;
+import com.distributed26.videostreaming.shared.storage.ObjectStorageClient;
+import com.distributed26.videostreaming.shared.upload.JobEventListener;
+import com.distributed26.videostreaming.shared.upload.StatusEventBus;
+import com.distributed26.videostreaming.shared.upload.TranscodeTaskBus;
+import com.distributed26.videostreaming.shared.upload.TranscodeTaskListener;
+import com.distributed26.videostreaming.shared.upload.events.JobEvent;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeSegmentState;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeTaskEvent;
+import io.github.cdimascio.dotenv.Dotenv;
+import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+@Tag(&quot;integration&quot;)
+class ProcessingServiceIntegrationTest {
+    private String jdbcUrl;
+    private String username;
+    private String password;
+
+    /**
+     * Creates a minimal HikariCP DataSource for a single integration test.
+     * Pool size 2 is enough for sequential test operations and avoids exhausting
+     * Postgres connections when several test methods run in a suite.
+     */
+    private HikariDataSource testDs() {
+        HikariConfig cfg = new HikariConfig();
+        cfg.setJdbcUrl(jdbcUrl);
+        cfg.setUsername(username);
+        cfg.setPassword(password);
+        cfg.setMaximumPoolSize(2);
+        cfg.setMinimumIdle(1);
+        cfg.setConnectionTimeout(5_000);
+        cfg.setPoolName(&quot;test-pool&quot;);
+        return new HikariDataSource(cfg);
+    }
+
+    @AfterEach
+    void tearDown() {
+        // per-test cleanup is handled explicitly once videoId is known
+    }
+
+    @Test
+    void startupRecoveryRequeuesFailedTranscodeAndDownloadsSourceAgain() throws Exception {
+        assumeFfmpegAvailable();
+        loadDatabaseConfig();
+        assumeDatabaseReachable();
+
+        String videoId = UUID.randomUUID().toString();
+        String chunkKey = videoId + &quot;/chunks/output0.ts&quot;;
+        Path validChunk = createValidTransportStreamChunk();
+        byte[] validChunkBytes = Files.readAllBytes(validChunk);
+        Files.deleteIfExists(validChunk);
+
+        seedVideoRecord(videoId, 1, &quot;PROCESSING&quot;);
+
+        TranscodedSegmentStatusRepository transcodeRepo =
+                new TranscodedSegmentStatusRepository(testDs());
+        VideoProcessingRepository videoRepo = new VideoProcessingRepository(testDs());
+        ProcessingUploadTaskRepository uploadTaskRepo =
+                new ProcessingUploadTaskRepository(testDs());
+        ProcessingTaskClaimRepository claimRepo =
+                new ProcessingTaskClaimRepository(testDs());
+
+        TestStatusEventBus statusBus = new TestStatusEventBus();
+        RecordingTranscodeTaskBus transcodeBus = new RecordingTranscodeTaskBus();
+        Path spoolRoot = Files.createTempDirectory(&quot;processing-spool-it-&quot;);
+        ProcessingRuntime runtime = new ProcessingRuntime(
+                transcodeRepo,
+                videoRepo,
+                uploadTaskRepo,
+                claimRepo,
+                statusBus,
+                transcodeBus,
+                null,
+                null,
+                spoolRoot,
+                &quot;processing-it&quot;,
+                1
+        );
+        StartupRecoveryService recovery = new StartupRecoveryService(
+                new TranscodingProfile[]{TranscodingProfile.LOW},
+                runtime,
+                false,
+                1
+        );
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                1,
+                1,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue&lt;&gt;()
+        );
+        CountingStorageClient storageClient = new CountingStorageClient(chunkKey, validChunkBytes);
+
+        try {
+            TranscodeTaskEvent originalEvent =
+                    new TranscodeTaskEvent(videoId, chunkKey, TranscodingProfile.LOW.getName(), 0, 0d);
+
+            boolean firstAttempt = runtime.submitTranscodeTask(
+                    originalEvent,
+                    executor,
+                    storageClient,
+                    new ConcurrentHashMap&lt;Thread, Worker&gt;(),
+                    new TranscodingProfile[]{TranscodingProfile.LOW}
+            ).toCompletableFuture().get(60, TimeUnit.SECONDS);
+
+            assertFalse(firstAttempt, &quot;first attempt should fail during transcoding&quot;);
+            assertEquals(1, storageClient.downloadAttempts(chunkKey),
+                    &quot;first attempt should download the source chunk once&quot;);
+            assertTrue(transcodeRepo.hasState(videoId, &quot;low&quot;, 0, TranscodeSegmentState.FAILED),
+                    &quot;failed attempt should persist FAILED transcode state&quot;);
+            assertFalse(uploadTaskRepo.hasOpenTask(videoId, &quot;low&quot;, 0),
+                    &quot;failed attempt should not create a local upload task&quot;);
+
+            recovery.recoverIncompleteVideos(storageClient);
+
+            TranscodeTaskEvent republished = transcodeBus.awaitPublished(videoId, &quot;low&quot;, 0, 5, TimeUnit.SECONDS);
+            assertNotNull(republished, &quot;startup recovery should republish the missing transcode task&quot;);
+            assertEquals(chunkKey, republished.getChunkKey());
+
+            boolean secondAttempt = runtime.submitTranscodeTask(
+                    republished,
+                    executor,
+                    storageClient,
+                    new ConcurrentHashMap&lt;Thread, Worker&gt;(),
+                    new TranscodingProfile[]{TranscodingProfile.LOW}
+            ).toCompletableFuture().get(60, TimeUnit.SECONDS);
+
+            assertTrue(secondAttempt, &quot;republished task should succeed on retry&quot;);
+            assertEquals(2, storageClient.downloadAttempts(chunkKey),
+                    &quot;retry should download the source chunk again from storage&quot;);
+            assertTrue(uploadTaskRepo.hasOpenTask(videoId, &quot;low&quot;, 0),
+                    &quot;successful retry should create a pending local upload task&quot;);
+            assertTrue(transcodeRepo.hasState(videoId, &quot;low&quot;, 0, TranscodeSegmentState.TRANSCODED),
+                    &quot;successful retry should advance the segment to TRANSCODED&quot;);
+        } finally {
+            shutdownExecutor(executor);
+            runtime.resetForTests();
+            cleanupProcessingRows(videoId);
+            deleteDirectory(spoolRoot);
+        }
+    }
+
+    @Test
+    void startupRecoveryRequeuesStaleQueuedTranscodeWithoutClaimOrUploadTask() throws Exception {
+        loadDatabaseConfig();
+        assumeDatabaseReachable();
+
+        String videoId = UUID.randomUUID().toString();
+        String chunkKey = videoId + &quot;/chunks/output0.ts&quot;;
+        seedVideoRecord(videoId, 1, &quot;PROCESSING&quot;);
+
+        TranscodedSegmentStatusRepository transcodeRepo =
+                new TranscodedSegmentStatusRepository(testDs());
+        VideoProcessingRepository videoRepo = new VideoProcessingRepository(testDs());
+        ProcessingUploadTaskRepository uploadTaskRepo =
+                new ProcessingUploadTaskRepository(testDs());
+        ProcessingTaskClaimRepository claimRepo =
+                new ProcessingTaskClaimRepository(testDs());
+
+        TestStatusEventBus statusBus = new TestStatusEventBus();
+        RecordingTranscodeTaskBus transcodeBus = new RecordingTranscodeTaskBus();
+        Path spoolRoot = Files.createTempDirectory(&quot;processing-stale-queued-recovery-&quot;);
+        ProcessingRuntime runtime = new ProcessingRuntime(
+                transcodeRepo,
+                videoRepo,
+                uploadTaskRepo,
+                claimRepo,
+                statusBus,
+                transcodeBus,
+                null,
+                null,
+                spoolRoot,
+                &quot;processing-it&quot;,
+                1
+        );
+        StartupRecoveryService recovery = new StartupRecoveryService(
+                new TranscodingProfile[]{TranscodingProfile.LOW},
+                runtime
+        );
+
+        try {
+            transcodeRepo.upsertState(videoId, &quot;low&quot;, 0, TranscodeSegmentState.QUEUED);
+            Thread.sleep(5L);
+
+            recovery.recoverIncompleteVideos(new CountingStorageClient(chunkKey, new byte[0]));
+
+            TranscodeTaskEvent republished = transcodeBus.awaitPublished(videoId, &quot;low&quot;, 0, 5, TimeUnit.SECONDS);
+            assertNotNull(republished, &quot;startup recovery should republish stale QUEUED work&quot;);
+            assertEquals(chunkKey, republished.getChunkKey());
+            assertFalse(uploadTaskRepo.hasOpenTask(videoId, &quot;low&quot;, 0),
+                    &quot;recovery should republish the transcode task before any local upload task exists&quot;);
+        } finally {
+            runtime.resetForTests();
+            cleanupProcessingRows(videoId);
+            deleteDirectory(spoolRoot);
+        }
+    }
+
+    @Test
+    void startupResetsUploadingTasksBackToPending() throws Exception {
+        loadDatabaseConfig();
+        assumeDatabaseReachable();
+
+        String videoId = UUID.randomUUID().toString();
+        seedVideoRecord(videoId, 1, &quot;PROCESSING&quot;);
+
+        ProcessingUploadTaskRepository uploadTaskRepo =
+                new ProcessingUploadTaskRepository(testDs());
+        Path spoolRoot = Files.createTempDirectory(&quot;processing-reset-uploading-&quot;);
+        Path spoolFile = spoolRoot.resolve(videoId).resolve(&quot;low&quot;).resolve(&quot;output0.ts&quot;);
+        Files.createDirectories(spoolFile.getParent());
+        Files.write(spoolFile, &quot;pending-upload&quot;.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        try {
+            uploadTaskRepo.upsertPending(
+                    videoId,
+                    &quot;startup-reset-test&quot;,
+                    &quot;low&quot;,
+                    0,
+                    videoId + &quot;/chunks/output0.ts&quot;,
+                    videoId + &quot;/processed/low/output0.ts&quot;,
+                    spoolFile.toString(),
+                    Files.size(spoolFile),
+                    0d
+            );
+
+            assertTrue(uploadTaskRepo.claimNextReady(&quot;startup-reset-test&quot;, 0).isPresent(),
+                    &quot;test setup should move the task into UPLOADING&quot;);
+            assertEquals(1, uploadTaskRepo.countByState(&quot;UPLOADING&quot;));
+
+            int reset = uploadTaskRepo.resetUploadingTasks();
+
+            assertEquals(1, reset, &quot;startup should reset stranded UPLOADING tasks&quot;);
+            assertEquals(0, uploadTaskRepo.countByState(&quot;UPLOADING&quot;));
+            assertEquals(1, uploadTaskRepo.countByState(&quot;PENDING&quot;));
+            assertTrue(uploadTaskRepo.hasOpenTask(videoId, &quot;low&quot;, 0));
+            assertTrue(uploadTaskRepo.claimNextReady(&quot;startup-reset-test&quot;, 0).isPresent(),
+                    &quot;reset task should be claimable again as PENDING&quot;);
+        } finally {
+            cleanupProcessingRows(videoId);
+            deleteDirectory(spoolRoot);
+        }
+    }
+
+    @Test
+    void startupRecoveryCreatesPendingUploadTaskForOrphanedSpoolFile() throws Exception {
+        loadDatabaseConfig();
+        assumeDatabaseReachable();
+
+        String videoId = UUID.randomUUID().toString();
+        seedVideoRecord(videoId, 1, &quot;PROCESSING&quot;);
+
+        TranscodedSegmentStatusRepository transcodeRepo =
+                new TranscodedSegmentStatusRepository(testDs());
+        VideoProcessingRepository videoRepo = new VideoProcessingRepository(testDs());
+        ProcessingUploadTaskRepository uploadTaskRepo =
+                new ProcessingUploadTaskRepository(testDs());
+        ProcessingTaskClaimRepository claimRepo =
+                new ProcessingTaskClaimRepository(testDs());
+
+        TestStatusEventBus statusBus = new TestStatusEventBus();
+        RecordingTranscodeTaskBus transcodeBus = new RecordingTranscodeTaskBus();
+        Path spoolRoot = Files.createTempDirectory(&quot;processing-orphan-spool-&quot;);
+        Path orphanedFile = spoolRoot.resolve(videoId).resolve(&quot;low&quot;).resolve(&quot;output0.ts&quot;);
+        Files.createDirectories(orphanedFile.getParent());
+        byte[] payload = &quot;orphaned-transcode&quot;.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Files.write(orphanedFile, payload);
+
+        ProcessingRuntime runtime = new ProcessingRuntime(
+                transcodeRepo,
+                videoRepo,
+                uploadTaskRepo,
+                claimRepo,
+                statusBus,
+                transcodeBus,
+                null,
+                null,
+                spoolRoot,
+                &quot;startup-recovery-test&quot;,
+                1_000
+        );
+        StartupRecoveryService recovery = new StartupRecoveryService(
+                new TranscodingProfile[]{TranscodingProfile.LOW},
+                runtime
+        );
+
+        try {
+            recovery.recoverOrphanedSpoolFiles(new UploadingStorageClient(), spoolRoot);
+
+            assertTrue(uploadTaskRepo.hasOpenTask(videoId, &quot;low&quot;, 0),
+                    &quot;orphaned spool file should become a pending local upload task&quot;);
+            assertEquals(1, uploadTaskRepo.countByState(&quot;PENDING&quot;));
+
+            Optional&lt;LocalSpoolUploadTask&gt; claimed = uploadTaskRepo.claimNextReady(&quot;startup-recovery-test&quot;, 0);
+            assertTrue(claimed.isPresent(), &quot;recovered orphaned spool file should be claimable by upload workers&quot;);
+            assertEquals(&quot;startup-recovery-test&quot;, claimed.get().spoolOwner());
+            assertEquals(orphanedFile.toAbsolutePath().toString(), claimed.get().spoolPath());
+            assertEquals(videoId + &quot;/processed/low/output0.ts&quot;, claimed.get().outputKey());
+            assertEquals(payload.length, claimed.get().sizeBytes());
+        } finally {
+            runtime.resetForTests();
+            cleanupProcessingRows(videoId);
+            deleteDirectory(spoolRoot);
+        }
+    }
+
+    @Test
+    void periodicSpoolRecoveryDoesNotResetHealthyUploadingTaskOwnedLocally() throws Exception {
+        loadDatabaseConfig();
+        assumeDatabaseReachable();
+
+        String videoId = UUID.randomUUID().toString();
+        seedVideoRecord(videoId, 1, &quot;PROCESSING&quot;);
+
+        TranscodedSegmentStatusRepository transcodeRepo =
+                new TranscodedSegmentStatusRepository(testDs());
+        VideoProcessingRepository videoRepo = new VideoProcessingRepository(testDs());
+        ProcessingUploadTaskRepository uploadTaskRepo =
+                new ProcessingUploadTaskRepository(testDs());
+        ProcessingTaskClaimRepository claimRepo =
+                new ProcessingTaskClaimRepository(testDs());
+
+        TestStatusEventBus statusBus = new TestStatusEventBus();
+        RecordingTranscodeTaskBus transcodeBus = new RecordingTranscodeTaskBus();
+        Path spoolRoot = Files.createTempDirectory(&quot;processing-healthy-spool-recovery-&quot;);
+        Path spoolFile = spoolRoot.resolve(videoId).resolve(&quot;low&quot;).resolve(&quot;output0.ts&quot;);
+        Files.createDirectories(spoolFile.getParent());
+        byte[] payload = &quot;healthy-upload&quot;.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Files.write(spoolFile, payload);
+
+        String processorInstanceId = &quot;healthy-owner&quot;;
+        ProcessingRuntime runtime = new ProcessingRuntime(
+                transcodeRepo,
+                videoRepo,
+                uploadTaskRepo,
+                claimRepo,
+                statusBus,
+                transcodeBus,
+                null,
+                null,
+                spoolRoot,
+                processorInstanceId,
+                60_000L
+        );
+        StartupRecoveryService recovery = new StartupRecoveryService(
+                new TranscodingProfile[]{TranscodingProfile.LOW},
+                runtime
+        );
+
+        try {
+            uploadTaskRepo.upsertPending(
+                    videoId,
+                    processorInstanceId,
+                    &quot;low&quot;,
+                    0,
+                    videoId + &quot;/chunks/output0.ts&quot;,
+                    videoId + &quot;/processed/low/output0.ts&quot;,
+                    spoolFile.toAbsolutePath().toString(),
+                    payload.length,
+                    0d
+            );
+
+            Optional&lt;LocalSpoolUploadTask&gt; claimed = uploadTaskRepo.claimNextReady(processorInstanceId, 0);
+            assertTrue(claimed.isPresent(), &quot;setup should move the task into UPLOADING&quot;);
+            assertEquals(1, uploadTaskRepo.countByState(&quot;UPLOADING&quot;));
+            assertEquals(0, uploadTaskRepo.countByState(&quot;PENDING&quot;));
+            assertEquals(
+                    ProcessingTaskClaimRepository.ClaimResult.ACQUIRED,
+                    claimRepo.claim(videoId, &quot;low&quot;, 0, &quot;UPLOADING&quot;, processorInstanceId, 60_000L),
+                    &quot;setup should create an active upload claim&quot;
+            );
+
+            recovery.recoverOrphanedSpoolFiles(new UploadingStorageClient(), spoolRoot);
+
+            assertEquals(1, uploadTaskRepo.countByState(&quot;UPLOADING&quot;),
+                    &quot;periodic recovery should not reset a healthy in-flight upload back to PENDING&quot;);
+            assertEquals(0, uploadTaskRepo.countByState(&quot;PENDING&quot;));
+            assertTrue(uploadTaskRepo.claimNextReady(processorInstanceId, 0).isEmpty(),
+                    &quot;healthy in-flight upload should remain owned by the current uploader&quot;);
+        } finally {
+            runtime.resetForTests();
+            cleanupProcessingRows(videoId);
+            deleteDirectory(spoolRoot);
+        }
+    }
+
+    @Test
+    void periodicSpoolRecoveryReassignsVisibleSpoolFileFromDifferentOwner() throws Exception {
+        loadDatabaseConfig();
+        assumeDatabaseReachable();
+
+        String videoId = UUID.randomUUID().toString();
+        seedVideoRecord(videoId, 1, &quot;PROCESSING&quot;);
+
+        TranscodedSegmentStatusRepository transcodeRepo =
+                new TranscodedSegmentStatusRepository(testDs());
+        VideoProcessingRepository videoRepo = new VideoProcessingRepository(testDs());
+        ProcessingUploadTaskRepository uploadTaskRepo =
+                new ProcessingUploadTaskRepository(testDs());
+        ProcessingTaskClaimRepository claimRepo =
+                new ProcessingTaskClaimRepository(testDs());
+
+        TestStatusEventBus statusBus = new TestStatusEventBus();
+        RecordingTranscodeTaskBus transcodeBus = new RecordingTranscodeTaskBus();
+        Path spoolRoot = Files.createTempDirectory(&quot;processing-visible-takeover-&quot;);
+        Path spoolFile = spoolRoot.resolve(videoId).resolve(&quot;low&quot;).resolve(&quot;output0.ts&quot;);
+        Files.createDirectories(spoolFile.getParent());
+        byte[] payload = &quot;takeover-upload&quot;.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Files.write(spoolFile, payload);
+
+        String newOwner = &quot;replacement-owner&quot;;
+        ProcessingRuntime runtime = new ProcessingRuntime(
+                transcodeRepo,
+                videoRepo,
+                uploadTaskRepo,
+                claimRepo,
+                statusBus,
+                transcodeBus,
+                null,
+                null,
+                spoolRoot,
+                newOwner,
+                60_000L
+        );
+        StartupRecoveryService recovery = new StartupRecoveryService(
+                new TranscodingProfile[]{TranscodingProfile.LOW},
+                runtime
+        );
+
+        try {
+            uploadTaskRepo.upsertPending(
+                    videoId,
+                    &quot;dead-owner&quot;,
+                    &quot;low&quot;,
+                    0,
+                    videoId + &quot;/chunks/output0.ts&quot;,
+                    videoId + &quot;/processed/low/output0.ts&quot;,
+                    spoolFile.toAbsolutePath().toString(),
+                    payload.length,
+                    0d
+            );
+
+            assertTrue(uploadTaskRepo.claimNextReady(newOwner, 0).isEmpty(),
+                    &quot;replacement owner should not see the task before recovery reassignment&quot;);
+
+            recovery.recoverOrphanedSpoolFiles(new UploadingStorageClient(), spoolRoot);
+
+            Optional&lt;LocalSpoolUploadTask&gt; claimed = uploadTaskRepo.claimNextReady(newOwner, 0);
+            assertTrue(claimed.isPresent(),
+                    &quot;periodic recovery should still reassign a visible spool file from a dead owner&quot;);
+            assertEquals(newOwner, claimed.get().spoolOwner());
+            assertEquals(spoolFile.toAbsolutePath().toString(), claimed.get().spoolPath());
+        } finally {
+            runtime.resetForTests();
+            cleanupProcessingRows(videoId);
+            deleteDirectory(spoolRoot);
+        }
+    }
+
+    @Test
+    void localUploadWorkerOnSameInstanceUploadsPendingSpoolFile() throws Exception {
+        loadDatabaseConfig();
+        assumeDatabaseReachable();
+
+        String videoId = UUID.randomUUID().toString();
+        seedVideoRecord(videoId, 1, &quot;PROCESSING&quot;);
+
+        TranscodedSegmentStatusRepository transcodeRepo =
+                new TranscodedSegmentStatusRepository(testDs());
+        VideoProcessingRepository videoRepo = new VideoProcessingRepository(testDs());
+        ProcessingUploadTaskRepository uploadTaskRepo =
+                new ProcessingUploadTaskRepository(testDs());
+        ProcessingTaskClaimRepository claimRepo =
+                new ProcessingTaskClaimRepository(testDs());
+
+        TestStatusEventBus statusBus = new TestStatusEventBus();
+        RecordingTranscodeTaskBus transcodeBus = new RecordingTranscodeTaskBus();
+        Path spoolRoot = Files.createTempDirectory(&quot;processing-upload-same-instance-&quot;);
+        Path spoolFile = spoolRoot.resolve(videoId).resolve(&quot;low&quot;).resolve(&quot;output0.ts&quot;);
+        Files.createDirectories(spoolFile.getParent());
+        byte[] payload = &quot;processed-segment&quot;.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Files.write(spoolFile, payload);
+
+        String chunkKey = videoId + &quot;/chunks/output0.ts&quot;;
+        String outputKey = videoId + &quot;/processed/low/output0.ts&quot;;
+        uploadTaskRepo.upsertPending(
+                videoId,
+                &quot;same-instance&quot;,
+                &quot;low&quot;,
+                0,
+                chunkKey,
+                outputKey,
+                spoolFile.toString(),
+                payload.length,
+                0d
+        );
+
+        ProcessingRuntime runtime = new ProcessingRuntime(
+                transcodeRepo,
+                videoRepo,
+                uploadTaskRepo,
+                claimRepo,
+                statusBus,
+                transcodeBus,
+                null,
+                null,
+                spoolRoot,
+                &quot;same-instance&quot;,
+                1_000
+        );
+        UploadingStorageClient storageClient = new UploadingStorageClient();
+        LocalSpoolUploadWorkerPool pool = new LocalSpoolUploadWorkerPool(
+                new TranscodingProfile[]{TranscodingProfile.LOW},
+                runtime
+        );
+
+        var executor = pool.startUploadWorkers(1, 50, 250, storageClient);
+        try {
+            awaitCondition(Duration.ofSeconds(5), () -&gt; !uploadTaskRepo.hasOpenTask(videoId, &quot;low&quot;, 0));
+            awaitCondition(Duration.ofSeconds(5),
+                    () -&gt; transcodeRepo.hasState(videoId, &quot;low&quot;, 0, TranscodeSegmentState.DONE));
+            assertEquals(1, storageClient.uploadAttempts(outputKey));
+            assertArrayEquals(payload, storageClient.uploadedPayload(outputKey));
+            assertFalse(Files.exists(spoolFile), &quot;spool file should be deleted after successful upload&quot;);
+            assertNull(transcodeBus.findPublished(videoId, &quot;low&quot;, 0),
+                    &quot;successful same-instance upload should not republish a transcode task&quot;);
+        } finally {
+            shutdownExecutor(executor);
+            runtime.resetForTests();
+            cleanupProcessingRows(videoId);
+            deleteDirectory(spoolRoot);
+        }
+    }
+
+    @Test
+    void differentInstanceDoesNotClaimRemoteSpoolUploadTask() throws Exception {
+        loadDatabaseConfig();
+        assumeDatabaseReachable();
+
+        String videoId = UUID.randomUUID().toString();
+        seedVideoRecord(videoId, 1, &quot;PROCESSING&quot;);
+
+        TranscodedSegmentStatusRepository transcodeRepo =
+                new TranscodedSegmentStatusRepository(testDs());
+        VideoProcessingRepository videoRepo = new VideoProcessingRepository(testDs());
+        ProcessingUploadTaskRepository uploadTaskRepo =
+                new ProcessingUploadTaskRepository(testDs());
+        ProcessingTaskClaimRepository claimRepo =
+                new ProcessingTaskClaimRepository(testDs());
+
+        TestStatusEventBus statusBus = new TestStatusEventBus();
+        RecordingTranscodeTaskBus transcodeBus = new RecordingTranscodeTaskBus();
+        Path spoolRoot = Files.createTempDirectory(&quot;processing-upload-different-instance-&quot;);
+        Path missingSpoolFile = spoolRoot.resolve(videoId).resolve(&quot;low&quot;).resolve(&quot;output0.ts&quot;);
+
+        String chunkKey = videoId + &quot;/chunks/output0.ts&quot;;
+        String outputKey = videoId + &quot;/processed/low/output0.ts&quot;;
+        uploadTaskRepo.upsertPending(
+                videoId,
+                &quot;same-instance&quot;,
+                &quot;low&quot;,
+                0,
+                chunkKey,
+                outputKey,
+                missingSpoolFile.toString(),
+                123L,
+                0d
+        );
+
+        ProcessingRuntime runtime = new ProcessingRuntime(
+                transcodeRepo,
+                videoRepo,
+                uploadTaskRepo,
+                claimRepo,
+                statusBus,
+                transcodeBus,
+                null,
+                null,
+                spoolRoot,
+                &quot;different-instance&quot;,
+                1_000
+        );
+        UploadingStorageClient storageClient = new UploadingStorageClient();
+        LocalSpoolUploadWorkerPool pool = new LocalSpoolUploadWorkerPool(
+                new TranscodingProfile[]{TranscodingProfile.LOW},
+                runtime
+        );
+
+        var executor = pool.startUploadWorkers(1, 50, 250, storageClient);
+        try {
+            Thread.sleep(500);
+            assertTrue(uploadTaskRepo.hasOpenTask(videoId, &quot;low&quot;, 0),
+                    &quot;different instance should leave the remote-owned upload task alone&quot;);
+            assertNull(uploadTaskRepo.claimNextReady(&quot;different-instance&quot;, 0).orElse(null),
+                    &quot;different instance should not be able to claim a remote-owned spool task&quot;);
+            assertEquals(0, storageClient.totalUploads(),
+                    &quot;different instance without the local spool file should not upload anything&quot;);
+            assertNull(transcodeBus.findPublished(videoId, &quot;low&quot;, 0),
+                    &quot;different instance should not republish a task it does not own&quot;);
+        } finally {
+            shutdownExecutor(executor);
+            runtime.resetForTests();
+            cleanupProcessingRows(videoId);
+            deleteDirectory(spoolRoot);
+        }
+    }
+
+    @Test
+    void transcodeToSpoolContinuesWhenFileExistsCheckFails() throws Exception {
+        assumeFfmpegAvailable();
+
+        String videoId = UUID.randomUUID().toString();
+        String chunkKey = videoId + &quot;/chunks/output0.ts&quot;;
+        Path validChunk = createValidTransportStreamChunk();
+        byte[] validChunkBytes = Files.readAllBytes(validChunk);
+        Files.deleteIfExists(validChunk);
+
+        Path spoolRoot = Files.createTempDirectory(&quot;processing-safe-file-exists-&quot;);
+        FileExistsFailureStorageClient storageClient = new FileExistsFailureStorageClient(chunkKey, validChunkBytes);
+        TranscodingTask task = new TranscodingTask(
+                UUID.randomUUID().toString(),
+                videoId,
+                chunkKey,
+                TranscodingProfile.LOW
+        );
+
+        try {
+            TranscodingTask.CompletedTranscode completed = task.transcodeToSpool(storageClient, spoolRoot);
+
+            assertNotNull(completed, &quot;transcode should continue even when fileExists throws&quot;);
+            assertEquals(1, storageClient.fileExistsAttempts(),
+                    &quot;safeFileExists should still attempt the optimistic existence check&quot;);
+            assertEquals(1, storageClient.downloadAttempts(chunkKey),
+                    &quot;transcoding should proceed to source download after fileExists failure&quot;);
+            assertTrue(Files.exists(completed.localPath()), &quot;transcoded output should be spooled locally&quot;);
+            assertEquals(task.getOutputKey(), completed.outputKey());
+            assertTrue(completed.sizeBytes() &gt; 0, &quot;spooled output should not be empty&quot;);
+        } finally {
+            deleteDirectory(spoolRoot);
+        }
+    }
+
+    @Test
+    void transcodeToSpoolRetriesSourceChunkDownloadUntilMinioRecovers() throws Exception {
+        assumeFfmpegAvailable();
+
+        String videoId = UUID.randomUUID().toString();
+        String chunkKey = videoId + &quot;/chunks/output0.ts&quot;;
+        Path validChunk = createValidTransportStreamChunk();
+        byte[] validChunkBytes = Files.readAllBytes(validChunk);
+        Files.deleteIfExists(validChunk);
+
+        Path spoolRoot = Files.createTempDirectory(&quot;processing-download-retry-&quot;);
+        RecoveringDownloadStorageClient storageClient =
+                new RecoveringDownloadStorageClient(chunkKey, validChunkBytes, 2);
+        TranscodingTask task = new TranscodingTask(
+                UUID.randomUUID().toString(),
+                videoId,
+                chunkKey,
+                TranscodingProfile.LOW
+        );
+
+        try {
+            TranscodingTask.CompletedTranscode completed = task.transcodeToSpool(storageClient, spoolRoot);
+
+            assertNotNull(completed, &quot;transcode should succeed once source download recovers&quot;);
+            assertEquals(3, storageClient.downloadAttempts(chunkKey),
+                    &quot;download should be retried until the recovered attempt succeeds&quot;);
+            assertTrue(Files.exists(completed.localPath()), &quot;recovered download should still produce local spool output&quot;);
+            assertTrue(completed.sizeBytes() &gt; 0, &quot;spooled output should not be empty after retry recovery&quot;);
+        } finally {
+            deleteDirectory(spoolRoot);
+        }
+    }
+
+    @Test
+    void localUploadWorkerRetriesPendingTaskWhenMinioUploadRecovers() throws Exception {
+        loadDatabaseConfig();
+        assumeDatabaseReachable();
+
+        String videoId = UUID.randomUUID().toString();
+        seedVideoRecord(videoId, 1, &quot;PROCESSING&quot;);
+
+        TranscodedSegmentStatusRepository transcodeRepo =
+                new TranscodedSegmentStatusRepository(testDs());
+        VideoProcessingRepository videoRepo = new VideoProcessingRepository(testDs());
+        ProcessingUploadTaskRepository uploadTaskRepo =
+                new ProcessingUploadTaskRepository(testDs());
+        ProcessingTaskClaimRepository claimRepo =
+                new ProcessingTaskClaimRepository(testDs());
+
+        TestStatusEventBus statusBus = new TestStatusEventBus();
+        RecordingTranscodeTaskBus transcodeBus = new RecordingTranscodeTaskBus();
+        Path spoolRoot = Files.createTempDirectory(&quot;processing-upload-retry-&quot;);
+        Path spoolFile = spoolRoot.resolve(videoId).resolve(&quot;low&quot;).resolve(&quot;output0.ts&quot;);
+        Files.createDirectories(spoolFile.getParent());
+        byte[] payload = &quot;processed-segment-retry&quot;.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Files.write(spoolFile, payload);
+
+        String chunkKey = videoId + &quot;/chunks/output0.ts&quot;;
+        String outputKey = videoId + &quot;/processed/low/output0.ts&quot;;
+        uploadTaskRepo.upsertPending(
+                videoId,
+                &quot;upload-retry-instance&quot;,
+                &quot;low&quot;,
+                0,
+                chunkKey,
+                outputKey,
+                spoolFile.toString(),
+                payload.length,
+                0d
+        );
+
+        ProcessingRuntime runtime = new ProcessingRuntime(
+                transcodeRepo,
+                videoRepo,
+                uploadTaskRepo,
+                claimRepo,
+                statusBus,
+                transcodeBus,
+                null,
+                null,
+                spoolRoot,
+                &quot;upload-retry-instance&quot;,
+                1_000
+        );
+        FailThenRecoverUploadingStorageClient storageClient = new FailThenRecoverUploadingStorageClient();
+        LocalSpoolUploadWorkerPool pool = new LocalSpoolUploadWorkerPool(
+                new TranscodingProfile[]{TranscodingProfile.LOW},
+                runtime
+        );
+
+        var executor = pool.startUploadWorkers(1, 50, 250, storageClient);
+        try {
+            assertTrue(storageClient.awaitFirstFailure(5, TimeUnit.SECONDS),
+                    &quot;first local upload attempt should fail while MinIO is unavailable&quot;);
+            awaitCondition(Duration.ofSeconds(5), () -&gt; uploadTaskRepo.hasOpenTask(videoId, &quot;low&quot;, 0));
+            assertTrue(Files.exists(spoolFile), &quot;spool file should be kept after failed upload&quot;);
+            assertEquals(1, storageClient.uploadAttempts(outputKey),
+                    &quot;first upload attempt should have reached storage before failure&quot;);
+
+            storageClient.allowRecovery();
+
+            awaitCondition(Duration.ofSeconds(5), () -&gt; !uploadTaskRepo.hasOpenTask(videoId, &quot;low&quot;, 0));
+            awaitCondition(Duration.ofSeconds(5),
+                    () -&gt; transcodeRepo.hasState(videoId, &quot;low&quot;, 0, TranscodeSegmentState.DONE));
+            assertEquals(2, storageClient.uploadAttempts(outputKey),
+                    &quot;worker should retry the same upload task after resetting it to PENDING&quot;);
+            assertArrayEquals(payload, storageClient.uploadedPayload(outputKey));
+            assertFalse(Files.exists(spoolFile), &quot;spool file should be deleted after recovered upload&quot;);
+        } finally {
+            storageClient.allowRecovery();
+            shutdownExecutor(executor);
+            runtime.resetForTests();
+            cleanupProcessingRows(videoId);
+            deleteDirectory(spoolRoot);
+        }
+    }
+
+    private void loadDatabaseConfig() {
+        Dotenv dotenv = Dotenv.configure().directory(&quot;../&quot;).ignoreIfMissing().load();
+        jdbcUrl = normalizeJdbcUrl(firstNonBlank(System.getenv(&quot;PG_URL&quot;), dotenv.get(&quot;PG_URL&quot;)));
+        username = firstNonBlank(System.getenv(&quot;PG_USER&quot;), dotenv.get(&quot;PG_USER&quot;));
+        password = firstNonBlank(System.getenv(&quot;PG_PASSWORD&quot;), dotenv.get(&quot;PG_PASSWORD&quot;));
+    }
+
+    private void assumeDatabaseReachable() {
+        Assumptions.assumeTrue(jdbcUrl != null &amp;&amp; !jdbcUrl.isBlank(), &quot;PG_URL is not set&quot;);
+        Assumptions.assumeTrue(username != null &amp;&amp; !username.isBlank(), &quot;PG_USER is not set&quot;);
+        try (Connection ignored = DriverManager.getConnection(jdbcUrl, username, password)) {
+            // reachable
+        } catch (SQLException e) {
+            Assumptions.assumeTrue(false, &quot;Skipping integration test because Postgres is not reachable: &quot; + e.getMessage());
+        }
+    }
+
+    private void assumeFfmpegAvailable() {
+        try {
+            Process process = new ProcessBuilder(&quot;ffmpeg&quot;, &quot;-version&quot;)
+                    .redirectErrorStream(true)
+                    .start();
+            int exitCode = process.waitFor();
+            Assumptions.assumeTrue(exitCode == 0, &quot;Skipping integration test because ffmpeg is not available&quot;);
+        } catch (Exception e) {
+            Assumptions.assumeTrue(false, &quot;Skipping integration test because ffmpeg is not available: &quot; + e.getMessage());
+        }
+    }
+
+    private void seedVideoRecord(String videoId, int totalSegments, String status) {
+        String sql = &quot;&quot;&quot;
+                INSERT INTO video_upload (video_id, video_name, total_segments, status, machine_id, container_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (video_id) DO UPDATE
+                SET total_segments = EXCLUDED.total_segments,
+                    status = EXCLUDED.status,
+                    machine_id = EXCLUDED.machine_id,
+                    container_id = EXCLUDED.container_id
+                &quot;&quot;&quot;;
+        try (Connection conn = DriverManager.getConnection(jdbcUrl, username, password);
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setObject(1, UUID.fromString(videoId));
+            ps.setString(2, &quot;Processing Failure Scenario&quot;);
+            ps.setInt(3, totalSegments);
+            ps.setString(4, status);
+            ps.setString(5, &quot;machine-a&quot;);
+            ps.setString(6, &quot;container-a&quot;);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException(&quot;Failed to seed video_upload&quot;, e);
+        }
+    }
+
+    private void cleanupProcessingRows(String videoId) {
+        if (videoId == null || jdbcUrl == null || username == null) {
+            return;
+        }
+        try (Connection conn = DriverManager.getConnection(jdbcUrl, username, password)) {
+            deleteByVideoId(conn, &quot;processing_task_claim&quot;, videoId);
+            deleteByVideoId(conn, &quot;processing_upload_task&quot;, videoId);
+            deleteByVideoId(conn, &quot;transcoded_segment_status&quot;, videoId);
+            deleteByVideoId(conn, &quot;video_upload&quot;, videoId);
+        } catch (SQLException e) {
+            throw new RuntimeException(&quot;Failed to clean up processing integration test data&quot;, e);
+        }
+    }
+
+    private void deleteByVideoId(Connection conn, String tableName, String videoId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(&quot;DELETE FROM &quot; + tableName + &quot; WHERE video_id = ?&quot;)) {
+            ps.setObject(1, UUID.fromString(videoId));
+            ps.executeUpdate();
+        }
+    }
+
+    private void deleteDirectory(Path root) throws IOException {
+        if (root == null || !Files.exists(root)) {
+            return;
+        }
+        try (var walk = Files.walk(root)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(path -&gt; {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                }
+            });
+        }
+    }
+
+    private void awaitCondition(Duration timeout, CheckedBooleanSupplier condition) throws Exception {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (System.nanoTime() &lt; deadline) {
+            if (condition.getAsBoolean()) {
+                return;
+            }
+            Thread.sleep(25);
+        }
+        assertTrue(condition.getAsBoolean(), &quot;Condition was not satisfied within &quot; + timeout);
+    }
+
+    private void shutdownExecutor(ExecutorService executor) throws InterruptedException {
+        executor.shutdownNow();
+        executor.awaitTermination(5, TimeUnit.SECONDS);
+    }
+
+    private TranscodeTaskEvent awaitRepublished(
+            RecordingTranscodeTaskBus bus,
+            String videoId,
+            String profile,
+            int segmentNumber,
+            Duration timeout
+    ) throws Exception {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (System.nanoTime() &lt; deadline) {
+            TranscodeTaskEvent event = bus.findPublished(videoId, profile, segmentNumber);
+            if (event != null) {
+                return event;
+            }
+            Thread.sleep(25);
+        }
+        return bus.findPublished(videoId, profile, segmentNumber);
+    }
+
+    private Path createValidTransportStreamChunk() throws Exception {
+        Path output = Files.createTempFile(&quot;processing-chunk-&quot;, &quot;.ts&quot;);
+        ProcessBuilder pb = new ProcessBuilder(
+                &quot;ffmpeg&quot;,
+                &quot;-f&quot;, &quot;lavfi&quot;,
+                &quot;-i&quot;, &quot;testsrc=duration=6:size=320x240:rate=25&quot;,
+                &quot;-f&quot;, &quot;lavfi&quot;,
+                &quot;-i&quot;, &quot;sine=frequency=1000:duration=6&quot;,
+                &quot;-c:v&quot;, &quot;libx264&quot;,
+                &quot;-pix_fmt&quot;, &quot;yuv420p&quot;,
+                &quot;-g&quot;, &quot;25&quot;,
+                &quot;-keyint_min&quot;, &quot;25&quot;,
+                &quot;-sc_threshold&quot;, &quot;0&quot;,
+                &quot;-c:a&quot;, &quot;aac&quot;,
+                &quot;-f&quot;, &quot;mpegts&quot;,
+                &quot;-shortest&quot;,
+                &quot;-y&quot;,
+                output.toString()
+        );
+        pb.redirectErrorStream(true);
+
+        Process process = pb.start();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+            while (reader.readLine() != null) {
+                // drain
+            }
+        }
+        int exitCode = process.waitFor();
+        if (exitCode != 0) {
+            Files.deleteIfExists(output);
+            throw new RuntimeException(&quot;Failed to create transport stream chunk, exit code: &quot; + exitCode);
+        }
+        return output;
+    }
+
+    private String normalizeJdbcUrl(String url) {
+        if (url == null) {
+            return null;
+        }
+        return url
+                .replace(&quot;jdbc:postgresql://postgres:&quot;, &quot;jdbc:postgresql://localhost:&quot;)
+                .replace(&quot;jdbc:postgresql://host.docker.internal:&quot;, &quot;jdbc:postgresql://localhost:&quot;);
+    }
+
+    private String firstNonBlank(String first, String second) {
+        return first != null &amp;&amp; !first.isBlank() ? first : second;
+    }
+
+    @FunctionalInterface
+    private interface CheckedBooleanSupplier {
+        boolean getAsBoolean() throws Exception;
+    }
+
+    private static final class CountingStorageClient implements ObjectStorageClient {
+        private final String chunkKey;
+        private final byte[] validChunkBytes;
+        private final Map&lt;String, Integer&gt; downloads = new ConcurrentHashMap&lt;&gt;();
+
+        private CountingStorageClient(String chunkKey, byte[] validChunkBytes) {
+            this.chunkKey = chunkKey;
+            this.validChunkBytes = validChunkBytes;
+        }
+
+        @Override
+        public void uploadFile(String key, InputStream data, long size) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public InputStream downloadFile(String key) {
+            downloads.merge(key, 1, Integer::sum);
+            if (!chunkKey.equals(key)) {
+                throw new RuntimeException(&quot;Unexpected chunk key: &quot; + key);
+            }
+            if (downloads.get(key) == 1) {
+                return new ByteArrayInputStream(&quot;not-a-real-ts&quot;.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            return new ByteArrayInputStream(validChunkBytes);
+        }
+
+        @Override
+        public void deleteFile(String key) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean fileExists(String key) {
+            return false;
+        }
+
+        @Override
+        public List&lt;String&gt; listFiles(String prefix) {
+            return chunkKey.startsWith(prefix) ? List.of(chunkKey) : List.of();
+        }
+
+        @Override
+        public void ensureBucketExists() {
+        }
+
+        @Override
+        public String generatePresignedUrl(String key, long durationSeconds) {
+            return &quot;presigned://&quot; + key;
+        }
+
+        private int downloadAttempts(String key) {
+            return downloads.getOrDefault(key, 0);
+        }
+    }
+
+    private static final class FileExistsFailureStorageClient implements ObjectStorageClient {
+        private final String chunkKey;
+        private final byte[] validChunkBytes;
+        private int fileExistsAttempts;
+        private final Map&lt;String, Integer&gt; downloads = new ConcurrentHashMap&lt;&gt;();
+
+        private FileExistsFailureStorageClient(String chunkKey, byte[] validChunkBytes) {
+            this.chunkKey = chunkKey;
+            this.validChunkBytes = validChunkBytes;
+        }
+
+        @Override
+        public void uploadFile(String key, InputStream data, long size) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public InputStream downloadFile(String key) {
+            downloads.merge(key, 1, Integer::sum);
+            if (!chunkKey.equals(key)) {
+                throw new RuntimeException(&quot;Unexpected chunk key: &quot; + key);
+            }
+            return new ByteArrayInputStream(validChunkBytes);
+        }
+
+        @Override
+        public void deleteFile(String key) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean fileExists(String key) {
+            fileExistsAttempts++;
+            throw new RuntimeException(&quot;simulated MinIO outage during fileExists&quot;);
+        }
+
+        @Override
+        public List&lt;String&gt; listFiles(String prefix) {
+            return List.of();
+        }
+
+        @Override
+        public void ensureBucketExists() {
+        }
+
+        @Override
+        public String generatePresignedUrl(String key, long durationSeconds) {
+            return &quot;presigned://&quot; + key;
+        }
+
+        private int fileExistsAttempts() {
+            return fileExistsAttempts;
+        }
+
+        private int downloadAttempts(String key) {
+            return downloads.getOrDefault(key, 0);
+        }
+    }
+
+    private static final class RecoveringDownloadStorageClient implements ObjectStorageClient {
+        private final String chunkKey;
+        private final byte[] validChunkBytes;
+        private final int failuresBeforeSuccess;
+        private final Map&lt;String, Integer&gt; downloads = new ConcurrentHashMap&lt;&gt;();
+
+        private RecoveringDownloadStorageClient(String chunkKey, byte[] validChunkBytes, int failuresBeforeSuccess) {
+            this.chunkKey = chunkKey;
+            this.validChunkBytes = validChunkBytes;
+            this.failuresBeforeSuccess = failuresBeforeSuccess;
+        }
+
+        @Override
+        public void uploadFile(String key, InputStream data, long size) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public InputStream downloadFile(String key) {
+            int attempt = downloads.merge(key, 1, Integer::sum);
+            if (!chunkKey.equals(key)) {
+                throw new RuntimeException(&quot;Unexpected chunk key: &quot; + key);
+            }
+            if (attempt &lt;= failuresBeforeSuccess) {
+                throw new UncheckedIOException(new IOException(
+                        &quot;simulated MinIO outage during download attempt &quot; + attempt));
+            }
+            return new ByteArrayInputStream(validChunkBytes);
+        }
+
+        @Override
+        public void deleteFile(String key) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean fileExists(String key) {
+            return false;
+        }
+
+        @Override
+        public List&lt;String&gt; listFiles(String prefix) {
+            return List.of();
+        }
+
+        @Override
+        public void ensureBucketExists() {
+        }
+
+        @Override
+        public String generatePresignedUrl(String key, long durationSeconds) {
+            return &quot;presigned://&quot; + key;
+        }
+
+        private int downloadAttempts(String key) {
+            return downloads.getOrDefault(key, 0);
+        }
+    }
+
+    private static final class TestStatusEventBus implements StatusEventBus {
+        @Override
+        public void publish(JobEvent event) {
+        }
+
+        @Override
+        public void subscribe(String jobId, JobEventListener listener) {
+        }
+
+        @Override
+        public void unsubscribe(String jobId, JobEventListener listener) {
+        }
+    }
+
+    private static final class RecordingTranscodeTaskBus implements TranscodeTaskBus {
+        private final List&lt;TranscodeTaskEvent&gt; published = new CopyOnWriteArrayList&lt;&gt;();
+
+        @Override
+        public void publish(TranscodeTaskEvent event) {
+            published.add(event);
+        }
+
+        @Override
+        public void subscribe(TranscodeTaskListener listener) {
+        }
+
+        private TranscodeTaskEvent awaitPublished(String videoId, String profile, int segmentNumber, long timeout, TimeUnit unit)
+                throws InterruptedException {
+            long deadline = System.nanoTime() + unit.toNanos(timeout);
+            while (System.nanoTime() &lt; deadline) {
+                Optional&lt;TranscodeTaskEvent&gt; match = published.stream()
+                        .filter(ev -&gt; ev.getJobId().equals(videoId))
+                        .filter(ev -&gt; ev.getProfile().equals(profile))
+                        .filter(ev -&gt; ev.getSegmentNumber() == segmentNumber)
+                        .findFirst();
+                if (match.isPresent()) {
+                    return match.get();
+                }
+                Thread.sleep(25);
+            }
+            return null;
+        }
+
+        private TranscodeTaskEvent findPublished(String videoId, String profile, int segmentNumber) {
+            return published.stream()
+                    .filter(ev -&gt; ev.getJobId().equals(videoId))
+                    .filter(ev -&gt; ev.getProfile().equals(profile))
+                    .filter(ev -&gt; ev.getSegmentNumber() == segmentNumber)
+                    .findFirst()
+                    .orElse(null);
+        }
+    }
+
+    private static final class UploadingStorageClient implements ObjectStorageClient {
+        private final Map&lt;String, byte[]&gt; uploads = new ConcurrentHashMap&lt;&gt;();
+        private final Map&lt;String, Integer&gt; attempts = new ConcurrentHashMap&lt;&gt;();
+
+        @Override
+        public void uploadFile(String key, InputStream data, long size) {
+            attempts.merge(key, 1, Integer::sum);
+            try {
+                uploads.put(key, data.readAllBytes());
+            } catch (IOException e) {
+                throw new RuntimeException(&quot;Failed to read upload payload&quot;, e);
+            }
+        }
+
+        @Override
+        public InputStream downloadFile(String key) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void deleteFile(String key) {
+            uploads.remove(key);
+        }
+
+        @Override
+        public boolean fileExists(String key) {
+            return uploads.containsKey(key);
+        }
+
+        @Override
+        public List&lt;String&gt; listFiles(String prefix) {
+            return uploads.keySet().stream().filter(key -&gt; key.startsWith(prefix)).toList();
+        }
+
+        @Override
+        public void ensureBucketExists() {
+        }
+
+        @Override
+        public String generatePresignedUrl(String key, long durationSeconds) {
+            return &quot;presigned://&quot; + key;
+        }
+
+        private int uploadAttempts(String key) {
+            return attempts.getOrDefault(key, 0);
+        }
+
+        private byte[] uploadedPayload(String key) {
+            return uploads.get(key);
+        }
+
+        private int totalUploads() {
+            return attempts.values().stream().mapToInt(Integer::intValue).sum();
+        }
+    }
+
+    private static final class FailThenRecoverUploadingStorageClient implements ObjectStorageClient {
+        private final Map&lt;String, byte[]&gt; uploads = new ConcurrentHashMap&lt;&gt;();
+        private final Map&lt;String, Integer&gt; attempts = new ConcurrentHashMap&lt;&gt;();
+        private final CountDownLatch firstFailure = new CountDownLatch(1);
+        private final CountDownLatch recoveryGate = new CountDownLatch(1);
+        private volatile boolean failedOnce;
+
+        @Override
+        public void uploadFile(String key, InputStream data, long size) {
+            int attempt = attempts.merge(key, 1, Integer::sum);
+            try {
+                if (!failedOnce) {
+                    failedOnce = true;
+                    data.readAllBytes();
+                    firstFailure.countDown();
+                    throw new RuntimeException(&quot;simulated MinIO outage during spool upload attempt &quot; + attempt);
+                }
+                recoveryGate.await(5, TimeUnit.SECONDS);
+                uploads.put(key, data.readAllBytes());
+            } catch (IOException e) {
+                throw new RuntimeException(&quot;Failed to read upload payload&quot;, e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(&quot;Interrupted while waiting for MinIO recovery&quot;, e);
+            }
+        }
+
+        @Override
+        public InputStream downloadFile(String key) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void deleteFile(String key) {
+            uploads.remove(key);
+        }
+
+        @Override
+        public boolean fileExists(String key) {
+            return uploads.containsKey(key);
+        }
+
+        @Override
+        public List&lt;String&gt; listFiles(String prefix) {
+            return uploads.keySet().stream().filter(key -&gt; key.startsWith(prefix)).toList();
+        }
+
+        @Override
+        public void ensureBucketExists() {
+        }
+
+        @Override
+        public String generatePresignedUrl(String key, long durationSeconds) {
+            return &quot;presigned://&quot; + key;
+        }
+
+        private boolean awaitFirstFailure(long timeout, TimeUnit unit) throws InterruptedException {
+            return firstFailure.await(timeout, unit);
+        }
+
+        private void allowRecovery() {
+            recoveryGate.countDown();
+        }
+
+        private int uploadAttempts(String key) {
+            return attempts.getOrDefault(key, 0);
+        }
+
+        private byte[] uploadedPayload(String key) {
+            return uploads.get(key);
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../index.html">storage-node</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">github</a> / <a href="../index.html">koop</a> / <a href="index.html">storagenode</a> / <span>StorageNodeServerV2Test.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">760 lines · 32.8 KB · <a href="StorageNodeServerV2Test.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.storagenode;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+import com.github.koop.common.messages.Message;
+import com.github.koop.common.metadata.ErasureSetConfiguration;
+import com.github.koop.common.metadata.MemoryFetcher;
+import com.github.koop.common.metadata.MetadataClient;
+import com.github.koop.common.metadata.PartitionSpreadConfiguration;
+import com.github.koop.common.pubsub.MemoryPubSub;
+import com.github.koop.common.pubsub.PubSubClient;
+import com.github.koop.storagenode.db.Database;
+import com.github.koop.storagenode.db.RocksDbStorageStrategy;
+
+import io.javalin.Javalin;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+class StorageNodeServerV2Test {
+
+    private StorageNodeServerV2 server;
+    private HttpClient http;
+    private int port;
+    private Database db;
+    private MetadataClient metadataClient;
+    private PubSubClient pubSubClient;
+    private MemoryFetcher fetcher;
+    private MemoryPubSub pubSub;
+
+    private Javalin ackServer;
+
+    @TempDir
+    Path tempDir;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        RocksDbStorageStrategy strategy = new RocksDbStorageStrategy(tempDir.toAbsolutePath().toString());
+        RocksDbRepairQueue repairQueue = new RocksDbRepairQueue(strategy);
+        db = new Database(strategy);
+        fetcher = new MemoryFetcher();
+        metadataClient = new MetadataClient(fetcher);
+        pubSub = new MemoryPubSub();
+        pubSubClient = new PubSubClient(pubSub);
+        metadataClient.start();
+        pubSubClient.start();
+
+        var emptyEs = new ErasureSetConfiguration();
+        emptyEs.setErasureSets(List.of());
+        var emptyPs = new PartitionSpreadConfiguration();
+        emptyPs.setPartitionSpread(List.of());
+        fetcher.update(emptyEs);
+        fetcher.update(emptyPs);
+
+        ackServer = Javalin.create(config -&gt; {
+            config.startup.showJavalinBanner = false;
+            config.routes.post(&quot;/ack/{requestId}&quot;, ctx -&gt; ctx.status(200));
+        }).start(0);
+
+        server = new StorageNodeServerV2(0, &quot;127.0.0.1&quot;, db, tempDir, metadataClient, pubSubClient, repairQueue);
+        server.start();
+        port = server.port();
+
+        http = HttpClient.newBuilder()
+                .executor(Executors.newVirtualThreadPerTaskExecutor())
+                .build();
+    }
+
+    private InetSocketAddress getDummySender() {
+        return new InetSocketAddress(&quot;127.0.0.1&quot;, ackServer.port());
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        server.stop();
+        db.close();
+        ackServer.stop();
+    }
+
+    private URI storeUri(int partition, String fullKey) {
+        return URI.create(&quot;http://localhost:&quot; + port + &quot;/store/&quot; + partition + &quot;/&quot; + fullKey);
+    }
+
+    private URI storeUriWithReq(int partition, String fullKey, String reqId) {
+        return URI.create(&quot;http://localhost:&quot; + port + &quot;/store/&quot; + partition + &quot;/&quot; + fullKey + &quot;?requestId=&quot; + reqId);
+    }
+
+    private URI storeUriWithVersion(int partition, String fullKey, long version) {
+        return URI.create(&quot;http://localhost:&quot; + port + &quot;/store/&quot; + partition + &quot;/&quot; + fullKey + &quot;?version=&quot; + version);
+    }
+
+    @Test
+    void testPutMissingRequestId() throws Exception {
+        int partition = 1;
+        String fullKey = &quot;test-bucket/missing-reqid&quot;;
+
+        HttpRequest putReq = HttpRequest.newBuilder()
+                .uri(storeUri(partition, fullKey))
+                .PUT(HttpRequest.BodyPublishers.ofString(&quot;Data&quot;))
+                .build();
+
+        HttpResponse&lt;String&gt; putResp = http.send(putReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(400, putResp.statusCode(), &quot;PUT should return 400 when requestId is missing&quot;);
+        assertEquals(&quot;Missing requestId parameter&quot;, putResp.body());
+    }
+
+    @Test
+    void testGetInvalidVersion() throws Exception {
+        int partition = 1;
+        String fullKey = &quot;test-bucket/invalid-version-key&quot;;
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/store/&quot; + partition + &quot;/&quot; + fullKey + &quot;?version=abc&quot;))
+                .GET()
+                .build();
+
+        HttpResponse&lt;String&gt; getResp = http.send(getReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(400, getResp.statusCode(), &quot;GET should return 400 when version is invalid&quot;);
+        assertEquals(&quot;Invalid version parameter&quot;, getResp.body());
+    }
+
+    @Test
+    void testPutUncommittedAndGetNotFound() throws Exception {
+        int partition = 1;
+        String fullKey = &quot;test-bucket/test-key&quot;;
+        byte[] data = &quot;Hello&quot;.getBytes(StandardCharsets.UTF_8);
+
+        HttpRequest putReq = HttpRequest.newBuilder()
+                .uri(storeUriWithReq(partition, fullKey, &quot;req-1&quot;))
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(data))
+                .header(&quot;Content-Type&quot;, &quot;application/octet-stream&quot;)
+                .build();
+
+        HttpResponse&lt;String&gt; putResp = http.send(putReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, putResp.statusCode(), &quot;PUT should succeed&quot;);
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(storeUri(partition, fullKey))
+                .GET()
+                .build();
+
+        HttpResponse&lt;byte[]&gt; getResp = http.send(getReq, HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(404, getResp.statusCode(), &quot;GET should return 404 since it is uncommitted&quot;);
+    }
+
+    @Test
+    void testPutCommitAndGet() throws Exception {
+        int partition = 2;
+        String bucket = &quot;my-bucket&quot;;
+        String key = &quot;test-key&quot;;
+        String fullKey = bucket + &quot;/&quot; + key;
+        String reqId = &quot;req-commit&quot;;
+        long seqNum = 100L;
+        String dataStr = &quot;Commit Data&quot;;
+
+        HttpRequest putReq = HttpRequest.newBuilder()
+                .uri(storeUriWithReq(partition, fullKey, reqId))
+                .PUT(HttpRequest.BodyPublishers.ofString(dataStr))
+                .build();
+        assertEquals(200, http.send(putReq, HttpResponse.BodyHandlers.ofString()).statusCode());
+
+        Message.FileCommitMessage commitMsg = new Message.FileCommitMessage(
+                bucket, key, reqId, getDummySender(), 1024L);
+        server.processSequencerMessage(partition, commitMsg, seqNum);
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(storeUri(partition, fullKey))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; getResp = http.send(getReq, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, getResp.statusCode());
+        assertEquals(dataStr, getResp.body());
+        assertEquals(&quot;100&quot;, getResp.headers().firstValue(&quot;X-Koop-Version&quot;).orElse(&quot;&quot;));
+    }
+
+    @Test
+    void testGetSpecificVersion() throws Exception {
+        int partition = 3;
+        String fullKey = &quot;test-bucket/versioned-key&quot;;
+
+        HttpRequest putReq1 = HttpRequest.newBuilder()
+                .uri(storeUriWithReq(partition, fullKey, &quot;req-v1&quot;))
+                .PUT(HttpRequest.BodyPublishers.ofString(&quot;Version 1&quot;))
+                .build();
+        http.send(putReq1, HttpResponse.BodyHandlers.ofString());
+        db.putItem(fullKey, partition, 10L, &quot;req-v1&quot;, 1024L);
+
+        HttpRequest putReq2 = HttpRequest.newBuilder()
+                .uri(storeUriWithReq(partition, fullKey, &quot;req-v2&quot;))
+                .PUT(HttpRequest.BodyPublishers.ofString(&quot;Version 2&quot;))
+                .build();
+        http.send(putReq2, HttpResponse.BodyHandlers.ofString());
+        db.putItem(fullKey, partition, 20L, &quot;req-v2&quot;, 1024L);
+
+        HttpRequest getV1 = HttpRequest.newBuilder()
+                .uri(storeUriWithVersion(partition, fullKey, 10L))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; respV1 = http.send(getV1, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, respV1.statusCode());
+        assertEquals(&quot;Version 1&quot;, respV1.body());
+
+        HttpRequest getLatest = HttpRequest.newBuilder()
+                .uri(storeUri(partition, fullKey))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; respLatest = http.send(getLatest, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, respLatest.statusCode());
+        assertEquals(&quot;Version 2&quot;, respLatest.body());
+    }
+
+    @Test
+    void testProcessDeleteMessage() throws Exception {
+        int partition = 4;
+        String bucket = &quot;my-bucket&quot;;
+        String key = &quot;del-key&quot;;
+        String fullKey = bucket + &quot;/&quot; + key;
+        String reqId = &quot;req-del-put&quot;;
+
+        http.send(HttpRequest.newBuilder().uri(storeUriWithReq(partition, fullKey, reqId))
+                        .PUT(HttpRequest.BodyPublishers.ofString(&quot;To Be Deleted&quot;)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        server.processSequencerMessage(partition,
+                new Message.FileCommitMessage(bucket, key, reqId, getDummySender(), 1024L), 50L);
+
+        server.processSequencerMessage(partition,
+                new Message.DeleteMessage(bucket, key, &quot;req-delete&quot;, getDummySender()), 51L);
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(storeUri(partition, fullKey))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; getResp = http.send(getReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, getResp.statusCode());
+        assertEquals(&quot;TOMBSTONE&quot;, getResp.headers().firstValue(&quot;X-Koop-Type&quot;).orElse(&quot;&quot;));
+    }
+
+    @Test
+    void testMultipartCommitMessageAndGet() throws Exception {
+        int partition = 5;
+        String bucket = &quot;multi-bucket&quot;;
+        String key = &quot;multi-key&quot;;
+        String fullKey = bucket + &quot;/&quot; + key;
+
+        List&lt;String&gt; chunks = List.of(&quot;chunk1&quot;, &quot;chunk2&quot;);
+        server.processSequencerMessage(partition,
+                new Message.MultipartCommitMessage(bucket, key, &quot;req-multi&quot;, getDummySender(),
+                        chunks, 5000L),
+                200L);
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(storeUri(partition, fullKey))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; getResp = http.send(getReq, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, getResp.statusCode());
+        assertEquals(&quot;application/json&quot;, getResp.headers().firstValue(&quot;Content-Type&quot;).orElse(&quot;&quot;));
+        assertTrue(getResp.body().contains(&quot;chunk1&quot;));
+        assertTrue(getResp.body().contains(&quot;chunk2&quot;));
+    }
+
+    @Test
+    void testProcessSequencerMessageSendsAck() throws Exception {
+        int partition = 1;
+        String bucket = &quot;ack-bucket&quot;;
+        String reqId = &quot;req-ack-123&quot;;
+
+        CountDownLatch ackLatch = new CountDownLatch(1);
+        AtomicReference&lt;String&gt; receivedReqId = new AtomicReference&lt;&gt;();
+
+        Javalin coordinator = Javalin.create(config -&gt; {
+            config.concurrency.useVirtualThreads = true;
+            config.startup.showJavalinBanner = false;
+            config.http.maxRequestSize = 100_000_000L;
+            config.routes.post(&quot;/ack/{requestId}&quot;, ctx -&gt; {
+                receivedReqId.set(ctx.pathParam(&quot;requestId&quot;));
+                ackLatch.countDown();
+                ctx.status(200);
+            });
+        }).start(0);
+
+        int callbackPort = coordinator.port();
+        InetSocketAddress senderAddress = new InetSocketAddress(&quot;127.0.0.1&quot;, callbackPort);
+
+        Message.CreateBucketMessage msg = new Message.CreateBucketMessage(bucket, reqId, senderAddress);
+
+        server.processSequencerMessage(partition, msg, 1L);
+
+        boolean received = ackLatch.await(5, TimeUnit.SECONDS);
+
+        assertTrue(received, &quot;ACK was not received by the callback server within the timeout limit&quot;);
+        assertEquals(reqId, receivedReqId.get(), &quot;ACK should use path parameter for requestId&quot;);
+        coordinator.stop();
+    }
+
+    @Test
+    void testGetCommittedButUnmaterializedRegularFile() throws Exception {
+        int partition = 6;
+        String bucket = &quot;missing-bucket&quot;;
+        String key = &quot;missing-file&quot;;
+        String fullKey = bucket + &quot;/&quot; + key;
+        String reqId = &quot;req-missing-123&quot;;
+
+        server.processSequencerMessage(partition,
+                new Message.FileCommitMessage(bucket, key, reqId, getDummySender(), 1024L), 300L);
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(storeUri(partition, fullKey))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; getResp = http.send(getReq, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(404, getResp.statusCode(),
+                &quot;GET should return 404 when file metadata exists but the physical file is missing from disk&quot;);
+    }
+
+    @Test
+    void testGetCommittedButUnmaterializedMultipartManifest() throws Exception {
+        int partition = 7;
+        String bucket = &quot;missing-multi-bucket&quot;;
+        String key = &quot;missing-multi&quot;;
+        String fullKey = bucket + &quot;/&quot; + key;
+        String reqId = &quot;req-multi-missing&quot;;
+
+        List&lt;String&gt; chunks = List.of(&quot;missing-chunk1&quot;, &quot;missing-chunk2&quot;);
+        server.processSequencerMessage(partition,
+                new Message.MultipartCommitMessage(bucket, key, reqId, getDummySender(), chunks, 5000L), 400L);
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(storeUri(partition, fullKey))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; getResp = http.send(getReq, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, getResp.statusCode(),
+                &quot;GET should return 200 for multipart manifest even if physical chunk files are unmaterialized&quot;);
+        assertEquals(&quot;application/json&quot;, getResp.headers().firstValue(&quot;Content-Type&quot;).orElse(&quot;&quot;));
+        assertTrue(getResp.body().contains(&quot;missing-chunk1&quot;));
+        assertTrue(getResp.body().contains(&quot;missing-chunk2&quot;));
+    }
+
+    @Test
+    void testPostCommitMaterialization() throws Exception {
+        int partition = 8;
+        String bucket = &quot;post-commit-bucket&quot;;
+        String key = &quot;late-file&quot;;
+        String fullKey = bucket + &quot;/&quot; + key;
+        String reqId = &quot;req-late-123&quot;;
+        String dataStr = &quot;Better late than never&quot;;
+
+        server.processSequencerMessage(partition,
+                new Message.FileCommitMessage(bucket, key, reqId, getDummySender(), 1024L), 500L);
+
+        HttpRequest getReq1 = HttpRequest.newBuilder()
+                .uri(storeUri(partition, fullKey))
+                .GET()
+                .build();
+        assertEquals(404, http.send(getReq1, HttpResponse.BodyHandlers.ofString()).statusCode(),
+                &quot;GET should return 404 when committed but not yet materialized&quot;);
+
+        HttpRequest putReq = HttpRequest.newBuilder()
+                .uri(storeUriWithReq(partition, fullKey, reqId))
+                .PUT(HttpRequest.BodyPublishers.ofString(dataStr))
+                .build();
+        assertEquals(200, http.send(putReq, HttpResponse.BodyHandlers.ofString()).statusCode(),
+                &quot;PUT should succeed in materializing the file&quot;);
+
+        HttpRequest getReq2 = HttpRequest.newBuilder()
+                .uri(storeUri(partition, fullKey))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; getResp2 = http.send(getReq2, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, getResp2.statusCode(), &quot;GET should return 200 after the file is materialized&quot;);
+        assertEquals(dataStr, getResp2.body(), &quot;GET should return the correctly materialized data&quot;);
+        assertEquals(&quot;500&quot;, getResp2.headers().firstValue(&quot;X-Koop-Version&quot;).orElse(&quot;&quot;),
+                &quot;The version headers should match the initial sequencer commit&quot;);
+    }
+
+    private URI bucketUri(String bucket) {
+        return URI.create(&quot;http://localhost:&quot; + port + &quot;/bucket/&quot; + bucket);
+    }
+
+    private URI bucketUriWithParams(String bucket, String prefix, Integer maxKeys) {
+        StringBuilder sb = new StringBuilder(&quot;http://localhost:&quot; + port + &quot;/bucket/&quot; + bucket);
+        String sep = &quot;?&quot;;
+        if (prefix != null) { sb.append(sep).append(&quot;prefix=&quot;).append(prefix); sep = &quot;&amp;&quot;; }
+        if (maxKeys != null) { sb.append(sep).append(&quot;maxKeys=&quot;).append(maxKeys); }
+        return URI.create(sb.toString());
+    }
+
+    @Test
+    void testHeadBucket_returnsNotFoundWhenBucketDoesNotExist() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(bucketUri(&quot;no-such-bucket&quot;))
+                .method(&quot;HEAD&quot;, HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse&lt;Void&gt; resp = http.send(req, HttpResponse.BodyHandlers.discarding());
+        assertEquals(404, resp.statusCode(), &quot;HEAD should return 404 for non-existent bucket&quot;);
+    }
+
+    @Test
+    void testHeadBucket_returnsOkAfterBucketCreated() throws Exception {
+        int partition = 10;
+        String bucket = &quot;head-test-bucket&quot;;
+
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(bucket, &quot;req-head-create&quot;, getDummySender()), 600L);
+
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(bucketUri(bucket))
+                .method(&quot;HEAD&quot;, HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse&lt;Void&gt; resp = http.send(req, HttpResponse.BodyHandlers.discarding());
+        assertEquals(200, resp.statusCode(), &quot;HEAD should return 200 after bucket is created&quot;);
+    }
+
+    @Test
+    void testHeadBucket_returnsNotFoundAfterBucketDeleted() throws Exception {
+        int partition = 11;
+        String bucket = &quot;head-delete-bucket&quot;;
+
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(bucket, &quot;req-hd-create&quot;, getDummySender()), 700L);
+        server.processSequencerMessage(partition,
+                new Message.DeleteBucketMessage(bucket, &quot;req-hd-delete&quot;, getDummySender()), 701L);
+
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(bucketUri(bucket))
+                .method(&quot;HEAD&quot;, HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse&lt;Void&gt; resp = http.send(req, HttpResponse.BodyHandlers.discarding());
+        assertEquals(410, resp.statusCode(), &quot;HEAD should return 410 after bucket is deleted&quot;);
+    }
+
+    @Test
+    void testListObjects_returnsEmptyListWhenNoObjects() throws Exception {
+        int partition = 12;
+        String bucket = &quot;empty-list-bucket&quot;;
+
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(bucket, &quot;req-empty-list&quot;, getDummySender()), 800L);
+
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(bucketUri(bucket))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, resp.statusCode());
+        assertEquals(&quot;application/json&quot;, resp.headers().firstValue(&quot;Content-Type&quot;).orElse(&quot;&quot;));
+        assertEquals(&quot;[]&quot;, resp.body().trim());
+    }
+
+    @Test
+    void testListObjects_returnsObjectsInBucket() throws Exception {
+        int partition = 13;
+        String bucket = &quot;list-bucket&quot;;
+        String key1 = &quot;file1.txt&quot;;
+        String key2 = &quot;file2.txt&quot;;
+        String fullKey1 = bucket + &quot;/&quot; + key1;
+        String fullKey2 = bucket + &quot;/&quot; + key2;
+
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(bucket, &quot;req-list-create&quot;, getDummySender()), 899L);
+
+        http.send(HttpRequest.newBuilder()
+                        .uri(storeUriWithReq(partition, fullKey1, &quot;req-list-1&quot;))
+                        .PUT(HttpRequest.BodyPublishers.ofString(&quot;data1&quot;)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        server.processSequencerMessage(partition,
+                new Message.FileCommitMessage(bucket, key1, &quot;req-list-1&quot;, getDummySender(), 1024L), 900L);
+
+        http.send(HttpRequest.newBuilder()
+                        .uri(storeUriWithReq(partition, fullKey2, &quot;req-list-2&quot;))
+                        .PUT(HttpRequest.BodyPublishers.ofString(&quot;data2&quot;)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        server.processSequencerMessage(partition,
+                new Message.FileCommitMessage(bucket, key2, &quot;req-list-2&quot;, getDummySender(), 1024L), 901L);
+
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(bucketUri(bucket))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, resp.statusCode());
+        assertTrue(resp.body().contains(fullKey1), &quot;Response should contain &quot; + fullKey1);
+        assertTrue(resp.body().contains(fullKey2), &quot;Response should contain &quot; + fullKey2);
+    }
+
+    @Test
+    void testListObjects_respectsMaxKeysParam() throws Exception {
+        int partition = 14;
+        String bucket = &quot;maxkeys-bucket&quot;;
+
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(bucket, &quot;req-mk-create&quot;, getDummySender()), 999L);
+
+        for (int i = 1; i &lt;= 3; i++) {
+            String key = &quot;obj&quot; + i;
+            String fullKey = bucket + &quot;/&quot; + key;
+            String reqId = &quot;req-mk-&quot; + i;
+            http.send(HttpRequest.newBuilder()
+                            .uri(storeUriWithReq(partition, fullKey, reqId))
+                            .PUT(HttpRequest.BodyPublishers.ofString(&quot;data&quot; + i)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            server.processSequencerMessage(partition,
+                    new Message.FileCommitMessage(bucket, key, reqId, getDummySender(), 1024L), 1000L + i);
+        }
+
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(bucketUriWithParams(bucket, null, 1))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, resp.statusCode());
+
+        String body = resp.body();
+        long objectCount = body.chars().filter(ch -&gt; ch == &#x27;{&#x27;).count();
+        assertEquals(1, objectCount, &quot;maxKeys=1 should return exactly 1 object, got: &quot; + body);
+    }
+
+    @Test
+    void testListObjects_onlyReturnsObjectsMatchingPrefix() throws Exception {
+        int partition = 15;
+        String bucket = &quot;prefix-bucket&quot;;
+
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(bucket, &quot;req-pf-create&quot;, getDummySender()), 1099L);
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(&quot;other-bucket&quot;, &quot;req-pf-other-create&quot;, getDummySender()), 1098L);
+
+        String fullKey1 = bucket + &quot;/alpha&quot;;
+        String fullKey2 = bucket + &quot;/beta&quot;;
+        String otherKey = &quot;other-bucket/gamma&quot;;
+
+        http.send(HttpRequest.newBuilder()
+                        .uri(storeUriWithReq(partition, fullKey1, &quot;req-pf-1&quot;))
+                        .PUT(HttpRequest.BodyPublishers.ofString(&quot;a&quot;)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        server.processSequencerMessage(partition,
+                new Message.FileCommitMessage(bucket, &quot;alpha&quot;, &quot;req-pf-1&quot;, getDummySender(), 1024L), 1100L);
+
+        http.send(HttpRequest.newBuilder()
+                        .uri(storeUriWithReq(partition, fullKey2, &quot;req-pf-2&quot;))
+                        .PUT(HttpRequest.BodyPublishers.ofString(&quot;b&quot;)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        server.processSequencerMessage(partition,
+                new Message.FileCommitMessage(bucket, &quot;beta&quot;, &quot;req-pf-2&quot;, getDummySender(), 1024L), 1101L);
+
+        http.send(HttpRequest.newBuilder()
+                        .uri(storeUriWithReq(partition, otherKey, &quot;req-pf-3&quot;))
+                        .PUT(HttpRequest.BodyPublishers.ofString(&quot;c&quot;)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        server.processSequencerMessage(partition,
+                new Message.FileCommitMessage(&quot;other-bucket&quot;, &quot;gamma&quot;, &quot;req-pf-3&quot;, getDummySender(), 1024L), 1102L);
+
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(bucketUri(bucket))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, resp.statusCode());
+        assertTrue(resp.body().contains(fullKey1));
+        assertTrue(resp.body().contains(fullKey2));
+        assertFalse(resp.body().contains(otherKey), &quot;Should not include objects from other buckets&quot;);
+    }
+
+    @Test
+    void testListObjects_succeedsWhenBucketMetadataLivesOnAnotherPartition() throws Exception {
+        // The bucket-creation message is published only to the partition that the bucket
+        // name hashes to. A storage node that owns a different partition (which still
+        // owns *objects* in that bucket) never sees CreateBucketMessage and so has no
+        // local record of the bucket. handleListObjects must NOT 404 in that case —
+        // otherwise listing fans out across partitions but only returns objects from the
+        // single SN that happens to own the bucket&#x27;s metadata partition.
+        int objectPartition = 17;
+        String bucket = &quot;cross-partition-bucket&quot;;
+        String key = &quot;only-object.txt&quot;;
+        String fullKey = bucket + &quot;/&quot; + key;
+
+        // Note: NO CreateBucketMessage is processed. Only an object commit on this
+        // partition. This simulates an SN that owns an object partition but not the
+        // bucket&#x27;s metadata partition.
+        http.send(HttpRequest.newBuilder()
+                        .uri(storeUriWithReq(objectPartition, fullKey, &quot;req-xp-1&quot;))
+                        .PUT(HttpRequest.BodyPublishers.ofString(&quot;data&quot;)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        server.processSequencerMessage(objectPartition,
+                new Message.FileCommitMessage(bucket, key, &quot;req-xp-1&quot;, getDummySender(), 1024L), 1300L);
+
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(bucketUri(bucket))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, resp.statusCode(),
+                &quot;Listing must succeed even when this SN never saw the CreateBucketMessage&quot;);
+        assertTrue(resp.body().contains(fullKey),
+                &quot;Listing should return the object stored on this partition, body=&quot; + resp.body());
+    }
+
+    @Test
+    void testListObjects_excludesDeletedObjects() throws Exception {
+        int partition = 16;
+        String bucket = &quot;tombstone-list-bucket&quot;;
+        String key1 = &quot;alive.txt&quot;;
+        String key2 = &quot;deleted.txt&quot;;
+        String fullKey1 = bucket + &quot;/&quot; + key1;
+        String fullKey2 = bucket + &quot;/&quot; + key2;
+
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(bucket, &quot;req-ts-create&quot;, getDummySender()), 1200L);
+
+        http.send(HttpRequest.newBuilder()
+                        .uri(storeUriWithReq(partition, fullKey1, &quot;req-ts-1&quot;))
+                        .PUT(HttpRequest.BodyPublishers.ofString(&quot;data1&quot;)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        server.processSequencerMessage(partition,
+                new Message.FileCommitMessage(bucket, key1, &quot;req-ts-1&quot;, getDummySender(), 1024L), 1201L);
+
+        http.send(HttpRequest.newBuilder()
+                        .uri(storeUriWithReq(partition, fullKey2, &quot;req-ts-2&quot;))
+                        .PUT(HttpRequest.BodyPublishers.ofString(&quot;data2&quot;)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        server.processSequencerMessage(partition,
+                new Message.FileCommitMessage(bucket, key2, &quot;req-ts-2&quot;, getDummySender(), 1024L), 1202L);
+
+        server.processSequencerMessage(partition,
+                new Message.DeleteMessage(bucket, key2, &quot;req-ts-del&quot;, getDummySender()), 1203L);
+
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(bucketUri(bucket))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, resp.statusCode());
+        assertTrue(resp.body().contains(fullKey1), &quot;Living object should still appear in listing&quot;);
+        assertFalse(resp.body().contains(fullKey2),
+                &quot;Deleted (tombstoned) object should NOT appear in listing, but got: &quot; + resp.body());
+    }
+
+    // ===================== GET /buckets =====================
+
+    private URI bucketsUri() {
+        return URI.create(&quot;http://localhost:&quot; + port + &quot;/buckets&quot;);
+    }
+
+    @Test
+    void testGetBuckets_noBuckets_returnsEmptyArray() throws Exception {
+        HttpResponse&lt;String&gt; resp = http.send(
+                HttpRequest.newBuilder().uri(bucketsUri()).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, resp.statusCode());
+        assertEquals(&quot;[]&quot;, resp.body().trim());
+    }
+
+    @Test
+    void testGetBuckets_afterCreateBucket_returnsBucketName() throws Exception {
+        int partition = 20;
+        String bucket = &quot;bucket-list-test&quot;;
+
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(bucket, &quot;req-bl-create&quot;, getDummySender()), 2000L);
+
+        HttpResponse&lt;String&gt; resp = http.send(
+                HttpRequest.newBuilder().uri(bucketsUri()).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, resp.statusCode());
+        assertTrue(resp.body().contains(&quot;\&quot;&quot; + bucket + &quot;\&quot;&quot;),
+                &quot;Response should contain the created bucket name, got: &quot; + resp.body());
+    }
+
+    @Test
+    void testGetBuckets_afterDeleteBucket_doesNotReturnTombstonedBucket() throws Exception {
+        int partition = 21;
+        String bucket = &quot;bucket-to-delete&quot;;
+
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(bucket, &quot;req-bd-create&quot;, getDummySender()), 2100L);
+        server.processSequencerMessage(partition,
+                new Message.DeleteBucketMessage(bucket, &quot;req-bd-delete&quot;, getDummySender()), 2101L);
+
+        HttpResponse&lt;String&gt; resp = http.send(
+                HttpRequest.newBuilder().uri(bucketsUri()).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, resp.statusCode());
+        assertFalse(resp.body().contains(&quot;\&quot;&quot; + bucket + &quot;\&quot;&quot;),
+                &quot;Deleted (tombstoned) bucket should NOT appear in listing, got: &quot; + resp.body());
+    }
+
+    @Test
+    void testGetBuckets_multipleBuckets_returnsAll() throws Exception {
+        int partition = 22;
+        String bucket1 = &quot;bucket-multi-a&quot;;
+        String bucket2 = &quot;bucket-multi-b&quot;;
+        String bucket3 = &quot;bucket-multi-c&quot;;
+
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(bucket1, &quot;req-bm-1&quot;, getDummySender()), 2200L);
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(bucket2, &quot;req-bm-2&quot;, getDummySender()), 2201L);
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(bucket3, &quot;req-bm-3&quot;, getDummySender()), 2202L);
+
+        HttpResponse&lt;String&gt; resp = http.send(
+                HttpRequest.newBuilder().uri(bucketsUri()).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, resp.statusCode());
+        assertTrue(resp.body().contains(&quot;\&quot;&quot; + bucket1 + &quot;\&quot;&quot;), &quot;Should contain &quot; + bucket1);
+        assertTrue(resp.body().contains(&quot;\&quot;&quot; + bucket2 + &quot;\&quot;&quot;), &quot;Should contain &quot; + bucket2);
+        assertTrue(resp.body().contains(&quot;\&quot;&quot; + bucket3 + &quot;\&quot;&quot;), &quot;Should contain &quot; + bucket3);
+    }
+
+    @Test
+    void testGetBuckets_deletedBucketAmongSeveral_onlyReturnsActive() throws Exception {
+        int partition = 23;
+        String kept   = &quot;bucket-kept&quot;;
+        String deleted = &quot;bucket-deleted&quot;;
+
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(kept,    &quot;req-bd2-create-k&quot;, getDummySender()), 2300L);
+        server.processSequencerMessage(partition,
+                new Message.CreateBucketMessage(deleted, &quot;req-bd2-create-d&quot;, getDummySender()), 2301L);
+        server.processSequencerMessage(partition,
+                new Message.DeleteBucketMessage(deleted, &quot;req-bd2-delete&quot;,   getDummySender()), 2302L);
+
+        HttpResponse&lt;String&gt; resp = http.send(
+                HttpRequest.newBuilder().uri(bucketsUri()).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, resp.statusCode());
+        assertTrue(resp.body().contains(&quot;\&quot;&quot; + kept + &quot;\&quot;&quot;),
+                &quot;Active bucket should appear in listing&quot;);
+        assertFalse(resp.body().contains(&quot;\&quot;&quot; + deleted + &quot;\&quot;&quot;),
+                &quot;Deleted bucket should NOT appear in listing&quot;);
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

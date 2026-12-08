@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>TP-HW2-Trade-Processor · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/TP-HW2-Trade-Processor from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="TP-HW2-Trade-Processor · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/TP-HW2-Trade-Processor from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../index.html">TP-HW2-Trade-Processor</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">parallel</a> / <a href="index.html">Impl</a> / <span>BrokerageImpl.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/TP-HW2-Trade-Processor</code>, commit <code>9e5fb01c6427</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">220 lines · 7.8 KB · <a href="BrokerageImpl.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.parallel.Impl;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+
+import edu.yu.parallel.Brokerage;
+import edu.yu.parallel.Portfolio;
+import edu.yu.parallel.Stock;
+import edu.yu.parallel.StockPrices;
+
+public class BrokerageImpl implements Brokerage {
+    private final Map&lt;String, AtomicReference&lt;ClientHoldings&gt;&gt; allClientHoldings;
+    private final Map&lt;String, Integer&gt; stockShares;
+    private final StockPrices stockPrices;
+    private final Map&lt;String, Object&gt; locks;
+
+    /**
+     * Constructor
+     * 
+     * @param stocks      list of Stock objects
+     * @param stockPrices self-updating object with the current price of each stock
+     */
+    public BrokerageImpl(List&lt;Stock&gt; stocks, StockPrices stockPrices) {
+        this.allClientHoldings = new ConcurrentHashMap&lt;&gt;();
+        this.stockShares = new ConcurrentHashMap&lt;&gt;();
+        this.stockPrices = stockPrices;
+
+        // set the available shares for each stock
+        for (var stock : stocks) {
+            stockShares.put(stock.getSymbol(), stock.getShares());
+        }
+
+        // create lock objects for each stock
+        this.locks = new HashMap&lt;&gt;();
+        for (var symbol : stockShares.keySet()) {
+            locks.put(symbol, new Object());
+        }
+    }
+
+    @Override
+    public Portfolio registerClient(String clientId, double initialBalance) {
+        var clientHoldings = new ClientHoldings(initialBalance);
+        var atomicReference = new AtomicReference&lt;&gt;(clientHoldings);
+        var prevReference = allClientHoldings.putIfAbsent(clientId, atomicReference);
+
+        if (prevReference != null) {
+            throw new IllegalArgumentException(&quot;Client already registered&quot;);
+        }
+
+        return clientHoldings.createPortfolio(clientId);
+    }
+
+    @Override
+    public Portfolio getClientPortfolio(String clientId) {
+        // Get the client
+        var clientHoldingsRef = allClientHoldings.get(clientId);
+        if (clientHoldingsRef == null) {
+            throw new IllegalArgumentException(&quot;Client not registered&quot;);
+        }
+
+        return clientHoldingsRef.get().createPortfolio(clientId);
+    }
+
+    @Override
+    public Portfolio buyShares(String clientId, String symbol, int shares) {
+        if (shares &lt;= 0) {
+            throw new IllegalArgumentException(&quot;Shares must be positive&quot;);
+        }
+
+        // Get the current price of the stock
+        double price = stockPrices.getStockPrice(symbol);
+
+        double cost = shares * price;
+
+        var retVal = new AtomicReference&lt;ClientHoldings&gt;();
+
+        allClientHoldings.compute(clientId, (key, atomicReference) -&gt; {
+            if (atomicReference == null) {
+                throw new IllegalArgumentException(&quot;Client not registered&quot;);
+            }
+
+            // Lock on the stock symbol
+            var lock = locks.get(symbol);
+
+            synchronized (lock) {
+                // Check if there are enough shares available
+                int availableShares = stockShares.getOrDefault(symbol, 0);
+                if (availableShares &lt; shares) {
+                    throw new InsufficientSharesException();
+                }
+
+                // Deduct shares
+                stockShares.put(symbol, availableShares - shares);
+                try {
+                    ClientHoldings clientHoldings;
+                    ClientHoldings newClientHoldings;
+                    do {
+                        clientHoldings = atomicReference.get();
+
+                        if (clientHoldings.getAccountBalance() &lt; cost) {
+                            throw new InsufficientFundsException();
+                        }
+
+                        double newBalance = Math.round((clientHoldings.getAccountBalance() - cost) * 100D) / 100D;
+                        var stockPositions = new HashMap&lt;&gt;(clientHoldings.getStockPositions());
+                        stockPositions.merge(symbol, shares, Integer::sum);
+                        newClientHoldings = new ClientHoldings(newBalance, stockPositions);
+
+                    } while (!atomicReference.compareAndSet(clientHoldings, newClientHoldings));
+
+                    retVal.set(newClientHoldings);
+
+                } catch (InsufficientFundsException e) {
+                    // Add shares back to the available shares
+                    stockShares.merge(symbol, shares, Integer::sum);
+                    throw e;
+                }
+            }
+            return atomicReference;
+        });
+        return retVal.get().createPortfolio(clientId);
+    }
+
+    @Override
+    public Portfolio sellShares(String clientId, String symbol, int shares) {
+        if (shares &lt;= 0) {
+            throw new IllegalArgumentException(&quot;Shares must be positive&quot;);
+        }
+
+        // Get the current price of the stock
+        double price = stockPrices.getStockPrice(symbol);
+
+        double cost = shares * price;
+
+        var retVal = new AtomicReference&lt;ClientHoldings&gt;();
+
+        allClientHoldings.compute(clientId, (key, atomicReference) -&gt; {
+            if (atomicReference == null) {
+                throw new IllegalArgumentException(&quot;Client not registered&quot;);
+            }
+
+            // Lock on the stock symbol
+            var lock = locks.get(symbol);
+
+            synchronized (lock) {
+                // Check if there are enough shares available
+                int availableShares = stockShares.getOrDefault(symbol, 0);
+
+                // Deduct shares
+                stockShares.put(symbol, availableShares + shares);
+                try {
+                    ClientHoldings clientHoldings;
+                    ClientHoldings newClientHoldings;
+                    do {
+                        clientHoldings = atomicReference.get();
+
+                        if (clientHoldings.getStockPosition(symbol) &lt; shares) {
+                            throw new InsufficientSharesException();
+                        }
+
+                        double newBalance = Math.round((clientHoldings.getAccountBalance() + cost) * 100D) / 100D;
+                        var stockPositions = new HashMap&lt;&gt;(clientHoldings.getStockPositions());
+                        stockPositions.merge(symbol, -shares, Integer::sum);
+                        newClientHoldings = new ClientHoldings(newBalance, stockPositions);
+
+                    } while (!atomicReference.compareAndSet(clientHoldings, newClientHoldings));
+
+                    retVal.set(newClientHoldings);
+
+                } catch (InsufficientSharesException e) {
+                    // Remove the available shares
+                    stockShares.merge(symbol, -shares, Integer::sum);
+                    throw e;
+                }
+            }
+            return atomicReference;
+        });
+        return retVal.get().createPortfolio(clientId);
+    }
+
+    @Override
+    public Map&lt;String, Double&gt; getStockPrices() {
+        return stockPrices.getStockPrices();
+    }
+
+    private class ClientHoldings {
+        private final double accountBalance;
+        private final Map&lt;String, Integer&gt; stockPositions;
+
+        public ClientHoldings(double accountBalance) {
+            this(accountBalance, Collections.emptyMap());
+        }
+
+        public ClientHoldings(double accountBalance, Map&lt;String, Integer&gt; stockPositions) {
+            this.accountBalance = accountBalance;
+            this.stockPositions = Collections.unmodifiableMap(stockPositions);
+        }
+
+        public double getAccountBalance() {
+            return accountBalance;
+        }
+
+        public Map&lt;String, Integer&gt; getStockPositions() {
+            return stockPositions;
+        }
+
+        public int getStockPosition(String symbol) {
+            return stockPositions.getOrDefault(symbol, 0);
+        }
+
+        public Portfolio createPortfolio(String clientId) {
+            return new PortfolioImpl(clientId, accountBalance, stockPositions);
+        }
+    }
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

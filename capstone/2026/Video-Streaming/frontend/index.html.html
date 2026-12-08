@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="repo-files.html">frontend</a> / <span>index.html</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">198 lines · 7.9 KB · <a href="index.html">View raw file</a></p>
+            <pre class="code-view"><code>&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+  &lt;meta charset=&quot;utf-8&quot; /&gt;
+  &lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot; /&gt;
+  &lt;title&gt;Video Streaming&lt;/title&gt;
+  &lt;link rel=&quot;stylesheet&quot; href=&quot;/app.css&quot; /&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;main class=&quot;app-shell&quot;&gt;
+    &lt;header class=&quot;page-header&quot;&gt;
+      &lt;h1&gt;Video Streaming&lt;/h1&gt;
+    &lt;/header&gt;
+
+    &lt;section class=&quot;panel app-panel&quot;&gt;
+      &lt;div class=&quot;tab-bar&quot; role=&quot;tablist&quot; aria-label=&quot;Application views&quot;&gt;
+        &lt;button id=&quot;uploadTabBtn&quot; class=&quot;tab-button active&quot; type=&quot;button&quot; role=&quot;tab&quot; aria-selected=&quot;true&quot; aria-controls=&quot;uploadTab&quot;&gt;Upload&lt;/button&gt;
+        &lt;button id=&quot;streamTabBtn&quot; class=&quot;tab-button&quot; type=&quot;button&quot; role=&quot;tab&quot; aria-selected=&quot;false&quot; aria-controls=&quot;streamTab&quot;&gt;Stream&lt;/button&gt;
+      &lt;/div&gt;
+
+      &lt;section id=&quot;uploadTab&quot; class=&quot;tab-panel&quot; role=&quot;tabpanel&quot; aria-labelledby=&quot;uploadTabBtn&quot;&gt;
+        &lt;div id=&quot;processingRouteBanner&quot; class=&quot;route-banner hidden&quot;&gt;
+          &lt;span id=&quot;processingRouteLabel&quot;&gt;&lt;/span&gt;
+          &lt;div class=&quot;route-actions&quot;&gt;
+            &lt;button id=&quot;cancelProcessingBtn&quot; class=&quot;cancel-btn hidden&quot; type=&quot;button&quot;&gt;Cancel Processing&lt;/button&gt;
+            &lt;a href=&quot;/&quot; class=&quot;route-link&quot;&gt;Start another upload&lt;/a&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+
+        &lt;div id=&quot;autoscalerStatusBanner&quot; class=&quot;autoscaler-status-banner autoscaler-off&quot; aria-live=&quot;polite&quot;&gt;
+          &lt;span id=&quot;autoscalerStatusText&quot;&gt;Autoscaling: OFF&lt;/span&gt;
+          &lt;button id=&quot;autoscalerToggleBtn&quot; type=&quot;button&quot; class=&quot;autoscaler-toggle-btn secondary&quot; title=&quot;Turn autoscaling on or off&quot;&gt;Turn On&lt;/button&gt;
+        &lt;/div&gt;
+
+        &lt;div class=&quot;controls&quot;&gt;
+          &lt;input id=&quot;videoName&quot; type=&quot;text&quot; placeholder=&quot;Video name&quot; maxlength=&quot;200&quot; /&gt;
+          &lt;label class=&quot;file-picker&quot; for=&quot;fileInput&quot;&gt;
+            &lt;span class=&quot;file-picker-button&quot;&gt;Choose File&lt;/span&gt;
+            &lt;span id=&quot;fileNameLabel&quot; class=&quot;file-picker-label&quot;&gt;No file selected&lt;/span&gt;
+          &lt;/label&gt;
+          &lt;input id=&quot;fileInput&quot; class=&quot;native-file-input&quot; type=&quot;file&quot; accept=&quot;video/*&quot; /&gt;
+          &lt;button id=&quot;uploadBtn&quot; type=&quot;button&quot;&gt;Upload&lt;/button&gt;
+        &lt;/div&gt;
+
+        &lt;div id=&quot;doneMessage&quot; class=&quot;status-banner hidden&quot;&gt;Upload complete.&lt;/div&gt;
+        &lt;section id=&quot;processingRouteState&quot; class=&quot;route-state hidden&quot; aria-live=&quot;polite&quot;&gt;
+          &lt;h2 id=&quot;processingRouteStateTitle&quot;&gt;&lt;/h2&gt;
+          &lt;p id=&quot;processingRouteStateBody&quot;&gt;&lt;/p&gt;
+          &lt;div class=&quot;route-state-actions&quot;&gt;
+            &lt;a href=&quot;/&quot; class=&quot;route-link&quot;&gt;Start another upload&lt;/a&gt;
+            &lt;button id=&quot;processingRouteStateStreamBtn&quot; type=&quot;button&quot; class=&quot;secondary hidden&quot;&gt;Open Stream Library&lt;/button&gt;
+          &lt;/div&gt;
+        &lt;/section&gt;
+
+        &lt;div class=&quot;stage-grid&quot;&gt;
+          &lt;article class=&quot;stage-card&quot; id=&quot;uploadStage&quot;&gt;
+            &lt;div class=&quot;stage-heading&quot;&gt;
+              &lt;span class=&quot;stage-index&quot;&gt;01&lt;/span&gt;
+              &lt;h2&gt;Upload&lt;/h2&gt;
+            &lt;/div&gt;
+            &lt;div class=&quot;progress-block&quot;&gt;
+              &lt;div class=&quot;progress-labels&quot;&gt;
+                &lt;span&gt;Upload&lt;/span&gt;
+                &lt;span id=&quot;uploadPercent&quot;&gt;&lt;/span&gt;
+              &lt;/div&gt;
+              &lt;div class=&quot;progress&quot;&gt;
+                &lt;div id=&quot;uploadBar&quot; class=&quot;bar&quot;&gt;&lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/article&gt;
+
+          &lt;article class=&quot;stage-card&quot; id=&quot;uploadClusterDashboard&quot;&gt;
+            &lt;div class=&quot;stage-heading&quot;&gt;
+              &lt;span class=&quot;stage-index cluster-icon&quot;&gt;⬡&lt;/span&gt;
+              &lt;h2&gt;Cluster&lt;/h2&gt;
+            &lt;/div&gt;
+
+            &lt;div class=&quot;node-grid&quot; id=&quot;uploadNodeGrid&quot; aria-label=&quot;Worker node status on upload page&quot;&gt;
+              &lt;!-- Populated by app.js once NodeStatusEvent arrives --&gt;
+            &lt;/div&gt;
+
+            &lt;p class=&quot;node-grid-legend&quot;&gt;
+              &lt;span class=&quot;node-dot active&quot;&gt;&lt;/span&gt; In Use &amp;nbsp;
+              &lt;span class=&quot;node-dot inactive&quot;&gt;&lt;/span&gt; Not In Use &amp;nbsp;
+              &lt;span class=&quot;node-dot down&quot;&gt;&lt;/span&gt; Node Down
+            &lt;/p&gt;
+          &lt;/article&gt;
+
+          &lt;article class=&quot;stage-card hidden&quot; id=&quot;processingBlock&quot;&gt;
+            &lt;div class=&quot;stage-heading&quot;&gt;
+              &lt;span class=&quot;stage-index&quot;&gt;02&lt;/span&gt;
+              &lt;h2&gt;Source Chunks&lt;/h2&gt;
+            &lt;/div&gt;
+            &lt;div class=&quot;progress-block&quot;&gt;
+              &lt;div class=&quot;progress-labels&quot;&gt;
+                &lt;span&gt;Source Chunks Uploaded&lt;/span&gt;
+                &lt;span id=&quot;processingPercent&quot;&gt;&lt;/span&gt;
+              &lt;/div&gt;
+              &lt;div class=&quot;progress indeterminate&quot; id=&quot;processingTrack&quot;&gt;
+                &lt;div id=&quot;processingBar&quot; class=&quot;bar&quot;&gt;&lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/article&gt;
+
+          &lt;article class=&quot;stage-card hidden&quot; id=&quot;transcodeBlock&quot;&gt;
+            &lt;div class=&quot;stage-heading&quot;&gt;
+              &lt;span class=&quot;stage-index&quot;&gt;03&lt;/span&gt;
+              &lt;h2&gt;Transcode&lt;/h2&gt;
+            &lt;/div&gt;
+
+            &lt;div class=&quot;profile-progress&quot;&gt;
+              &lt;div class=&quot;progress-labels&quot;&gt;
+                &lt;span&gt;Low&lt;/span&gt;
+                &lt;span id=&quot;transcodeLowPercent&quot;&gt;&lt;/span&gt;
+              &lt;/div&gt;
+              &lt;div class=&quot;progress indeterminate&quot; id=&quot;transcodeLowTrack&quot;&gt;
+                &lt;div id=&quot;transcodeLowBar&quot; class=&quot;bar&quot;&gt;&lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+
+            &lt;div class=&quot;profile-progress&quot;&gt;
+              &lt;div class=&quot;progress-labels&quot;&gt;
+                &lt;span&gt;Medium&lt;/span&gt;
+                &lt;span id=&quot;transcodeMediumPercent&quot;&gt;&lt;/span&gt;
+              &lt;/div&gt;
+              &lt;div class=&quot;progress indeterminate&quot; id=&quot;transcodeMediumTrack&quot;&gt;
+                &lt;div id=&quot;transcodeMediumBar&quot; class=&quot;bar&quot;&gt;&lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+
+            &lt;div class=&quot;profile-progress&quot;&gt;
+              &lt;div class=&quot;progress-labels&quot;&gt;
+                &lt;span&gt;High&lt;/span&gt;
+                &lt;span id=&quot;transcodeHighPercent&quot;&gt;&lt;/span&gt;
+              &lt;/div&gt;
+              &lt;div class=&quot;progress indeterminate&quot; id=&quot;transcodeHighTrack&quot;&gt;
+                &lt;div id=&quot;transcodeHighBar&quot; class=&quot;bar&quot;&gt;&lt;/div&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/article&gt;
+
+          &lt;article class=&quot;stage-card hidden&quot; id=&quot;clusterDashboard&quot;&gt;
+            &lt;div class=&quot;stage-heading&quot;&gt;
+              &lt;span class=&quot;stage-index cluster-icon&quot;&gt;⬡&lt;/span&gt;
+              &lt;h2&gt;Cluster&lt;/h2&gt;
+            &lt;/div&gt;
+
+            &lt;div class=&quot;progress-block&quot;&gt;
+              &lt;div class=&quot;progress-labels&quot;&gt;
+                &lt;span&gt;Queue Depth&lt;/span&gt;
+                &lt;span id=&quot;queueDepthLabel&quot;&gt;—&lt;/span&gt;
+              &lt;/div&gt;
+              &lt;div class=&quot;progress&quot; id=&quot;queueDepthTrack&quot;&gt;
+                &lt;div id=&quot;queueDepthBar&quot; class=&quot;bar queue-bar&quot;&gt;&lt;/div&gt;
+              &lt;/div&gt;
+              &lt;div class=&quot;queue-depth-meta&quot;&gt;
+                &lt;span id=&quot;queueDepthScaleLabel&quot;&gt;Scale: 10&lt;/span&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+
+            &lt;div class=&quot;node-grid&quot; id=&quot;nodeGrid&quot; aria-label=&quot;Worker node status&quot;&gt;
+              &lt;!-- Populated by app.js once NodeStatusEvent arrives --&gt;
+            &lt;/div&gt;
+
+            &lt;p class=&quot;node-grid-legend&quot;&gt;
+              &lt;span class=&quot;node-dot active&quot;&gt;&lt;/span&gt; In Use &amp;nbsp;
+              &lt;span class=&quot;node-dot cordoned&quot;&gt;&lt;/span&gt; Not In Use &amp;nbsp;
+              &lt;span class=&quot;node-dot unknown&quot;&gt;&lt;/span&gt; Unknown
+            &lt;/p&gt;
+          &lt;/article&gt;
+        &lt;/div&gt;
+      &lt;/section&gt;
+
+      &lt;section id=&quot;streamTab&quot; class=&quot;tab-panel hidden&quot; role=&quot;tabpanel&quot; aria-labelledby=&quot;streamTabBtn&quot;&gt;
+        &lt;div class=&quot;stream-panel&quot;&gt;
+          &lt;div class=&quot;stream-actions&quot;&gt;
+            &lt;button id=&quot;refreshReadyBtn&quot; type=&quot;button&quot; class=&quot;secondary&quot;&gt;Refresh Library&lt;/button&gt;
+            &lt;button id=&quot;playBtn&quot; type=&quot;button&quot;&gt;Play Selected&lt;/button&gt;
+            &lt;button id=&quot;deleteSelectedBtn&quot; type=&quot;button&quot; class=&quot;danger hidden&quot;&gt;Delete Selected&lt;/button&gt;
+          &lt;/div&gt;
+
+          &lt;video id=&quot;player&quot; class=&quot;hidden&quot; playsinline preload=&quot;metadata&quot;&gt;&lt;/video&gt;
+          &lt;div id=&quot;playerStatus&quot; class=&quot;status-banner hidden&quot;&gt;&lt;/div&gt;
+
+          &lt;ul id=&quot;readyList&quot; class=&quot;ready-list&quot;&gt;&lt;/ul&gt;
+        &lt;/div&gt;
+      &lt;/section&gt;
+    &lt;/section&gt;
+
+    &lt;pre id=&quot;responseBox&quot; class=&quot;hidden&quot;&gt;—&lt;/pre&gt;
+    &lt;pre id=&quot;infoBox&quot; class=&quot;hidden&quot;&gt;—&lt;/pre&gt;
+    &lt;div id=&quot;log&quot; class=&quot;hidden&quot;&gt;&lt;/div&gt;
+  &lt;/main&gt;
+
+  &lt;script src=&quot;https://cdn.jsdelivr.net/npm/hls.js@1.5.18&quot;&gt;&lt;/script&gt;
+  &lt;script src=&quot;/app.js&quot;&gt;&lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

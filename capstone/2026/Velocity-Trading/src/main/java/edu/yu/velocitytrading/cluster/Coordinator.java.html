@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">cluster</a> / <span>Coordinator.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">289 lines · 10.7 KB · <a href="Coordinator.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.cluster;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PreDestroy;
+import org.apache.curator.framework.CuratorFramework;
+import org.apache.curator.framework.recipes.cache.CuratorCache;
+import org.apache.curator.framework.recipes.cache.CuratorCacheListener;
+import org.apache.curator.framework.recipes.leader.LeaderLatchListener;
+import org.apache.zookeeper.CreateMode;
+import org.apache.zookeeper.KeeperException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+
+import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Symbol-to-node assignment engine.
+ *
+ * Dormant on every JVM until leadership is acquired; once leader it:
+ * &lt;ul&gt;
+ *   &lt;li&gt;Seeds the symbol znode from {@code symbols.txt} if empty.&lt;/li&gt;
+ *   &lt;li&gt;Watches {@code /marketmaker/members} (membership churn) and
+ *       {@code /marketmaker/symbols} (operator-driven changes).&lt;/li&gt;
+ *   &lt;li&gt;Debounces triggers, then writes per-node assignment znodes from
+ *       {@link EvenSplitStrategy}.&lt;/li&gt;
+ *   &lt;li&gt;Prunes assignment znodes left behind by departed nodes.&lt;/li&gt;
+ * &lt;/ul&gt;
+ *
+ * Per the deployment design (dedicated leader): the leader writes itself an
+ * empty assignment so it does not market-make while leading. On leadership
+ * loss all watches are torn down, so the JVM can re-enter the worker pool on
+ * the next rebalance from the new leader.
+ */
+@Component
+@Profile(&quot;market-maker-node&quot;)
+public class Coordinator implements ApplicationRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(Coordinator.class);
+    private static final long DEBOUNCE_MS = 200;
+
+    private final CuratorFramework curator;
+    private final ZkPaths paths;
+    private final ClusterNode clusterNode;
+    private final ConfigStore configStore;
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    private final AtomicBoolean leading = new AtomicBoolean(false);
+    private final ScheduledExecutorService scheduler =
+            Executors.newSingleThreadScheduledExecutor(r -&gt; {
+                Thread t = new Thread(r, &quot;cluster-coordinator&quot;);
+                t.setDaemon(true);
+                return t;
+            });
+    private volatile ScheduledFuture&lt;?&gt; pendingRebalance;
+    private volatile Map&lt;String, List&lt;String&gt;&gt; lastAssignment = Map.of();
+    private volatile boolean forceFullWrite = false;
+
+    private CuratorCache symbolsCache;
+    private CuratorCacheListener membersListener;
+    private CuratorCacheListener symbolsListener;
+
+    public Coordinator(CuratorFramework curator,
+                       ZkPaths paths,
+                       ClusterNode clusterNode,
+                       ConfigStore configStore) {
+        this.curator = curator;
+        this.paths = paths;
+        this.clusterNode = clusterNode;
+        this.configStore = configStore;
+    }
+
+    /**
+     * Subscribes to leadership transitions and invokes
+     * {@link #onAcquireLeadership()} if we&#x27;re already leader on startup
+     * (a benign race during boot).
+     */
+    @Override
+    public void run(ApplicationArguments args) {
+        clusterNode.getLeaderLatch().addListener(new LeaderLatchListener() {
+            @Override
+            public void isLeader() {
+                onAcquireLeadership();
+            }
+
+            @Override
+            public void notLeader() {
+                onLoseLeadership();
+            }
+        });
+        if (clusterNode.getLeaderLatch().hasLeadership()) {
+            onAcquireLeadership();
+        }
+    }
+
+    /**
+     * Enter active-leader state: seed symbols if needed, attach watchers,
+     * and schedule the initial rebalance. Idempotent — an {@link AtomicBoolean}
+     * guards against duplicate notifications double-installing watches.
+     */
+    private void onAcquireLeadership() {
+        if (!leading.compareAndSet(false, true)) {
+            return;
+        }
+        log.info(&quot;node {} acquired leadership&quot;, clusterNode.getNodeId());
+
+        lastAssignment = Map.of();
+        forceFullWrite = true;
+
+        try {
+            configStore.seedIfEmpty();
+        } catch (Exception e) {
+            log.error(&quot;failed to seed symbols on leadership acquisition&quot;, e);
+        }
+
+        this.symbolsCache = CuratorCache.build(curator, paths.symbols());
+        this.symbolsListener = (type, oldData, data) -&gt; scheduleRebalance(&quot;symbols change: &quot; + type);
+        this.symbolsCache.listenable().addListener(symbolsListener);
+        this.symbolsCache.start();
+
+        this.membersListener = (type, oldData, data) -&gt; scheduleRebalance(&quot;members change: &quot; + type);
+        clusterNode.getMembersCache().listenable().addListener(membersListener);
+
+        scheduleRebalance(&quot;initial rebalance on leadership acquisition&quot;);
+    }
+
+    /**
+     * Leave leader state: remove watchers, close the symbols cache, cancel
+     * any pending rebalance. Idempotent.
+     */
+    private void onLoseLeadership() {
+        if (!leading.compareAndSet(true, false)) {
+            return;
+        }
+        log.info(&quot;node {} lost leadership&quot;, clusterNode.getNodeId());
+
+        if (symbolsCache != null) {
+            if (symbolsListener != null) {
+                symbolsCache.listenable().removeListener(symbolsListener);
+            }
+            symbolsCache.close();
+            symbolsCache = null;
+            symbolsListener = null;
+        }
+        if (membersListener != null) {
+            clusterNode.getMembersCache().listenable().removeListener(membersListener);
+            membersListener = null;
+        }
+        synchronized (this) {
+            if (pendingRebalance != null) {
+                pendingRebalance.cancel(false);
+                pendingRebalance = null;
+            }
+        }
+        lastAssignment = Map.of();
+    }
+
+    /**
+     * Coalesce a burst of triggers into a single rebalance. Cancels any
+     * pending rebalance and re-schedules {@link #DEBOUNCE_MS} ms out, so a
+     * flurry of events runs the computation only once.
+     *
+     * @param reason trigger description (logged at rebalance time)
+     */
+    private synchronized void scheduleRebalance(String reason) {
+        if (!leading.get()) return;
+        if (pendingRebalance != null) {
+            pendingRebalance.cancel(false);
+        }
+        pendingRebalance = scheduler.schedule(() -&gt; doRebalance(reason), DEBOUNCE_MS, TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Compute and persist the new assignment map. The leader gets an empty
+     * list (dedicated-leader mode); the rest share symbols via
+     * {@link EvenSplitStrategy#split}. Stale znodes are pruned at the end.
+     *
+     * Failures are logged but not propagated, so a transient ZK error
+     * doesn&#x27;t kill the scheduler thread.
+     */
+    private void doRebalance(String reason) {
+        if (!leading.get()) return;
+        try {
+            String leaderId = clusterNode.getNodeId();
+            Set&lt;String&gt; members = clusterNode.getLiveMembers();
+            if (!members.contains(leaderId)) {
+                members = new TreeSet&lt;&gt;(members);
+                members.add(leaderId);
+            }
+            Set&lt;String&gt; workers = new TreeSet&lt;&gt;(members);
+            workers.remove(leaderId);
+            List&lt;String&gt; symbols = configStore.readSymbols();
+
+            Map&lt;String, List&lt;String&gt;&gt; assignments = EvenSplitStrategy.split(workers, symbols);
+
+            log.info(&quot;rebalance ({}): leader={} workers={} symbols={} assignments={}&quot;,
+                    reason, leaderId, workers, symbols, assignments);
+
+            Map&lt;String, List&lt;String&gt;&gt; newAssignment = new HashMap&lt;&gt;(assignments);
+            newAssignment.put(leaderId, List.of());
+
+            boolean fullWrite = forceFullWrite;
+            forceFullWrite = false;
+            Set&lt;String&gt; unchanged = fullWrite
+                    ? Set.of()
+                    : EvenSplitStrategy.unchangedWorkers(lastAssignment, newAssignment);
+            int skipped = 0;
+            for (Map.Entry&lt;String, List&lt;String&gt;&gt; e : newAssignment.entrySet()) {
+                if (unchanged.contains(e.getKey())) {
+                    skipped++;
+                    continue;
+                }
+                writeAssignment(e.getKey(), e.getValue());
+            }
+            if (skipped &gt; 0) {
+                log.debug(&quot;rebalance skipped {} unchanged znodes&quot;, skipped);
+            }
+
+            pruneStaleAssignments(members);
+            lastAssignment = newAssignment;
+        } catch (Exception e) {
+            log.error(&quot;rebalance failed ({})&quot;, reason, e);
+        }
+    }
+
+    /**
+     * Create-or-update the per-node assignment znode.
+     *
+     * @throws Exception on serialization or ZK failure
+     */
+    private void writeAssignment(String nodeId, List&lt;String&gt; symbols) throws Exception {
+        byte[] bytes = mapper.writeValueAsBytes(new ArrayList&lt;&gt;(symbols));
+        String path = paths.assignmentFor(nodeId);
+        if (curator.checkExists().forPath(path) == null) {
+            try {
+                curator.create()
+                        .creatingParentsIfNeeded()
+                        .withMode(CreateMode.PERSISTENT)
+                        .forPath(path, bytes);
+                return;
+            } catch (KeeperException.NodeExistsException ignored) {
+                // fall through to setData
+            }
+        }
+        curator.setData().forPath(path, bytes);
+    }
+
+    /**
+     * Delete assignment znodes whose owner is no longer live. Tolerates
+     * races (e.g. another rebalance deleting the same node).
+     *
+     * @param liveMembers current live members (anything else is stale)
+     * @throws Exception on a non-ignored ZK error
+     */
+    private void pruneStaleAssignments(Set&lt;String&gt; liveMembers) throws Exception {
+        List&lt;String&gt; existing;
+        try {
+            existing = curator.getChildren().forPath(paths.assignments());
+        } catch (KeeperException.NoNodeException e) {
+            return;
+        }
+        Set&lt;String&gt; live = new HashSet&lt;&gt;(liveMembers);
+        for (String id : existing) {
+            if (!live.contains(id)) {
+                try {
+                    curator.delete().forPath(paths.assignmentFor(id));
+                    log.info(&quot;pruned stale assignment znode for dead node {}&quot;, id);
+                } catch (KeeperException.NoNodeException ignored) {
+                    // raced another deletion
+                }
+            }
+        }
+    }
+
+    /** Shutdown hook: relinquish leadership and stop the scheduler. */
+    @PreDestroy
+    public void shutdown() {
+        onLoseLeadership();
+        scheduler.shutdownNow();
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">DistributedSecretsVault</a> / <a href="index.html">docs</a> / <span>scope.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="scope.md">View raw file</a></p>
+            <article class="markdown-body">
+<h2 id="components-you-will-build">Components You Will Build</h2>
+<p>You will build a distributed secrets vault system. It includes running services and a small set of required definitions that make system behavior clear and usable by other systems.</p>
+<hr>
+<h2 id="a-running-components-processes">A. Running Components (Processes)</h2>
+<h3 id="1-secrets-api-service">1. Secrets API Service</h3>
+<p>A long-running HTTP service that accepts requests for creating, updating, retrieving, and deleting secrets.</p>
+<p>It will:</p>
+<ul>
+<li>Accept structured JSON input</li>
+<li>Accept secret <strong>create</strong> requests that establish a new secret</li>
+<li>Reject create requests for secrets that already exist</li>
+<li>Accept secret <strong>update</strong> requests that create a new version of an existing secret</li>
+<li>Reject update requests for secrets that do not exist</li>
+<li>Accept secret retrieval requests for previously stored secrets</li>
+<li>Accept requests to retrieve the version history of a secret</li>
+<li>Repair latest-version shard placement during retrieval when the system can still reconstruct the value but available shards are close to the recovery threshold</li>
+<li>Accept secret <strong>delete</strong> requests that remove enough stored shards to make reconstruction impossible</li>
+<li>Reject delete requests for secrets that do not exist</li>
+<li>Accept <code>.env</code> file content and:</li>
+<li>expand <code>secret(NAME)</code> references by retrieving authoritative secret values</li>
+<li>process <code>enc(NAME)</code> references by creating new secrets and returning <code>secret(NAME)</code></li>
+<li>Fail the entire <code>.env</code> request if any referenced secret already exists or cannot be resolved</li>
+<li>Expose basic health and status endpoints</li>
+</ul>
+<p>The API validates and forwards requests but does not determine secret existence or authoritative state.</p>
+<hr>
+<h3 id="2-secrets-vault-service">2. Secrets Vault Service</h3>
+<p>A long-running service responsible for authoritative storage of secret state.</p>
+<p>It will:</p>
+<ul>
+<li>Validate and persist proposed secret creations</li>
+<li>Validate and persist secret updates as new versions</li>
+<li>Use the same two-phase commit locking flow for create and update operations</li>
+<li>Distinguish write failures by phase: voting phase vs writing phase</li>
+<li>Validate and execute secret deletes using a threshold-based deletion rule</li>
+<li>Maintain a clear distinction between secret existence and secret updates</li>
+<li>Persist multiple versions of its parts of a secret</li>
+<li>Record validity intervals for each secret version</li>
+<li>Shard secret pieces to peer vault instances</li>
+<li>Serve retrieval, history, and delete requests based on authoritative state</li>
+<li>Remain available under partial failure (within range of accepted Shamir's recovery threshold)</li>
+<li>Perform best-effort read repair for latest-version reads when only <code>k</code> or <code>k + repairTriggerBuffer</code> shards are available</li>
+<li>Recover state on restart</li>
+</ul>
+<hr>
+<h2 id="b-required-artifacts-not-processes">B. Required Artifacts (Not Processes)</h2>
+<p>These are not separate running services. They are required artifacts that define what your running system means and how other systems interact with it.</p>
+<h3 id="3-secret-history-and-isolation-model">3. Secret, History, and Isolation Model</h3>
+<p>A shared behavioral model implemented consistently across all components.</p>
+<p>It defines:</p>
+<ul>
+<li>What it means for a secret to exist and be retrievable</li>
+<li>The distinction between secret creation and secret update</li>
+<li>The shared lock/commit flow used by both creation and update</li>
+<li>How secret updates are versioned</li>
+<li>How gateway-attached time metadata is carried into write commits</li>
+<li>How historical secret values are retained</li>
+<li>How secret deletion is defined and when a secret is considered non-reconstructable</li>
+<li>What identifiers are used to reference secrets</li>
+<li>How retries and concurrent requests are handled</li>
+<li>How read repair behaves under concurrent updates and deletes</li>
+<li>What duplicate and <em>not found</em> errors mean</li>
+</ul>
+<p>The model must be documented and observable in practice.</p>
+<hr>
+<h3 id="4-encryption-and-storage-record-definition">4. Encryption and Storage Record Definition</h3>
+<p>A required definition of how secrets are stored durably.</p>
+<p>It defines:</p>
+<ul>
+<li>The stored record fields for each secret version, including metadata and the shard a node is privy to</li>
+<li>Shamir's Secret Keeping behavior:</li>
+<li>A password is separated on a single node into n (configured by user) parts</li>
+<li>The data is sent out to n - 1 other nodes, with 1 piece staying local to the machine that received the request directly</li>
+<li>Read repair behavior:</li>
+<li>Latest-version GET requests that barely meet the reconstruction threshold may re-split the reconstructed value and restore shards for the same version</li>
+<li>Repair does not create a new version and does not apply to historical version reads</li>
+<li>no master key required, any node can take requests to decode</li>
+<li>The rule that plaintext secret bytes are never written to durable storage or passed to other nodes</li>
+</ul>
+<hr>
+<h3 id="5-external-api-contract">5. External API Contract</h3>
+<p>A small, explicit interface describing how clients interact with the system.</p>
+<p>It will:</p>
+<ul>
+<li>Define request and response formats</li>
+<li>Clearly distinguish secret creation from secret update</li>
+<li>Define delete request and response behavior, including threshold-based deletion success criteria</li>
+<li>Specify duplicate and <em>not found</em> error behavior</li>
+<li>Describe durability and replication guarantees</li>
+<li>Describe best-effort read repair when shard availability is degraded but still reconstructable</li>
+<li>Describe secret-keeping and spreading behavior and failure behavior when referenced secrets cannot be resolved</li>
+<li>Describe secret history retrieval semantics, including version ordering and validity timestamps</li>
+<li>Describe <code>.env</code> encryption and expansion semantics, including secret creation and all-or-nothing failure</li>
+<li>Hide internal sharding and coordination mechanics</li>
+</ul>
+<p>The contract exists to decouple system behavior from implementation details.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

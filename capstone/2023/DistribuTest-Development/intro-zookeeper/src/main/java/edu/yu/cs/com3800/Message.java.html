@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../../../../index.html">intro-zookeeper</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">cs</a> / <a href="index.html">com3800</a> / <span>Message.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">239 lines · 9.1 KB · <a href="Message.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.cs.com3800;
+
+import java.nio.ByteBuffer;
+
+public class Message {
+    public enum MessageType {
+        ELECTION, WORK, COMPLETED_WORK, GOSSIP, NEW_LEADER_GETTING_LAST_WORK;
+
+        public char getChar() {
+            switch (this) {
+                case ELECTION:
+                    return &#x27;E&#x27;;
+                case WORK:
+                    return &#x27;W&#x27;;
+                case COMPLETED_WORK:
+                    return &#x27;C&#x27;;
+                case GOSSIP:
+                    return &#x27;G&#x27;;
+                case NEW_LEADER_GETTING_LAST_WORK:
+                    return &#x27;L&#x27;;
+            }
+            return &#x27;z&#x27;;
+        }
+
+        public static MessageType getType(char c) {
+            switch (c) {
+                case &#x27;E&#x27;:
+                    return ELECTION;
+                case &#x27;W&#x27;:
+                    return WORK;
+                case &#x27;C&#x27;:
+                    return COMPLETED_WORK;
+                case &#x27;G&#x27;:
+                    return GOSSIP;
+                case &#x27;L&#x27;:
+                    return NEW_LEADER_GETTING_LAST_WORK;
+            }
+            return null;
+        }
+    }
+
+    private MessageType messageType;
+    private String senderHost;
+    private int senderPort;
+    private String receiverHost;
+    private int receiverPort;
+    private byte[] contents;
+    private byte[] networkPayload;
+    private long requestID = -1;
+    private boolean errorOccurred = false;
+    private String stringRepresentation;
+
+    public Message(MessageType type, byte[] contents, String senderHost, int senderPort, String receiverHost, int receiverPort) {
+        this.contents = contents;
+        this.messageType = type;
+        this.senderHost = senderHost;
+        this.receiverHost = receiverHost;
+        this.senderPort = senderPort;
+        this.receiverPort = receiverPort;
+    }
+
+    public Message(MessageType type, byte[] contents, String senderHost, int senderPort, String receiverHost, int receiverPort, long requestID) {
+        this(type, contents, senderHost, senderPort, receiverHost, receiverPort);
+        this.requestID = requestID;
+        this.getNetworkPayload();
+    }
+
+    public Message(MessageType type, byte[] contents, String senderHost, int senderPort, String receiverHost, int receiverPort, long requestID, boolean errorOccurred) {
+        this(type, contents, senderHost, senderPort, receiverHost, receiverPort);
+        this.requestID = requestID;
+        this.errorOccurred = errorOccurred;
+        this.getNetworkPayload();
+    }
+
+    public long getRequestID() {
+        return this.requestID;
+    }
+
+    public boolean getErrorOccurred(){
+        return this.errorOccurred;
+    }
+
+    public byte[] getMessageContents() {
+        return this.contents;
+    }
+
+    public MessageType getMessageType() {
+        return this.messageType;
+    }
+
+    public String getSenderHost() {
+        return this.senderHost;
+    }
+
+    public int getSenderPort() {
+        return this.senderPort;
+    }
+
+    public String getReceiverHost() {
+        return this.receiverHost;
+    }
+
+    public int getReceiverPort() {
+        return this.receiverPort;
+    }
+
+    public byte[] getNetworkPayload() {
+        if (this.networkPayload != null) {
+            return this.networkPayload;
+        }
+        /*
+        size of buffer =
+        1 char (msg type) = 2 bytes
+        1 long (request ID) = 8 bytes
+        1 byte (error occurred) = 1 byte
+        1 int for send port = 4 bytes
+        1 int to give count of chars in sender host address = 4 bytes
+        1 string of sender host address = length in bytes
+        1 int for send port = 4 bytes
+        1 int to give count of chars in receiver host address = 4 bytes
+        1 string of receiver host address = length in bytes
+        1 int to give count of content length = 4 bytes
+        byte[] of actual message content
+         = 31 + string lengths and content lengths
+         */
+        byte[] senderHostBytes = this.senderHost.getBytes();
+        byte[] receiverHostBytes = this.receiverHost.getBytes();
+        int bufferSize = 31 + senderHostBytes.length + receiverHostBytes.length + this.contents.length;
+        ByteBuffer buffer = ByteBuffer.allocate(bufferSize);
+        buffer.clear();
+        buffer.putChar(this.messageType.getChar());
+        buffer.putLong(this.requestID);
+        byte hasError = this.errorOccurred ? (byte)1 : (byte)0;
+        buffer.put(hasError);
+        buffer.putInt(this.senderPort);
+        buffer.putInt(senderHostBytes.length);
+        buffer.put(senderHostBytes);
+        buffer.putInt(this.receiverPort);
+        buffer.putInt(receiverHostBytes.length);
+        buffer.put(receiverHostBytes);
+        buffer.putInt(this.contents.length);
+        buffer.put(this.contents);
+        buffer.flip();
+        this.networkPayload = buffer.array();
+        return this.networkPayload;
+    }
+
+    /**
+     * create a Message object from the network payload bytes
+     *
+     * @param networkPayload byte[] of the network payload read off of an input stream
+     */
+    public Message(byte[] networkPayload) {
+        this.networkPayload = networkPayload;
+        ByteBuffer buffer = ByteBuffer.wrap(this.networkPayload);
+        buffer.clear();
+        this.messageType = MessageType.getType(buffer.getChar());
+        this.requestID = buffer.getLong();
+        this.errorOccurred = buffer.get() == (byte) 1;
+        this.senderPort = buffer.getInt();
+        //sender host address
+        int hostLength = buffer.getInt(); //address length
+        byte[] hostBytes = new byte[hostLength];
+        buffer.get(hostBytes); //address bytes
+        this.senderHost = new String(hostBytes);
+        this.receiverPort = buffer.getInt();
+        //receiver host address
+        hostLength = buffer.getInt();
+        hostBytes = new byte[hostLength];
+        buffer.get(hostBytes);
+        this.receiverHost = new String(hostBytes);
+        //message contents
+        int messageLength = buffer.getInt(); //content length
+        byte[] messageContents = new byte[messageLength];
+        buffer.get(messageContents); //contents
+        this.contents = messageContents;
+    }
+
+    public String toString(){
+        if(this.stringRepresentation == null){
+            StringBuilder builder = new StringBuilder();
+            builder.append(&quot;Message Type: &quot;);
+            builder.append(getMessageType().name());
+            builder.append(&quot;\nSender Host: &quot;);
+            builder.append(getSenderHost());
+            builder.append(&quot;\nSender port: &quot;);
+            builder.append(getSenderPort());
+            builder.append(&quot;\nReceiver Host: &quot;);
+            builder.append(getReceiverHost());
+            builder.append(&quot;\nReceiver port: &quot;);
+            builder.append(getReceiverPort());
+            builder.append(&quot;\nRequest ID: &quot;);
+            builder.append(getRequestID());
+            builder.append(&quot;\nError Occurred: &quot;);
+            builder.append(getErrorOccurred());
+            builder.append(&quot;\nMessage Contents: \n&quot;);
+            if(getMessageType() == MessageType.ELECTION){
+                ByteBuffer msgBytes = ByteBuffer.wrap(getMessageContents());
+                long leader = msgBytes.getLong();
+                char stateChar = msgBytes.getChar();
+                long senderID = msgBytes.getLong();
+                long peerEpoch = msgBytes.getLong();
+                builder.append(&quot;\tLeader voted for: &quot;);
+                builder.append(leader);
+                builder.append(&quot;\n\tSender server state: &quot;);
+                builder.append(ZooKeeperPeerServer.ServerState.getServerState(stateChar));
+                builder.append(&quot;\n\tSender server ID: &quot;);
+                builder.append(senderID);
+                builder.append(&quot;\n\tSender peer epoch: &quot;);
+                builder.append(peerEpoch);
+            }
+            else if (getMessageType() == MessageType.GOSSIP) {
+                ByteBuffer buffer = ByteBuffer.wrap(getMessageContents());
+                long senderID = buffer.getLong();
+                builder.append(&quot;\nGossip Message Sent From Server-&quot; + String.format(&quot;%03d&quot;, senderID));
+                long targetID = buffer.getLong();
+                builder.append(&quot;\nReceived By Server-&quot; + String.format(&quot;%03d&quot;, targetID));
+                int numberEntries = buffer.getInt();
+                builder.append(&quot;\n -----------------&quot;);
+                builder.append(&quot;\n| ID: | HeartBeat |\n&quot;);
+                for (int i = 0; i &lt; numberEntries &amp;&amp; buffer.remaining() &gt;= 16; i++) {
+                    long id = buffer.getLong();
+                    long hbCount = buffer.getLong();
+                    builder.append(&quot;| &quot;);
+                    builder.append(String.format(&quot;%03d&quot;, id));
+                    builder.append(&quot; | &quot;);
+                    builder.append(String.format(&quot;%09d&quot;, hbCount));
+                    builder.append(&quot; |\n&quot;);
+                }
+                builder.append(&quot; -----------------\n&quot;);
+            }
+            else {
+                builder.append(new String(getMessageContents()));
+            }
+            this.stringRepresentation = builder.toString();
+        }
+        return this.stringRepresentation;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../../../../../index.html">intro-zookeeper</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">cs</a> / <a href="../index.html">com3800</a> / <a href="index.html">stage5</a> / <span>HeartBeatGossipMonitor.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">264 lines · 9.4 KB · <a href="HeartBeatGossipMonitor.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.cs.com3800.stage5;
+
+import java.io.*;
+import java.nio.*;
+import java.util.*;
+import edu.yu.cs.com3800.*;
+import java.util.logging.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import static java.util.logging.Level.*;
+
+public class HeartBeatGossipMonitor extends Thread implements LoggingServer {
+
+	public static final int GOSSIP = 3000;
+	public static final int FAIL = GOSSIP * 10;
+	public static final int CLEANUP = FAIL * 2;
+	public static final int LONG = 8; // long is 8 bytes
+	public static final int INT = 4; // int is 4 bytes
+
+	private final ZooKeeperPeerServerImpl server;
+	private final Long serverID;
+	private final HeartBeatData heartBeat;
+
+	private final Map&lt;Long, HeartBeatData&gt; heartbeatsTable; // Maps id to HeartBeatData
+	private LinkedBlockingQueue&lt;Message&gt; incomingGossipMessages;
+	private LinkedList&lt;GossipMessage&gt; gossipMessages;
+	private Queue&lt;Long&gt; peers;
+	private File gossipMessagesDir;
+	private Logger logger, gossipMessagesReceived;
+
+	private volatile boolean shutdown;
+	private Thread gossipSender;
+
+	public HeartBeatGossipMonitor(ZooKeeperPeerServerImpl server, LinkedBlockingQueue&lt;Message&gt; incomingGossipMessages) throws IOException {
+		this.server = server;
+		this.serverID = server.getServerId();
+		this.incomingGossipMessages = incomingGossipMessages;
+		this.heartbeatsTable = new ConcurrentHashMap&lt;&gt;();
+		this.heartBeat = new HeartBeatData(serverID, new AtomicLong());
+		this.heartbeatsTable.put(serverID, heartBeat);
+		this.gossipMessages = new LinkedList&lt;&gt;();
+		this.setDaemon(true);
+		initLogging();
+		setName(&quot;HeartBeatMonitor-on-port-&quot; + this.server.getUdpPort());
+		randomizePeers();
+		initSender();
+	}
+
+	private void initSender() {
+		this.gossipSender = new Thread(new Runnable() {
+			@Override
+			public void run() {
+				while(!shutdown) {
+					try {
+						Thread.sleep(GOSSIP);
+						gossipTable();
+					} catch (Exception e) {
+						if (!shutdown) logger.warning(Util.getStackTrace(e));
+					}
+				}
+			}
+		});
+	}
+
+	public void shutdown() {
+		this.shutdown = true;
+		this.gossipSender.interrupt();
+		interrupt();
+		this.logger.log(Level.SEVERE,&quot;Shutting down...&quot;);
+	}
+
+	@Override
+	public void run() {
+		this.shutdown = false;
+		logger.info(HeartBeatGossipMonitor.class.getSimpleName() + &quot;-on-server-with-ID-&quot; + server.getServerId() + &quot; starting GOSSIP HeartBeat Protocol...&quot;);
+		this.gossipSender.start();
+			while (!shutdown) {
+				try {
+					receiveGossipMessage();
+				} catch (Exception e) {
+					logger.severe(Util.getStackTrace(e));
+					e.printStackTrace();
+				}
+			}
+		this.logger.log(Level.SEVERE,&quot;Exiting HeartBeatMonitor.run()&quot;);
+		this.logger.log(INFO, &quot;Current HeartBeat Table on Server-&quot; + this.serverID + &quot;\n&quot; + heartBeatsTableToString());
+	}
+
+
+	private void gossipTable() {
+		Long peerID;
+		do {
+			peerID = peers.poll();
+		} while(this.server.isPeerDead(peerID));// &amp;&amp; (!peersIDs.contains(peerID)));
+		byte[] serialized = serialize();
+		logger.info(&quot;Gossiping my table of heartbeats to Server-ID-&quot; + peerID);
+		this.server.sendMessage(Message.MessageType.GOSSIP, serialized, this.server.getPeerByID(peerID));
+		peers.offer(peerID);
+	}
+
+	// 	Serialized HeartBeat Table Contents: ID of Server who sent Gossip Table Data, Number of HeartBeat Data Entries in the Table, serialized HeartBeat Data Entries (ServerID and HeartBeat Counter)
+	private byte[] serialize() {
+		/*
+			Steps to serialize a Collection of Heart Beat Data into a byte[]
+			1. (1 long | 8 bytes) ID of my server -&gt; so receiving server can keep track who sent gossip data
+			2. (1 int | 4 bytes) number of elements in gossip table
+			3. (HeartBeatData serialized (HeartBeatData.SIZE * number elements in gossip table)
+		*/
+
+		Set&lt;HeartBeatData&gt; copy = new HashSet&lt;&gt;();
+		synchronized (heartbeatsTable) {
+			heartBeat.incrementHeartBeat();
+			heartbeatsTable.values().forEach((v) -&gt; copy.add(v.copy()));
+		}
+
+		int size = copy.size();
+		// Long: ID of Sender,
+		// (HeartBeatData.SIZE) my heartbeat data,
+		// (size * HeartBeatData.SIZE) for the remaining heartbeatData entries
+		ByteBuffer buffer = ByteBuffer.allocate(LONG + INT + (size * HeartBeatData.SIZE));
+
+		buffer.putLong(this.serverID); // ID of Server who sent Gossip Table Data - ID
+		buffer.putInt(size); // Number of HeartBeat Data Entries in the Table - N
+
+		copy.forEach(hb -&gt; buffer.put(hb.getBytes()));
+
+		return buffer.array();
+	}
+
+	// process all received Gossip Messages
+	private void receiveGossipMessage() {
+		try {
+			Message m = incomingGossipMessages.poll(100L, TimeUnit.MILLISECONDS);
+			if (m != null) deserialize(m);
+		} catch (InterruptedException e) {}
+		searchForFailedPeers();
+	}
+
+	private void deserialize(Message msg) {
+		/*
+			Steps to deserialize a byte[] into a Collection of Heart Beat Data
+			1. Read (1 long | 8 bytes) ID of my server -&gt; so receiving server can keep track who sent gossip data
+			2. Read (1 int | 4 bytes) number of elements in gossip table = N
+			3. Iterate N times updating my gossip table with deserialize HeartBeatData from gossip message
+		*/
+
+		Map&lt;Long, HeartBeatData&gt; gossipTable = new HashMap&lt;&gt;();
+		String wallClockTime = Util.getDate();
+		ByteBuffer buffer = ByteBuffer.wrap(msg.getMessageContents());
+
+		long senderID = buffer.getLong();
+		logger.info(&quot;Received Gossip Message heartbeats from Server-ID-&quot; + senderID);
+		int numberEntries = buffer.getInt();
+
+		for (int i = 0; i &lt; numberEntries &amp;&amp; buffer.remaining() &gt;= (LONG * 2); i++) {
+			long id = buffer.getLong();
+			long hbCountReceived = buffer.getLong();
+			gossipTable.put(id, new HeartBeatData(id, hbCountReceived, System.currentTimeMillis()));
+		}
+
+		synchronized (heartbeatsTable) {
+			gossipTable.forEach((id,hb) -&gt; {
+				if (id != serverID &amp;&amp; updatedHeartBeat(hb)) logger.log(INFO, (String.format(&quot;% 2d&quot;, this.serverID) + &quot;: updated &quot; + String.format(&quot;%02d&quot;, id) + &quot;&#x27;s heartbeat sequence to &quot; + heartbeatsTable.get(id).getHeartbeatCount() + &quot; based on message from &quot; + String.format(&quot;%02d&quot;, senderID) + &quot; at node time &quot; + hb.getTimeReceived()));
+			});
+		}
+		GossipMessage gossipMessage = new GossipMessage(senderID, this.serverID, gossipTable, wallClockTime);
+		this.gossipMessages.add(gossipMessage);
+		this.gossipMessagesReceived.info(gossipMessage.toString());
+	}
+
+	private boolean updatedHeartBeat(HeartBeatData hb) {
+		long id = hb.getID();
+		long hbReceivedCount = hb.getHeartbeatCount();
+		long timeReceived = hb.getTimeReceived();
+
+		if (!this.server.isPeerDead(id) &amp;&amp; id != serverID) {
+			if (heartbeatsTable.containsKey(id)) {
+				HeartBeatData heartBeatData = heartbeatsTable.get(id); // Get previously saved HeartBeatData Entry for that server.
+				if (timedOut(heartBeatData, timeReceived)) return false;
+				if (hbReceivedCount &gt; heartBeatData.getHeartbeatCount()) { // If the entry for the node previously existed, and I received an updated HeartBeatCount for a node not marked as failed
+					heartBeatData.setHeartbeatCount(hbReceivedCount);
+					heartBeatData.setTimeReceived(timeReceived);
+					return true;
+				}
+			}
+			else {
+				heartbeatsTable.put(id, new HeartBeatData(id, hbReceivedCount, timeReceived));
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private boolean timedOut(HeartBeatData heartBeatData, long timeReceived) {
+		boolean timedOut = false;
+		long id = heartBeatData.getID();
+		if (heartBeatData.hasFailed(timeReceived)) {
+			this.logger.info(&quot;PeerID-&quot; + id + &quot; -- server failed&quot;);
+			this.server.reportFailedPeer(id);
+			timedOut = true;
+		}
+		if (heartBeatData.readyCleanup(timeReceived)) {
+			cleanUp(id);
+			timedOut = true;
+		}
+		return timedOut;
+	}
+
+	private void searchForFailedPeers() {
+		synchronized (heartbeatsTable) {
+			heartbeatsTable.forEach((id,hb) -&gt; { if (id != serverID &amp;&amp; !server.isPeerDead(id)) timedOut(hb, System.currentTimeMillis()); });
+		}
+	}
+
+	private boolean cleanUp(long id) {
+		logger.log(WARNING, (&quot;Clean-up phase: &quot; + String.format(&quot;%02d&quot;, serverID) + &quot;: removed &quot; + String.format(&quot;%02d&quot;, id) + &quot; from its list - server failed&quot;));
+		synchronized (heartbeatsTable) {
+			heartbeatsTable.remove(id);
+		}
+		return false;
+	}
+
+	@Override
+	public Logger getLogger() { return this.logger; }
+
+	protected synchronized LinkedList&lt;GossipMessage&gt; getGossipMessages() { return this.gossipMessages; }
+
+	private void randomizePeers() {
+		List&lt;Long&gt; list = new ArrayList&lt;&gt;(this.server.getPeers().keySet());
+		Collections.shuffle(list);
+		this.peers = new ArrayDeque&lt;&gt;(list);
+	}
+
+	/**
+	 * initialize Logger
+	 */
+	private void initLogging() throws IOException {
+		this.logger = initializeLogging(this.server.getLogFileDir(), HeartBeatGossipMonitor.class.getSimpleName() + &quot;-on-server-with-ID-&quot; + server.getServerId());
+		this.gossipMessagesDir = new File(this.server.getLogFileDir() + File.separator + &quot;GossipMessagesReceived.log&quot;);
+		this.gossipMessagesReceived = initializeLogging(this.server.getLogFileDir(), &quot;GossipMessagesReceived&quot;);
+	}
+
+	protected File getGossipMessagesFile() { return this.gossipMessagesDir; }
+
+	private String heartBeatsTableToString() {
+		StringBuilder sb = new StringBuilder();
+		sb.append(&quot;\n---------------------------&quot;);
+		sb.append(&quot;\n| ID |  HB  |Time Received|&quot;);
+		sb.append(&quot;\n---------------------------\n&quot;);
+		synchronized (heartbeatsTable) {
+			heartbeatsTable.values().forEach((v) -&gt; {
+				sb.append(&quot;|&quot;);
+				sb.append(String.format(&quot;% 4d&quot;, v.getID()));
+				sb.append(&quot;|&quot;);
+				sb.append(String.format(&quot;%06d&quot;, v.getHeartbeatCount()));
+				sb.append(&quot;|&quot;);
+				sb.append(((v.getID() != serverID) ? String.format(&quot;%013d&quot;, v.getTimeReceived()) : &quot;- - - - - - -&quot;));
+				sb.append(&quot;|\n&quot;);
+			});
+		}
+		sb.append(&quot; ------------------\n&quot;);
+		return sb.toString();
+	}
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

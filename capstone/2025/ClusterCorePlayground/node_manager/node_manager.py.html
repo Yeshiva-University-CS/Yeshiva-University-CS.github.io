@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">ClusterCorePlayground</a> / <a href="index.html">node_manager</a> / <span>node_manager.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">516 lines · 19.4 KB · <a href="node_manager.py">View raw file</a></p>
+            <pre class="code-view"><code>import asyncio
+import os
+import socket
+import sys
+import json
+import signal
+import argparse
+import time
+import random
+from typing import Dict, List, Optional, Callable, Any, TypeVar
+
+import httpx
+import psutil
+
+# Import TestStorage from the same directory
+from StorageForNMTest import TestStorage
+from models.configuration import Configuration
+
+# Add current and parent directory to path
+current_dir = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(current_dir)
+parent_dir = os.path.dirname(current_dir)
+sys.path.append(parent_dir)
+
+from fastapi import FastAPI, HTTPException, Body, Depends
+import uvicorn
+from storage_interface.storage_service_wrapper import EtcdStorage, StorageService
+
+# Import existing models
+from models.service import Service
+from models.service_instance import ServiceInstance, Status
+from models.resources import Resources
+from models.container_metrics import Cresources
+
+# Define a generic type for function return
+T = TypeVar(&#x27;T&#x27;)
+
+# Retry decorator with exponential backoff
+def retry_with_backoff(max_retries: int = 5, initial_delay: float = 0.5, max_delay: float = 10.0, backoff_factor: float = 2.0):
+    &quot;&quot;&quot;
+    Retry decorator with exponential backoff for handling transient errors.
+
+    Args:
+        max_retries: Maximum number of retry attempts
+        initial_delay: Initial delay between retries in seconds
+        max_delay: Maximum delay between retries in seconds
+        backoff_factor: Factor by which the delay increases with each retry
+
+    Returns:
+        Decorated function that will retry on exceptions
+    &quot;&quot;&quot;
+    def decorator(func: Callable[..., T]) -&gt; Callable[..., T]:
+        def wrapper(*args, **kwargs) -&gt; T:
+            delay = initial_delay
+            last_exception = None
+
+            for retry in range(max_retries + 1):  # +1 for the initial attempt
+                try:
+                    if retry &gt; 0:
+                        print(f&quot;Retry attempt {retry}/{max_retries} for {func.__name__}&quot;)
+                    return func(*args, **kwargs)
+                except Exception as e:
+                    last_exception = e
+                    if retry == max_retries:
+                        print(f&quot;Max retries ({max_retries}) reached for {func.__name__}&quot;)
+                        raise
+
+                    # Add jitter to avoid thundering herd problem
+                    jitter = random.uniform(0, 0.1 * delay)
+                    sleep_time = min(delay + jitter, max_delay)
+
+                    print(f&quot;Error in {func.__name__}: {e}. Retrying in {sleep_time:.2f} seconds...&quot;)
+                    time.sleep(sleep_time)
+
+                    # Increase delay for next retry
+                    delay = min(delay * backoff_factor, max_delay)
+
+            # This should never be reached due to the raise in the loop
+            raise last_exception
+        return wrapper
+    return decorator
+
+# Create FastAPI app
+app = FastAPI(title=&quot;Node Manager API&quot;)
+storage_client=None
+storage = None  # Will be initialized in initialize_storage
+test=None
+
+async def get_configuration() -&gt; Configuration:
+    config_url = f&quot;http://{control_plane_ip}/getConfiguration&quot;
+    print(f&quot;Fetching configuration from {config_url}&quot;)
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(config_url)
+            response.raise_for_status()
+            config_data = response.json()
+            print(f&quot;Configuration fetched successfully: {config_data}&quot;)
+            return Configuration.from_dict(config_data)
+    except httpx.HTTPStatusError as e:
+        print(f&quot;Error fetching configuration: {e}&quot;)
+        sys.exit(1)
+
+def get_storage_client() -&gt; StorageService:
+    &quot;&quot;&quot;Get or initialize storage client&quot;&quot;&quot;
+    global storage_client
+    global etcd_port
+    global test
+
+    if storage_client is not None:
+        return storage_client
+
+    # EtcdStorage constructor already handles connection
+    if test:
+        # Use TestStorage for testing
+        storage_client = TestStorage(host=&quot;127.0.0.1&quot;, port=2379)
+        print(&quot;Using TestStorage for testing&quot;)
+        return storage_client
+
+    print(f&quot;Connecting to etcd at {control_plane_ip}:{etcd_port}&quot;)
+
+    # Create a new etcd client with connection
+    try:
+        storage_client = EtcdStorage(host=control_plane_ip, port=etcd_port)
+        # Test the connection
+        storage_client.get(&quot;/test-connection-key&quot;)
+        print(&quot;Successfully connected to etcd&quot;)
+        return storage_client
+    except Exception as e:
+        print(f&quot;Warning: Initial connection to etcd failed: {e}&quot;)
+        print(&quot;Creating client anyway - operations will be retried with backoff&quot;)
+        # Create the client anyway, operations will be retried
+        storage_client = EtcdStorage(host=control_plane_ip, port=etcd_port)
+        return storage_client
+
+
+
+
+def get_system_specs():
+    cpu_count = psutil.cpu_count(logical=True)
+    ram = psutil.virtual_memory().total // (1024 ** 3)  # Convert bytes to GB
+    disk = psutil.disk_usage(&#x27;/&#x27;).total // (1024 ** 3)  # Convert bytes to GB
+
+    return Resources.from_dict({
+        &quot;cpu&quot;: cpu_count,
+        &quot;ram&quot;: ram,
+        &quot;disk&quot;: disk
+    })
+
+
+@retry_with_backoff(max_retries=5, initial_delay=1.0, max_delay=15.0)
+def register_worker_with_storage(worker_name: str, specs: Resources, resources: Resources) -&gt; bool:
+    &quot;&quot;&quot;
+    Register worker with storage with retry logic.
+
+    Args:
+        worker_name: Name of the worker node
+        specs: System specifications
+        resources: Current resource usage
+
+    Returns:
+        bool: True if successful
+
+    Raises:
+        Exception: If all retries fail
+    &quot;&quot;&quot;
+    global storage
+    storage.register_worker(worker_name, specs, resources)
+    print(f&quot;Worker node {worker_name} registered with storage&quot;)
+    return True
+
+# Initialize storage and register with it
+def initialize_storage(worker_name: str):
+    &quot;&quot;&quot;Initialize storage connection and register worker&quot;&quot;&quot;
+    global storage
+    try:
+        # Get storage client
+        storage = get_storage_client()
+
+        # Create a resources object for current usage with 0 for each value
+        values = {
+            &quot;cpu&quot;: 0,
+            &quot;ram&quot;: 0,
+            &quot;disk&quot;: 0
+        }
+        resources = Resources.from_dict(values)
+
+        # Register worker with storage using retry logic
+        try:
+            register_worker_with_storage(worker_name, get_system_specs(), resources)
+        except Exception as e:
+            print(f&quot;Warning: Failed to register worker after all retries: {e}&quot;)
+            # Continue execution even if registration fails
+            # The worker will try to register again on the next restart
+
+        return True
+    except Exception as e:
+        print(f&quot;Error initializing storage: {e}&quot;)
+        return False
+
+
+
+# API endpoints
+@app.post(&quot;/services/deploy&quot;)
+async def deploy_service(service_instance: ServiceInstance):
+    &quot;&quot;&quot;Deploy a service&quot;&quot;&quot;
+    unique_id = service_instance.get_unique_id
+    if not storage:
+        raise HTTPException(status_code=500, detail=&quot;Storage not initialized&quot;)
+
+    print(f&quot;Requesting deploy for service instance: {service_instance.get_unique_id}&quot;)
+    #send request to pod manager to deploy service with pm_port/deploy
+    try:
+        # Send request to pod manager to deploy service
+        url = f&quot;http://{worker_ip}:{pm_port}/deploy&quot;
+        print(url)
+        async with httpx.AsyncClient() as client:
+            response = await client.post(url, json=service_instance.model_dump())
+            response.raise_for_status()
+
+        print(f&quot;Deploy request sent successfully for service instance: {unique_id}&quot;)
+
+        # Update the status from DEPLOY_REQUESTED to DEPLOYED with retry logic
+        try:
+            update_service_status(worker_name, unique_id, Status.DEPLOYED, Status.DEPLOY_REQUESTED)
+        except Exception as e:
+            print(f&quot;Warning: Failed to update status after deployment: {e}&quot;)
+            # Continue execution even if status update fails
+
+        return {&quot;status&quot;: &quot;success&quot;, &quot;message&quot;: f&quot;Service instance {unique_id} deploy request sent successfully&quot;}
+    except httpx.HTTPStatusError as e:
+        error_msg = f&quot;Error sending deploy request for service instance {unique_id}: {e}&quot;
+        print(error_msg)
+        raise HTTPException(status_code=500, detail=error_msg)
+    except Exception as e:
+        error_msg = f&quot;Error processing deploy request for service instance {unique_id}: {e}&quot;
+        print(error_msg)
+        raise HTTPException(status_code=500, detail=error_msg)
+
+
+@app.post(&quot;/services/start&quot;)
+async def start_service(service_instance: ServiceInstance):
+    &quot;&quot;&quot;Start a service&quot;&quot;&quot;
+    unique_id = service_instance.get_unique_id
+    if not storage:
+        raise HTTPException(status_code=500, detail=&quot;Storage not initialized&quot;)
+
+    print(f&quot;Requesting start for service instance: {service_instance.get_unique_id}&quot;)
+
+    try:
+        # Send request to pod manager to start service
+        url = f&quot;http://{worker_ip}:{pm_port}/start&quot;
+        async with httpx.AsyncClient() as client:
+            response = await client.post(url, json=service_instance.model_dump())
+            response.raise_for_status()
+
+        print(f&quot;Start request sent successfully for service instance: {unique_id}&quot;)
+
+        # Update the status from START_REQUESTED to STARTED with retry logic
+        try:
+            update_service_status(worker_name, unique_id, Status.STARTED, Status.START_REQUESTED)
+        except Exception as e:
+            print(f&quot;Warning: Failed to update status after starting service: {e}&quot;)
+            # Continue execution even if status update fails
+
+        return {&quot;status&quot;: &quot;success&quot;, &quot;message&quot;: f&quot;Service instance {unique_id} start request sent successfully&quot;}
+    except httpx.HTTPStatusError as e:
+        error_msg = f&quot;Error sending start request for service instance {unique_id}: {e}&quot;
+        print(error_msg)
+        raise HTTPException(status_code=500, detail=error_msg)
+    except Exception as e:
+        error_msg = f&quot;Error processing start request for service instance {unique_id}: {e}&quot;
+        print(error_msg)
+        raise HTTPException(status_code=500, detail=error_msg)
+
+@app.post(&quot;/services/stop&quot;)
+async def stop_service(service_instance: ServiceInstance):
+    &quot;&quot;&quot;Stop a service&quot;&quot;&quot;
+    unique_id = service_instance.get_unique_id
+    if not storage:
+        raise HTTPException(status_code=500, detail=&quot;Storage not initialized&quot;)
+
+    print(f&quot;Requesting stop for service instance: {service_instance.get_unique_id}&quot;)
+
+    try:
+        # Send request to pod manager to stop service
+        url = f&quot;http://{worker_ip}:{pm_port}/stop&quot;
+        async with httpx.AsyncClient() as client:
+            response = await client.post(url, json=service_instance.model_dump())
+            response.raise_for_status()
+
+        print(f&quot;Stop request sent successfully for service instance: {unique_id}&quot;)
+
+        # Update the status from STOP_REQUESTED to STOPPED with retry logic
+        try:
+            update_service_status(worker_name, unique_id, Status.STOPPED, Status.STOP_REQUESTED)
+        except Exception as e:
+            print(f&quot;Warning: Failed to update status after stopping service: {e}&quot;)
+            # Continue execution even if status update fails
+
+        return {&quot;status&quot;: &quot;success&quot;, &quot;message&quot;: f&quot;Service instance {unique_id} stop request sent successfully&quot;}
+    except httpx.HTTPStatusError as e:
+        error_msg = f&quot;Error sending stop request for service instance {unique_id}: {e}&quot;
+        print(error_msg)
+        raise HTTPException(status_code=500, detail=error_msg)
+    except Exception as e:
+        error_msg = f&quot;Error processing stop request for service instance {unique_id}: {e}&quot;
+        print(error_msg)
+        raise HTTPException(status_code=500, detail=error_msg)
+
+@retry_with_backoff(max_retries=5, initial_delay=1.0, max_delay=15.0)
+def update_service_status(worker_name: str, service_instance_id: str, new_status: Status, old_status: Status) -&gt; bool:
+    &quot;&quot;&quot;
+    Update the status of a service instance with retry logic.
+
+    Args:
+        worker_name: Name of the worker node
+        service_instance_id: ID of the service instance
+        new_status: New status to set
+        old_status: Current status
+
+    Returns:
+        bool: True if successful
+
+    Raises:
+        Exception: If all retries fail
+    &quot;&quot;&quot;
+    global storage
+    print(f&quot;Updating status for service instance: {service_instance_id} from {old_status} to {new_status}&quot;)
+    storage.change_status(worker_name, service_instance_id, new_status, old_status)
+    print(f&quot;Status updated successfully for service instance: {service_instance_id}&quot;)
+    return True
+
+@app.post(&quot;/services/change_status/{service_instance_id}&quot;)
+async def change_status(service_instance_id: str, old_status: Status, new_status: Status):
+    &quot;&quot;&quot;Change the status of a service instance&quot;&quot;&quot;
+    if not storage:
+        raise HTTPException(status_code=500, detail=&quot;Storage not initialized&quot;)
+
+    try:
+        print(f&quot;Requesting status change for service instance: {service_instance_id} from {old_status} to {new_status}&quot;)
+
+        # Update the status with retry logic
+        update_service_status(worker_name, service_instance_id, new_status, old_status)
+
+        # If deployment failed, notify the API gateway
+        if new_status == Status.DEPLOYMENT_FAILED:
+            url = f&quot;http://{api_gateway}/api/services/deployment_failed/{service_instance_id}&quot;
+            async with httpx.AsyncClient() as client:
+                response = await client.post(url)
+                response.raise_for_status()
+            print(f&quot;Deployment failed notification sent for: {service_instance_id}&quot;)
+
+        return {&quot;status&quot;: &quot;success&quot;, &quot;message&quot;: f&quot;Status changed from {old_status} to {new_status}&quot;}
+    except Exception as e:
+        error_msg = f&quot;Error changing status for service instance {service_instance_id}: {e}&quot;
+        print(error_msg)
+        # Return success even if we couldn&#x27;t update the status after all retries
+        # This prevents the API from failing when etcd is temporarily unavailable
+        return {&quot;status&quot;: &quot;warning&quot;, &quot;message&quot;: f&quot;Operation completed but status update may have failed: {e}&quot;}
+
+@app.post(&quot;/services/reschedule&quot;)
+async def reschedule_service(service_instance: ServiceInstance):
+    try:
+        transaction = storage.reschedule_service(service_instance, worker_name)
+        status_value = service_instance.get_status.value.lower()
+        if status_value in [&#x27;deployed&#x27;, &#x27;deploy_requested&#x27;]:
+            action = &#x27;deploy&#x27;
+        elif status_value in [&#x27;started&#x27;, &#x27;start_requested&#x27;]:
+            action = &#x27;start&#x27;
+        elif status_value in [&#x27;stopped&#x27;, &#x27;stop_requested&#x27;]:
+            action = &#x27;stop&#x27;
+        url = f&quot;http://{worker_ip}:{pm_port}/{action}&quot;
+        async with httpx.AsyncClient() as client:
+            response = await client.post(url, json=service_instance.model_dump())
+            response.raise_for_status()
+
+        # Execute the transaction
+        success, _ = storage.client.transaction(
+            compare=[],  # No preconditions
+            success=transaction,
+            failure=[]
+        )
+        print(f&quot;Reschedule request sent successfully for service instance: {service_instance.get_unique_id}&quot;)
+        return {&quot;status&quot;: &quot;success&quot;, &quot;message&quot;: f&quot;Service instance {service_instance.get_unique_id} reschedule request sent successfully&quot;}
+    except httpx.HTTPStatusError as e:
+        error_msg = f&quot;Error sending reschedule request for service instance {service_instance.get_unique_id}: {e}&quot;
+        print(error_msg)
+        raise HTTPException(status_code=500, detail=error_msg)
+    except Exception as e:
+        error_msg = f&quot;Error processing reschedule request for service instance {service_instance.get_unique_id}: {e}&quot;
+        print(error_msg)
+        raise HTTPException(status_code=500, detail=error_msg)
+
+
+# Add this code right after the other API endpoints, before the signal_handler function
+
+@app.get(&quot;/healthy&quot;)
+async def health_check():
+    &quot;&quot;&quot;
+    Health check endpoint to verify the service is running.
+    
+    Returns:
+        dict: Status information including storage connectivity, worker details, and system resources
+    &quot;&quot;&quot;
+    try:
+        # Check if storage is initialized
+        storage_status = &quot;connected&quot; if storage else &quot;not connected&quot;
+        
+        # Get current system resources
+        current_resources = get_system_specs()
+        
+        # Return health information
+        return {
+            &quot;status&quot;: &quot;healthy&quot;,
+            &quot;worker_name&quot;: worker_name,
+            &quot;worker_ip&quot;: worker_ip,
+            &quot;storage_status&quot;: storage_status,
+            &quot;etcd_connection&quot;: f&quot;{control_plane_ip}:{etcd_port}&quot;,
+            &quot;pod_manager&quot;: f&quot;{worker_ip}:{pm_port}&quot;,
+            &quot;system_resources&quot;: current_resources.model_dump(),
+            &quot;timestamp&quot;: time.time()
+        }
+    except Exception as e:
+        error_msg = f&quot;Health check failed: {e}&quot;
+        print(error_msg)
+        raise HTTPException(status_code=500, detail=error_msg)
+
+@app.post(&quot;/services/metrics&quot;)
+async def update_service_metrics(metrics: Dict[str, Dict[str, float]] = Body(...)):
+    &quot;&quot;&quot;
+    Update service metrics in storage
+    
+    Expected payload format:
+    {
+        &quot;service_name-node_id-replica_number&quot;: {
+            &quot;cpu&quot;: float,
+            &quot;ram&quot;: float,
+            &quot;disk&quot;: float
+        }
+    }
+    
+    Example:
+    {
+        &quot;amazon-node4-1&quot;: {
+            &quot;cpu&quot;: 0.35,
+            &quot;ram&quot;: 0.02,
+            &quot;disk&quot;: 0.0
+        }
+    }
+    &quot;&quot;&quot;
+    if not storage:
+        raise HTTPException(status_code=500, detail=&quot;Storage not initialized&quot;)
+    
+    print(f&quot;Received metrics request with data: {metrics}&quot;)
+    
+    try:
+        for service_id, resource_data in metrics.items():
+            print(f&quot;Processing metrics for {service_id}: {resource_data}&quot;)
+            
+            # Pass the raw dict directly to put_container_metric
+            # The function will create a Cresources object internally
+            storage.put_container_metric(service_id, resource_data)
+            
+        return {&quot;status&quot;: &quot;success&quot;, &quot;message&quot;: f&quot;Updated metrics for {len(metrics)} services&quot;}
+    except ValueError as e:
+        error_msg = f&quot;Validation error: {str(e)}&quot;
+        print(error_msg)
+        raise HTTPException(status_code=400, detail=error_msg)
+    except Exception as e:
+        error_msg = f&quot;Error updating service metrics: {str(e)}&quot;
+        print(error_msg)
+        raise HTTPException(status_code=500, detail=error_msg)
+
+def signal_handler(sig, frame):
+    &quot;&quot;&quot;Handle termination signals&quot;&quot;&quot;
+    print(&quot;Received termination signal, shutting down...&quot;)
+    sys.exit(0)
+
+if __name__ == &quot;__main__&quot;:
+    resources=get_system_specs()
+    # Register signal handlers for graceful shutdown
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
+
+    # test=os.environ.get(&quot;Test&quot;)
+    test = False
+    control_plane_ip = os.environ.get(&quot;ControlPlaneIP&quot;)
+    # get configuration object
+    config = asyncio.run(get_configuration())
+
+    worker_name = os.environ.get(&quot;WorkerName&quot;)
+    print(f&quot;Machine Name: {worker_name}&quot;)
+
+    for worker in config.get_workers:
+        if worker.get_name == worker_name:
+            worker_ip = worker.get_ip
+            break
+
+    service_to_port = config.service_to_port
+    pm_port = service_to_port[&quot;pod_manager&quot;]
+    etcd_port = service_to_port[&quot;etcd&quot;]
+    api_gateway = f&quot;{control_plane_ip}&quot;
+    worker_ips = {worker.get_name: worker.get_ip for worker in config.get_workers}
+    print(f&quot;Worker Name: {worker_name}&quot;)
+    print(f&quot;Pod Manager Port: {pm_port}&quot;)
+    print(f&quot;Etcd Port: {etcd_port}&quot;)
+    print(f&quot;API Gateway: {api_gateway}&quot;)
+
+    # Initialize storage
+    if not initialize_storage(worker_name):
+        print(&quot;Failed to initialize storage&quot;)
+        sys.exit(1)
+
+    print(f&quot;worker node {worker_name} running at http://0.0.0.0:80&quot;)
+    # Start the FastAPI server
+    uvicorn.run(app, host=&quot;0.0.0.0&quot;, port=80)
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

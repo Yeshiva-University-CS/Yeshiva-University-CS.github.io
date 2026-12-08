@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">ha</a> / <span>ServiceRegistry.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">182 lines · 7.1 KB · <a href="ServiceRegistry.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.ha;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.curator.framework.CuratorFramework;
+import org.apache.curator.framework.recipes.cache.ChildData;
+import org.apache.curator.framework.recipes.cache.CuratorCache;
+import org.apache.zookeeper.CreateMode;
+import org.apache.zookeeper.KeeperException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
+
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Zookeeper-backed service discovery for the current leader of a given service.
+ *
+ * &lt;p&gt;Two sides to this:
+ * &lt;ul&gt;
+ *   &lt;li&gt;&lt;b&gt;Publishing&lt;/b&gt; ({@link #publishEndpoint}) — called by a replica when it
+ *       wins leader election. Creates an ephemeral node at
+ *       {@code /mm/endpoints/&lt;service&gt;} with its address. The node disappears
+ *       automatically if the replica&#x27;s ZK session dies.&lt;/li&gt;
+ *   &lt;li&gt;&lt;b&gt;Consuming&lt;/b&gt; ({@link #getLeaderAddress}) — called by any client. Uses
+ *       a {@link CuratorCache} to watch the endpoint path and keep a local cache
+ *       current; lookup is non-blocking.&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+public class ServiceRegistry implements DisposableBean {
+
+    private static final Logger log = LoggerFactory.getLogger(ServiceRegistry.class);
+    private static final String ENDPOINT_BASE_PATH = &quot;/mm/endpoints&quot;;
+
+    private final CuratorFramework curator;
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    // service-name -&gt; cache of its endpoint node
+    private final ConcurrentHashMap&lt;String, CuratorCache&gt; caches = new ConcurrentHashMap&lt;&gt;();
+    // service-name -&gt; last known leader address
+    private final ConcurrentHashMap&lt;String, Endpoint&gt; leaders = new ConcurrentHashMap&lt;&gt;();
+
+    public ServiceRegistry(CuratorFramework curator) {
+        this.curator = curator;
+    }
+
+    /**
+     * Called by the leader replica (from {@code onLeaderAcquired}) to advertise itself.
+     * The node is ephemeral — if this JVM dies or loses ZK session, the entry vanishes
+     * and the next leader will publish theirs.
+     */
+    public void publishEndpoint(String serviceName, String host, int httpPort, int rsocketPort) {
+        String path = ENDPOINT_BASE_PATH + &quot;/&quot; + serviceName;
+        try {
+            Endpoint ep = new Endpoint(host, httpPort, rsocketPort);
+            byte[] payload = mapper.writeValueAsBytes(ep);
+
+            // Ensure parent exists
+            try {
+                curator.create().creatingParentsIfNeeded().forPath(ENDPOINT_BASE_PATH);
+            } catch (KeeperException.NodeExistsException ignored) {}
+
+            // Delete any stale entry first (e.g. previous leader in same JVM lifecycle)
+            try {
+                curator.delete().forPath(path);
+            } catch (KeeperException.NoNodeException ignored) {}
+
+            curator.create()
+                   .withMode(CreateMode.EPHEMERAL)
+                   .forPath(path, payload);
+
+            log.warn(&quot;[{}] published leader endpoint {}:{} (rsocket={})&quot;,
+                    serviceName, host, httpPort, rsocketPort);
+        } catch (Exception e) {
+            log.error(&quot;[{}] failed to publish endpoint&quot;, serviceName, e);
+        }
+    }
+
+    /**
+     * Called from {@code onLeaderLost}. Not strictly required — the ephemeral node will
+     * vanish anyway when the session closes — but it speeds up failover visibility.
+     */
+    public void unpublishEndpoint(String serviceName) {
+        String path = ENDPOINT_BASE_PATH + &quot;/&quot; + serviceName;
+        try {
+            curator.delete().forPath(path);
+            log.info(&quot;[{}] unpublished leader endpoint&quot;, serviceName);
+        } catch (KeeperException.NoNodeException ignored) {
+        } catch (Exception e) {
+            log.warn(&quot;[{}] failed to unpublish endpoint: {}&quot;, serviceName, e.getMessage());
+        }
+    }
+
+    /**
+     * Look up the current leader of {@code serviceName}. Uses a cached watcher
+     * so this is cheap (no ZK round trip per call after the first).
+     *
+     * @return present if a leader is currently registered, empty otherwise
+     */
+    public Optional&lt;Endpoint&gt; getLeaderAddress(String serviceName) {
+        ensureWatching(serviceName);
+        return Optional.ofNullable(leaders.get(serviceName));
+    }
+
+    private void ensureWatching(String serviceName) {
+        caches.computeIfAbsent(serviceName, s -&gt; {
+            String path = ENDPOINT_BASE_PATH + &quot;/&quot; + s;
+            CuratorCache cache = CuratorCache.build(curator, path);
+
+            cache.listenable().addListener((type, oldData, newData) -&gt; {
+                switch (type) {
+                    case NODE_CREATED:
+                    case NODE_CHANGED:
+                        Endpoint ep = parse(newData);
+                        if (ep != null) {
+                            leaders.put(s, ep);
+                            log.info(&quot;[{}] leader endpoint updated -&gt; {}&quot;, s, ep);
+                        }
+                        break;
+                    case NODE_DELETED:
+                        leaders.remove(s);
+                        log.warn(&quot;[{}] leader endpoint removed — no leader currently&quot;, s);
+                        break;
+                }
+            });
+            cache.start();
+
+            // CuratorCache.start() returns before the initial sync from ZK
+            // completes, so the very first call to getLeaderAddress would see
+            // an empty map even when a leader has been published for a long
+            // time. Prime the cache synchronously here so first-call lookups
+            // are correct; the listener above keeps things current after that.
+            try {
+                byte[] data = curator.getData().forPath(path);
+                Endpoint ep = mapper.readValue(data, Endpoint.class);
+                leaders.put(s, ep);
+                log.info(&quot;[{}] primed leader endpoint from ZK -&gt; {}&quot;, s, ep);
+            } catch (org.apache.zookeeper.KeeperException.NoNodeException e) {
+                // No leader yet — the listener will populate when one publishes.
+            } catch (Exception e) {
+                log.warn(&quot;[{}] failed to prime leader endpoint from ZK: {}&quot;, s, e.toString());
+            }
+            return cache;
+        });
+    }
+
+    private Endpoint parse(ChildData data) {
+        if (data == null || data.getData() == null) return null;
+        try {
+            return mapper.readValue(data.getData(), Endpoint.class);
+        } catch (Exception e) {
+            log.error(&quot;failed to parse endpoint payload&quot;, e);
+            return null;
+        }
+    }
+
+    @Override
+    public void destroy() {
+        caches.values().forEach(CuratorCache::close);
+        caches.clear();
+    }
+
+    /** Endpoint record published to ZK. Public fields for Jackson. */
+    public static class Endpoint {
+        public String host;
+        public int httpPort;
+        public int rsocketPort;
+
+        public Endpoint() {}
+
+        public Endpoint(String host, int httpPort, int rsocketPort) {
+            this.host = host;
+            this.httpPort = httpPort;
+            this.rsocketPort = rsocketPort;
+        }
+
+        @Override
+        public String toString() {
+            return host + &quot;:&quot; + httpPort + &quot; (rsocket=&quot; + rsocketPort + &quot;)&quot;;
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">processing-service</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">processing</a> / <a href="index.html">runtime</a> / <span>ProcessingRuntime.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">714 lines · 29.6 KB · <a href="ProcessingRuntime.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.processing.runtime;
+
+import com.distributed26.videostreaming.processing.AbrManifestService;
+import com.distributed26.videostreaming.processing.TranscodingProfile;
+import com.distributed26.videostreaming.processing.TranscodingTask;
+import com.distributed26.videostreaming.processing.TranscodingTask.CompletedTranscode;
+import com.distributed26.videostreaming.processing.db.ProcessingUploadTaskRepository;
+import com.distributed26.videostreaming.processing.db.ProcessingTaskClaimRepository;
+import com.distributed26.videostreaming.processing.db.TranscodedSegmentStatusRepository;
+import com.distributed26.videostreaming.processing.db.VideoProcessingRepository;
+import com.distributed26.videostreaming.shared.jobs.Status;
+import com.distributed26.videostreaming.shared.jobs.Worker;
+import com.distributed26.videostreaming.shared.jobs.WorkerStatus;
+import com.distributed26.videostreaming.shared.storage.ObjectStorageClient;
+import com.distributed26.videostreaming.shared.upload.FailedVideoRegistry;
+import com.distributed26.videostreaming.shared.upload.StatusEventBus;
+import com.distributed26.videostreaming.shared.upload.TranscodeTaskBus;
+import com.distributed26.videostreaming.shared.upload.events.JobEvent;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeProgressEvent;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeSegmentState;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeTaskEvent;
+import com.distributed26.videostreaming.shared.upload.events.UploadFailedEvent;
+import com.distributed26.videostreaming.shared.upload.events.UploadMetaEvent;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+public final class ProcessingRuntime {
+    private static final Logger LOGGER = LogManager.getLogger(ProcessingRuntime.class);
+    private static final java.util.regex.Pattern SEGMENT_NUMBER_PATTERN = java.util.regex.Pattern.compile(&quot;(\\d+)&quot;);
+    private static final long DEFAULT_CLAIM_STALE_MILLIS = 10_000L;
+    private final Set&lt;String&gt; manifestsInFlight = ConcurrentHashMap.newKeySet();
+
+    private TranscodedSegmentStatusRepository transcodeStatusRepository;
+    private VideoProcessingRepository videoProcessingRepository;
+    private ProcessingUploadTaskRepository processingUploadTaskRepository;
+    private ProcessingTaskClaimRepository processingTaskClaimRepository;
+    private StatusEventBus statusBus;
+    private TranscodeTaskBus transcodeTaskBusRef;
+    private AbrManifestService manifestServiceRef;
+    private ExecutorService manifestExecutorRef;
+    private Path localUploadSpoolRoot;
+    private FailedVideoRegistry failedVideoRegistry;
+    private final String processorInstanceId;
+    private final long claimStaleMillis;
+    private final ScheduledExecutorService claimHeartbeatExecutor;
+
+    public ProcessingRuntime(
+            TranscodedSegmentStatusRepository transcodeStatusRepository,
+            VideoProcessingRepository videoProcessingRepository,
+            ProcessingUploadTaskRepository processingUploadTaskRepository,
+            ProcessingTaskClaimRepository processingTaskClaimRepository,
+            StatusEventBus statusBus,
+            TranscodeTaskBus transcodeTaskBus,
+            AbrManifestService manifestService,
+            ExecutorService manifestExecutor,
+            Path localUploadSpoolRoot,
+            String processorInstanceId
+    ) {
+        this(
+                transcodeStatusRepository,
+                videoProcessingRepository,
+                processingUploadTaskRepository,
+                processingTaskClaimRepository,
+                statusBus,
+                transcodeTaskBus,
+                manifestService,
+                manifestExecutor,
+                localUploadSpoolRoot,
+                processorInstanceId,
+                DEFAULT_CLAIM_STALE_MILLIS
+        );
+    }
+
+    public ProcessingRuntime(
+            TranscodedSegmentStatusRepository transcodeStatusRepository,
+            VideoProcessingRepository videoProcessingRepository,
+            ProcessingUploadTaskRepository processingUploadTaskRepository,
+            ProcessingTaskClaimRepository processingTaskClaimRepository,
+            StatusEventBus statusBus,
+            TranscodeTaskBus transcodeTaskBus,
+            AbrManifestService manifestService,
+            ExecutorService manifestExecutor,
+            Path localUploadSpoolRoot,
+            String processorInstanceId,
+            long claimStaleMillis
+    ) {
+        this.transcodeStatusRepository = transcodeStatusRepository;
+        this.videoProcessingRepository = videoProcessingRepository;
+        this.processingUploadTaskRepository = processingUploadTaskRepository;
+        this.processingTaskClaimRepository = processingTaskClaimRepository;
+        this.statusBus = statusBus;
+        this.transcodeTaskBusRef = transcodeTaskBus;
+        this.manifestServiceRef = manifestService;
+        this.manifestExecutorRef = manifestExecutor;
+        this.localUploadSpoolRoot = localUploadSpoolRoot;
+        this.failedVideoRegistry = new FailedVideoRegistry();
+        this.processorInstanceId = processorInstanceId;
+        this.claimStaleMillis = Math.max(0L, claimStaleMillis);
+        this.claimHeartbeatExecutor = Executors.newSingleThreadScheduledExecutor(r -&gt; {
+            Thread thread = new Thread(r, &quot;processing-claim-heartbeat&quot;);
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    public void resetForTests() {
+        manifestsInFlight.clear();
+        transcodeStatusRepository = null;
+        videoProcessingRepository = null;
+        processingUploadTaskRepository = null;
+        processingTaskClaimRepository = null;
+        statusBus = null;
+        transcodeTaskBusRef = null;
+        manifestServiceRef = null;
+        manifestExecutorRef = null;
+        localUploadSpoolRoot = null;
+        failedVideoRegistry = new FailedVideoRegistry();
+        claimHeartbeatExecutor.shutdownNow();
+    }
+
+    public void setTranscodeStatusRepository(TranscodedSegmentStatusRepository repository) {
+        transcodeStatusRepository = repository;
+    }
+
+    public void setProcessingUploadTaskRepository(ProcessingUploadTaskRepository repository) {
+        processingUploadTaskRepository = repository;
+    }
+
+    public void setProcessingTaskClaimRepository(ProcessingTaskClaimRepository repository) {
+        processingTaskClaimRepository = repository;
+    }
+
+    public void setVideoProcessingRepository(VideoProcessingRepository repository) {
+        videoProcessingRepository = repository;
+    }
+
+    public void setStatusBus(StatusEventBus bus) {
+        statusBus = bus;
+    }
+
+    public void setTranscodeTaskBusRef(TranscodeTaskBus bus) {
+        transcodeTaskBusRef = bus;
+    }
+
+    public void setManifestServiceRef(AbrManifestService manifestService) {
+        manifestServiceRef = manifestService;
+    }
+
+    public void setManifestExecutorRef(ExecutorService manifestExecutor) {
+        manifestExecutorRef = manifestExecutor;
+    }
+
+    public void setLocalUploadSpoolRoot(Path spoolRoot) {
+        localUploadSpoolRoot = spoolRoot;
+    }
+
+    public void onStatusEvent(JobEvent event) {
+        String videoId = event.getJobId();
+        if (event instanceof UploadFailedEvent failed) {
+            markVideoFailed(failed.getJobId());
+            LOGGER.info(&quot;Marked videoId={} cancelled from failure event reason={}&quot;, failed.getJobId(), failed.getReason());
+        }
+        if (isVideoFailed(videoId)) {
+            LOGGER.info(&quot;Ignoring status event for failed videoId={} type={}&quot;,
+                    videoId, event.getClass().getSimpleName());
+            return;
+        }
+
+        if (event instanceof UploadMetaEvent meta) {
+            if (manifestServiceRef == null || manifestExecutorRef == null) {
+                LOGGER.warn(&quot;Ignoring UploadMetaEvent for videoId={} because manifest generator is not configured&quot;, videoId);
+                return;
+            }
+            LOGGER.info(&quot;UploadMetaEvent: videoId={} totalSegments={} (tasks already in flight)&quot;,
+                    videoId, meta.getTotalSegments());
+            if (meta.getTotalSegments() &gt; 0 &amp;&amp; areAllProfilesDone(videoId, meta.getTotalSegments())) {
+                scheduleManifestGeneration(videoId, meta.getTotalSegments());
+            } else {
+                LOGGER.info(&quot;Deferring manifest generation until all profiles are DONE for videoId={}&quot;, videoId);
+            }
+            return;
+        }
+        if (event instanceof TranscodeProgressEvent || event instanceof UploadFailedEvent || event instanceof TranscodeTaskEvent) {
+            LOGGER.debug(&quot;Ignoring non-manifest status event in processing pipeline: type={}&quot;,
+                    event.getClass().getSimpleName());
+        }
+    }
+
+    public TranscodingTask onTranscodeTaskEvent(TranscodeTaskEvent taskEvent, TranscodingProfile[] profiles) {
+        String videoId = taskEvent.getJobId();
+        if (isVideoFailed(videoId)) {
+            LOGGER.info(&quot;Skipping transcode task for failed videoId={} profile={} chunk={}&quot;,
+                    videoId, taskEvent.getProfile(), taskEvent.getChunkKey());
+            return null;
+        }
+        String chunkKey = taskEvent.getChunkKey();
+        int segmentNumber = taskEvent.getSegmentNumber();
+        if (chunkKey == null || !chunkKey.contains(&quot;/chunks/&quot;) || !chunkKey.endsWith(&quot;.ts&quot;)) {
+            LOGGER.debug(&quot;Ignoring malformed transcode task chunkKey={} for videoId={}&quot;, chunkKey, videoId);
+            return null;
+        }
+        TranscodingProfile profile = profileFromName(taskEvent.getProfile(), profiles);
+        if (profile == null) {
+            LOGGER.warn(&quot;Ignoring transcode task with unknown profile={} for videoId={} chunk={}&quot;,
+                    taskEvent.getProfile(), videoId, chunkKey);
+            return null;
+        }
+        if (segmentNumber &lt; 0) {
+            segmentNumber = parseSegmentNumber(chunkKey);
+        }
+        if (isAlreadyDone(videoId, profile.getName(), segmentNumber)) {
+            LOGGER.info(&quot;Skipping already uploaded segment videoId={} profile={} segment={}&quot;,
+                    videoId, profile.getName(), segmentNumber);
+            publishTranscodeState(videoId, profile.getName(), segmentNumber, TranscodeSegmentState.DONE, profiles);
+            return null;
+        }
+        if (hasOpenLocalUploadTask(videoId, profile.getName(), segmentNumber)) {
+            LOGGER.info(&quot;Skipping segment with existing local upload task videoId={} profile={} segment={}&quot;,
+                    videoId, profile.getName(), segmentNumber);
+            return null;
+        }
+        if (hasActiveClaim(videoId, profile.getName(), segmentNumber)) {
+            LOGGER.info(&quot;Skipping segment already claimed by another processing instance videoId={} profile={} segment={}&quot;,
+                    videoId, profile.getName(), segmentNumber);
+            return null;
+        }
+        publishTranscodeState(videoId, profile.getName(), segmentNumber, TranscodeSegmentState.QUEUED, profiles);
+        return new TranscodingTask(
+                UUID.randomUUID().toString(),
+                videoId,
+                chunkKey,
+                profile,
+                taskEvent.getOutputTsOffsetSeconds()
+        );
+    }
+
+    public CompletionStage&lt;Boolean&gt; submitTranscodeTask(
+            TranscodeTaskEvent taskEvent,
+            ThreadPoolExecutor taskExecutor,
+            ObjectStorageClient storageClient,
+            java.util.Map&lt;Thread, Worker&gt; workersByThread,
+            TranscodingProfile[] profiles
+    ) {
+        if (isVideoFailed(taskEvent.getJobId())) {
+            LOGGER.info(&quot;Dropping submitted transcode task for failed videoId={} profile={} chunk={}&quot;,
+                    taskEvent.getJobId(), taskEvent.getProfile(), taskEvent.getChunkKey());
+            return CompletableFuture.completedFuture(true);
+        }
+        TranscodingTask task = onTranscodeTaskEvent(taskEvent, profiles);
+        if (task == null) {
+            return CompletableFuture.completedFuture(true);
+        }
+        return CompletableFuture.supplyAsync(
+                () -&gt; executeTranscodingTask(task, storageClient, workersByThread, profiles),
+                taskExecutor
+        ).exceptionally(e -&gt; {
+            LOGGER.error(&quot;Transcode task execution crashed jobId={} chunk={} profile={}&quot;,
+                    task.getJobId(), task.getChunkKey(), task.getProfile().getName(), e);
+            return false;
+        });
+    }
+
+    public void publishTranscodeState(
+            String videoId,
+            String profile,
+            int segmentNumber,
+            TranscodeSegmentState state,
+            TranscodingProfile[] profiles
+    ) {
+        if (transcodeStatusRepository == null || statusBus == null || segmentNumber &lt; 0) {
+            return;
+        }
+        try {
+            transcodeStatusRepository.upsertState(videoId, profile, segmentNumber, state);
+            int done = transcodeStatusRepository.countByState(videoId, profile, TranscodeSegmentState.DONE);
+            int total = findTotalSegments(videoId);
+            statusBus.publish(new TranscodeProgressEvent(videoId, profile, segmentNumber, state, done, total));
+            if (state == TranscodeSegmentState.DONE
+                    &amp;&amp; total &gt; 0
+                    &amp;&amp; !manifestsInFlight.contains(videoId)
+                    &amp;&amp; areAllProfilesDone(videoId, total)) {
+                scheduleManifestGeneration(videoId, total);
+            }
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Failed to persist/publish transcode progress videoId={} profile={} segment={} state={}&quot;,
+                    videoId, profile, segmentNumber, state, e);
+        }
+    }
+
+    public ProcessingUploadTaskRepository processingUploadTaskRepository() {
+        return processingUploadTaskRepository;
+    }
+
+    public ProcessingTaskClaimRepository processingTaskClaimRepository() {
+        return processingTaskClaimRepository;
+    }
+
+    public String processorInstanceId() {
+        return processorInstanceId;
+    }
+
+    public long claimStaleMillis() {
+        return claimStaleMillis;
+    }
+
+    public long claimHeartbeatMillis() {
+        if (claimStaleMillis &lt;= 0L) {
+            return 5_000L;
+        }
+        return Math.max(1_000L, claimStaleMillis / 2L);
+    }
+
+    public VideoProcessingRepository videoProcessingRepository() {
+        return videoProcessingRepository;
+    }
+
+    public StatusEventBus statusBus() {
+        return statusBus;
+    }
+
+    public TranscodedSegmentStatusRepository transcodeStatusRepository() {
+        return transcodeStatusRepository;
+    }
+
+    public TranscodeTaskBus transcodeTaskBusRef() {
+        return transcodeTaskBusRef;
+    }
+
+    public boolean areAllProfilesDone(String videoId, int totalSegments) {
+        return areAllProfilesDone(videoId, totalSegments, null);
+    }
+
+    public boolean areAllProfilesDone(String videoId, int totalSegments, TranscodingProfile[] profiles) {
+        if (transcodeStatusRepository == null || totalSegments &lt;= 0) {
+            return false;
+        }
+        TranscodingProfile[] activeProfiles = profiles == null ? defaultProfiles() : profiles;
+        for (TranscodingProfile profile : activeProfiles) {
+            int done = transcodeStatusRepository.countByState(videoId, profile.getName(), TranscodeSegmentState.DONE);
+            if (done &lt; totalSegments) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public int findTotalSegments(String videoId) {
+        if (videoProcessingRepository == null) {
+            return 0;
+        }
+        try {
+            return videoProcessingRepository.findTotalSegments(videoId).orElse(0);
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Failed to load totalSegments for videoId={}&quot;, videoId, e);
+            return 0;
+        }
+    }
+
+    public Optional&lt;String&gt; findVideoStatus(String videoId) {
+        if (videoProcessingRepository == null) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.ofNullable(videoProcessingRepository.findStatusByVideoId(videoId))
+                    .orElse(Optional.empty());
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Failed to load status for videoId={}&quot;, videoId, e);
+            return Optional.empty();
+        }
+    }
+
+    public boolean hasRequiredManifests(String videoId) {
+        if (manifestServiceRef == null) {
+            return false;
+        }
+        try {
+            return manifestServiceRef.hasRequiredManifests(videoId);
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Failed to verify manifests for videoId={}&quot;, videoId, e);
+            return false;
+        }
+    }
+
+    public void scheduleManifestGeneration(String videoId, int totalSegments) {
+        if (manifestServiceRef == null || manifestExecutorRef == null) {
+            LOGGER.warn(&quot;Cannot schedule manifest generation for videoId={} because manifest generator is not configured&quot;,
+                    videoId);
+            return;
+        }
+        Optional&lt;String&gt; currentStatus = findVideoStatus(videoId);
+        if (currentStatus.isPresent()
+                &amp;&amp; &quot;COMPLETED&quot;.equalsIgnoreCase(currentStatus.get())
+                &amp;&amp; hasRequiredManifests(videoId)) {
+            LOGGER.debug(&quot;Skipping manifest reconciliation for already completed videoId={}&quot;, videoId);
+            return;
+        }
+        if (!manifestsInFlight.add(videoId)) {
+            LOGGER.debug(&quot;Manifest generation already running/skipped for videoId={}&quot;, videoId);
+            return;
+        }
+        try {
+            manifestExecutorRef.execute(() -&gt; {
+                try {
+                    manifestServiceRef.generateIfNeeded(videoId, totalSegments);
+                    if (videoProcessingRepository != null) {
+                        videoProcessingRepository.updateStatus(videoId, &quot;COMPLETED&quot;);
+                    }
+                } catch (Exception e) {
+                    LOGGER.error(&quot;Manifest generation failed for videoId={}&quot;, videoId, e);
+                } finally {
+                    manifestsInFlight.remove(videoId);
+                }
+            });
+        } catch (RuntimeException e) {
+            manifestsInFlight.remove(videoId);
+            LOGGER.error(&quot;Failed to submit manifest generation task for videoId={}&quot;, videoId, e);
+        }
+    }
+
+    public static int parseSegmentNumber(String chunkKey) {
+        if (chunkKey == null || chunkKey.isBlank()) {
+            return -1;
+        }
+        java.util.regex.Matcher matcher = SEGMENT_NUMBER_PATTERN.matcher(chunkKey);
+        int last = -1;
+        while (matcher.find()) {
+            last = Integer.parseInt(matcher.group(1));
+        }
+        return last;
+    }
+
+    public static double fallbackOffsetForSegment(int segmentNumber) {
+        return segmentNumber &lt; 0 ? 0d : (double) segmentNumber * Math.max(1, TranscodingTask.chunkDurationSeconds());
+    }
+
+    public boolean isVideoFailed(String videoId) {
+        if (failedVideoRegistry == null || !failedVideoRegistry.isFailed(videoId)) {
+            return false;
+        }
+        if (videoProcessingRepository == null) {
+            return true;
+        }
+        try {
+            if (videoProcessingRepository.isFailed(videoId)) {
+                return true;
+            }
+            failedVideoRegistry.clear(videoId);
+            LOGGER.info(&quot;Cleared stale failed marker for videoId={} after new processing attempt&quot;, videoId);
+            return false;
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Failed to reconcile failed-state for videoId={}&quot;, videoId, e);
+            return true;
+        }
+    }
+
+    public void markVideoFailed(String videoId) {
+        if (failedVideoRegistry == null) {
+            failedVideoRegistry = new FailedVideoRegistry();
+        }
+        failedVideoRegistry.markFailed(videoId);
+    }
+
+    private void markVideoProcessing(String videoId) {
+        if (videoProcessingRepository == null || videoId == null || videoId.isBlank()) {
+            return;
+        }
+        try {
+            videoProcessingRepository.markProcessingIfPending(videoId);
+        } catch (RuntimeException e) {
+            LOGGER.warn(&quot;Failed to mark video PROCESSING for videoId={}&quot;, videoId, e);
+        }
+    }
+
+    private boolean executeTranscodingTask(
+            TranscodingTask task,
+            ObjectStorageClient storageClient,
+            java.util.Map&lt;Thread, Worker&gt; workersByThread,
+            TranscodingProfile[] profiles
+    ) {
+        Worker worker = workersByThread.get(Thread.currentThread());
+        int segmentNumber = parseSegmentNumber(task.getChunkKey());
+        boolean claimAcquired = false;
+        try {
+            if (worker != null) {
+                worker.setStatus(WorkerStatus.BUSY);
+            }
+            if (isVideoFailed(task.getJobId())) {
+                LOGGER.info(&quot;Skipping queued transcode task for failed videoId={} profile={} chunk={}&quot;,
+                        task.getJobId(), task.getProfile().getName(), task.getChunkKey());
+                return true;
+            }
+            if (processingTaskClaimRepository != null) {
+                ProcessingTaskClaimRepository.ClaimResult claimResult = processingTaskClaimRepository.claim(
+                        task.getJobId(),
+                        task.getProfile().getName(),
+                        segmentNumber,
+                        &quot;TRANSCODING&quot;,
+                        processorInstanceId,
+                        claimStaleMillis
+                );
+                if (claimResult != ProcessingTaskClaimRepository.ClaimResult.ACQUIRED) {
+                    if (claimResult == ProcessingTaskClaimRepository.ClaimResult.HELD_BY_OTHER) {
+                        LOGGER.info(&quot;Skipping execution of transcode task already claimed elsewhere videoId={} profile={} chunk={}&quot;,
+                                task.getJobId(), task.getProfile().getName(), task.getChunkKey());
+                    }
+                    return true;
+                }
+                claimAcquired = true;
+            }
+            markVideoProcessing(task.getJobId());
+            task.setStatus(Status.RUNNING);
+            LOGGER.info(&quot;Worker {} picked up task {} (chunk={} profile={})&quot;,
+                    worker == null ? &quot;unknown&quot; : worker.getId(),
+                    task.getId(),
+                    task.getChunkKey(),
+                    task.getProfile().getName());
+            emitState(task, TranscodeSegmentState.TRANSCODING, profiles);
+            try (ClaimHeartbeat ignored = startClaimHeartbeat(
+                    task.getJobId(),
+                    task.getProfile().getName(),
+                    segmentNumber,
+                    &quot;TRANSCODING&quot;
+            )) {
+                CompletedTranscode completed = task.transcodeToSpool(storageClient, localUploadSpoolRoot);
+                if (completed == null) {
+                    task.setStatus(Status.SUCCEEDED);
+                    emitState(task, TranscodeSegmentState.DONE, profiles);
+                    LOGGER.info(&quot;Task {} skipped because output already exists&quot;, task.getId());
+                    return true;
+                }
+                if (isVideoFailed(task.getJobId())) {
+                    Files.deleteIfExists(completed.localPath());
+                    LOGGER.info(&quot;Discarded transcoded spool for failed videoId={} profile={} segment={}&quot;,
+                            task.getJobId(), task.getProfile().getName(), segmentNumber);
+                    return true;
+                }
+                processingUploadTaskRepository.upsertPending(
+                        task.getJobId(),
+                        processorInstanceId,
+                        task.getProfile().getName(),
+                        segmentNumber,
+                        task.getChunkKey(),
+                        completed.outputKey(),
+                        completed.localPath().toString(),
+                        completed.sizeBytes(),
+                        completed.outputTsOffsetSeconds()
+                );
+                emitState(task, TranscodeSegmentState.TRANSCODED, profiles);
+                task.setStatus(Status.SUCCEEDED);
+                LOGGER.info(&quot;Task {} succeeded&quot;, task.getId());
+                return true;
+            }
+        } catch (Exception e) {
+            task.setStatus(Status.FAILED);
+            emitState(task, TranscodeSegmentState.FAILED, profiles);
+            LOGGER.error(&quot;Task {} failed: {}&quot;, task.getId(), e.getMessage(), e);
+            return false;
+        } finally {
+            if (claimAcquired &amp;&amp; processingTaskClaimRepository != null) {
+                processingTaskClaimRepository.release(
+                        task.getJobId(),
+                        task.getProfile().getName(),
+                        segmentNumber
+                );
+            }
+            if (worker != null) {
+                worker.setStatus(WorkerStatus.IDLE);
+                worker.heartbeat();
+            }
+        }
+    }
+
+    private void emitState(TranscodingTask task, TranscodeSegmentState state, TranscodingProfile[] profiles) {
+        int segmentNumber = parseSegmentNumber(task.getChunkKey());
+        if (segmentNumber &lt; 0) {
+            return;
+        }
+        publishTranscodeState(task.getJobId(), task.getProfile().getName(), segmentNumber, state, profiles);
+    }
+
+    private static TranscodingProfile profileFromName(String profileName, TranscodingProfile[] profiles) {
+        if (profileName == null || profileName.isBlank()) {
+            return null;
+        }
+        for (TranscodingProfile profile : profiles) {
+            if (profile.getName().equalsIgnoreCase(profileName)) {
+                return profile;
+            }
+        }
+        return null;
+    }
+
+    private boolean isAlreadyDone(String videoId, String profile, int segmentNumber) {
+        if (segmentNumber &lt; 0) {
+            return false;
+        }
+        try {
+            return transcodeStatusRepository != null
+                    &amp;&amp; transcodeStatusRepository.hasState(videoId, profile, segmentNumber, TranscodeSegmentState.DONE);
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Failed transcode-state lookup videoId={} profile={} segment={}&quot;, videoId, profile, segmentNumber, e);
+            return false;
+        }
+    }
+
+    private boolean hasOpenLocalUploadTask(String videoId, String profile, int segmentNumber) {
+        if (segmentNumber &lt; 0 || processingUploadTaskRepository == null) {
+            return false;
+        }
+        try {
+            return processingUploadTaskRepository.hasOpenTask(videoId, profile, segmentNumber);
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Failed local upload-task lookup videoId={} profile={} segment={}&quot;, videoId, profile, segmentNumber, e);
+            return false;
+        }
+    }
+
+    private boolean hasActiveClaim(String videoId, String profile, int segmentNumber) {
+        if (segmentNumber &lt; 0 || processingTaskClaimRepository == null) {
+            return false;
+        }
+        try {
+            return processingTaskClaimRepository.hasActiveClaim(videoId, profile, segmentNumber, claimStaleMillis);
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Failed processing-claim lookup videoId={} profile={} segment={}&quot;, videoId, profile, segmentNumber, e);
+            return false;
+        }
+    }
+
+    public AutoCloseable startUploadClaimHeartbeat(String videoId, String profile, int segmentNumber) {
+        return startClaimHeartbeat(videoId, profile, segmentNumber, &quot;UPLOADING&quot;);
+    }
+
+    private ClaimHeartbeat startClaimHeartbeat(String videoId, String profile, int segmentNumber, String stage) {
+        if (segmentNumber &lt; 0 || processingTaskClaimRepository == null) {
+            return ClaimHeartbeat.NOOP;
+        }
+        ClaimHeartbeat heartbeat = new ClaimHeartbeat(
+                videoId,
+                profile,
+                segmentNumber,
+                stage,
+                processorInstanceId,
+                processingTaskClaimRepository,
+                claimHeartbeatExecutor,
+                claimHeartbeatMillis()
+        );
+        heartbeat.start();
+        return heartbeat;
+    }
+
+    private static final class ClaimHeartbeat implements AutoCloseable {
+        private static final ClaimHeartbeat NOOP = new ClaimHeartbeat();
+
+        private final AtomicBoolean running;
+        private final ScheduledFuture&lt;?&gt; future;
+
+        private ClaimHeartbeat() {
+            this.running = null;
+            this.future = null;
+        }
+
+        private ClaimHeartbeat(
+                String videoId,
+                String profile,
+                int segmentNumber,
+                String stage,
+                String claimedBy,
+                ProcessingTaskClaimRepository repository,
+                ScheduledExecutorService scheduler,
+                long intervalMillis
+        ) {
+            this.running = new AtomicBoolean(true);
+            this.future = scheduler.scheduleAtFixedRate(() -&gt; {
+                if (!running.get()) {
+                    return;
+                }
+                repository.heartbeat(videoId, profile, segmentNumber, stage, claimedBy);
+            }, intervalMillis, intervalMillis, TimeUnit.MILLISECONDS);
+        }
+
+        private void start() {
+            // Scheduled on construction.
+        }
+
+        @Override
+        public void close() {
+            if (running == null || future == null) {
+                return;
+            }
+            running.set(false);
+            future.cancel(false);
+        }
+    }
+
+    private static TranscodingProfile[] defaultProfiles() {
+        return new TranscodingProfile[] {TranscodingProfile.LOW, TranscodingProfile.MEDIUM, TranscodingProfile.HIGH};
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

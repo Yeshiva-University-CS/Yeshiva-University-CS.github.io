@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+    <script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs"; mermaid.initialize({ startOnLoad: true, securityLevel: "strict" });</script>
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">DistributedSecretsVault</a> / <a href="../index.html">docs</a> / <a href="index.html">crud</a> / <span>create.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="create.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="create-secret">Create Secret</h1>
+<p>A client can create a secret only if no secret with the same key already exists. The secret is sent to all n nodes and is not persisted until confirmations are received from m nodes (where m is between k and n).</p>
+<hr>
+<h2 id="table-of-contents">Table of Contents</h2>
+<p><strong>Happy Path</strong></p>
+<ul>
+<li><a href="#1-create-one-secret">1. Create one secret</a></li>
+<li><a href="#2-create-two-secrets">2. Create two secrets</a></li>
+</ul>
+<p><strong>Error Cases</strong></p>
+<ul>
+<li><a href="#3-ingress-unable-to-forward-request-to-node">3. Ingress unable to forward request to node</a></li>
+<li><a href="#4-key-is-already-persisted-on-the-receiving-node">4. Key is already persisted on the receiving node</a></li>
+<li><a href="#5-key-is-already-persisted-on-another-node">5. Key is already persisted on another node</a></li>
+<li><a href="#6-coordinating-node-metadata-missing-or-invalid">6. Coordinating Node metadata missing or invalid</a></li>
+<li><a href="#7-m-nodes-do-not-send-back-confirmation-for-receiving-secret">7. M nodes do not send back confirmation for receiving secret</a></li>
+<li><a href="#8-m-nodes-do-not-send-back-confirmation-for-persisting-secret">8. M nodes do not send back confirmation for persisting secret</a></li>
+<li><a href="#9-client-does-not-receive-response">9. Client does not receive response</a></li>
+<li><a href="#10-stale-shards-exist-from-a-previously-deleted-secret">10. Stale shards exist from a previously deleted secret</a></li>
+</ul>
+<hr>
+<h2 id="1-create-one-secret">1. Create one secret</h2>
+<ul>
+<li>A client submits a secret through the ingress gateway (Traefik), which routes it to a DSV Worker (acting as the Coordinating Node).</li>
+<li>The Coordinating Node validates that the key does not already exist locally, attaches timestamp metadata, and starts the two-phase commit process via Kafka.</li>
+<li>In the <strong>ordering phase</strong>, the node publishes a create intent to the Kafka commit log. All nodes consume this log to establish a globally agreed-upon order, resolving concurrent write races.</li>
+<li>In the <strong>writing phase</strong>, the Coordinating Node splits the secret into n shards using Shamir's algorithm, sends shards to peer nodes (via ScaleCube), and each node stages its shard in temporary in-memory state.</li>
+<li>The Coordinating Node then submits a persistence request to all nodes and returns success after m persistence confirmations.</li>
+<li><strong>Response</strong>: <code>201 Created</code></li>
+</ul>
+<pre class="mermaid">sequenceDiagram
+    participant User
+    participant Ingress as Traefik Ingress
+    participant Node as Coordinating Node
+    participant Kafka as Kafka Broker
+    participant Peers as Peer Nodes
+    User-&gt;&gt;Ingress: POST /secret {key,value}
+    Ingress-&gt;&gt;Node: Forward HTTP request
+    Node-&gt;&gt;Node: Check whether key is already persisted locally
+    Node-&gt;&gt;Node: Attach request timestamp metadata
+    Node-&gt;&gt;Kafka: Publish create intent for user:key
+    Kafka--&gt;&gt;Node: Acknowledge strict ordering
+    Kafka--&gt;&gt;Peers: Broadcast create intent
+    Node-&gt;&gt;Node: Split secret into n shards using Shamir's algorithm
+    Node-&gt;&gt;Peers: Writing phase: send n-1 shards to other nodes
+    Peers-&gt;&gt;Peers: Store shard temporarily and validate intent
+    Node-&gt;&gt;Node: Add local confirmation
+    Peers--&gt;&gt;Node: Return confirmation or error
+    Node-&gt;&gt;Node: Wait for confirmations from m nodes
+    Node-&gt;&gt;Peers: Submit persistence request for shards
+    Node-&gt;&gt;Node: Persist local shard
+    Peers-&gt;&gt;Peers: Persist shards
+    Peers--&gt;&gt;Node: Send persistence confirmation
+    Node-&gt;&gt;Node: Wait for persistence confirmations from m - 1 nodes
+    Node--&gt;&gt;Ingress: Return success confirmation
+    Ingress--&gt;&gt;User: &quot;Secret Created&quot;
+</pre>
+<hr>
+<h2 id="2-create-two-secrets">2. Create two secrets</h2>
+<ul>
+<li>Two create requests with the same key may be processed concurrently by different nodes.</li>
+<li>Instead of peer-to-peer voting, the nodes publish their create intents to Kafka.</li>
+<li>Kafka strictly orders the requests. The request that appears first in the commit log continues through quorum and persistence.</li>
+<li>The node handling the later request observes the conflict from the commit log and aborts.</li>
+<li>The client receives success for the earlier request and an error for the later one.</li>
+<li><strong>Response</strong>: <code>201 Created</code> for the earlier request; <code>409 Conflict</code> for the later request</li>
+</ul>
+<pre class="mermaid">sequenceDiagram
+    participant User
+    participant Ingress as Traefik Ingress
+    participant Node1 as Node 1 (Coord)
+    participant Node2 as Node 2 (Coord)
+    participant Kafka as Kafka Broker
+    participant Peers as Peer Nodes
+
+    par Secret 1
+      User-&gt;&gt;Ingress: POST /secret {key, value A}
+      Ingress-&gt;&gt;Node1: Forward HTTP request
+      Node1-&gt;&gt;Node1: Attach timestamp
+      Node1-&gt;&gt;Kafka: Publish intent (arrives 1st)
+    and Secret 2
+      User-&gt;&gt;Ingress: POST /secret {key, value B}
+      Ingress-&gt;&gt;Node2: Forward HTTP request
+      Node2-&gt;&gt;Node2: Attach timestamp
+      Node2-&gt;&gt;Kafka: Publish intent (arrives 2nd)
+    end
+
+    Kafka--&gt;&gt;Node1: Broadcast intent 1 (Wins)
+    Kafka--&gt;&gt;Node2: Broadcast intent 1 (Notices conflict)
+
+    Note over Node2: Node 2 aborts creation for Secret 2
+    Node2--&gt;&gt;Ingress: Return 409 Conflict
+    Ingress--&gt;&gt;User: &quot;Secret 2 failed to create&quot;
+
+    Note over Node1: Node 1 proceeds with Secret 1
+    Node1-&gt;&gt;Node1: Split secret into n shards
+    Node1-&gt;&gt;Peers: Writing phase: send shards to other nodes
+    Peers-&gt;&gt;Peers: Store shard temporarily
+    Peers--&gt;&gt;Node1: Return confirmation
+    Node1-&gt;&gt;Node1: Wait for confirmations from m nodes
+    Node1-&gt;&gt;Peers: Submit persistence request for shards
+    Node1-&gt;&gt;Node1: Persist local shard
+    Peers-&gt;&gt;Peers: Persist shards
+    Peers--&gt;&gt;Node1: Send persistence confirmation
+    Node1-&gt;&gt;Node1: Wait for persistence confirmations
+    Node1--&gt;&gt;Ingress: Return success confirmation
+    Ingress--&gt;&gt;User: &quot;Secret 1 Created&quot;
+</pre>
+<hr>
+<h2 id="3-ingress-unable-to-forward-request-to-node">3. Ingress unable to forward request to node</h2>
+<ul>
+<li>The Traefik ingress attempts to forward a create request to a cluster node.</li>
+<li>If forwarding times out, the ingress retries with another node based on its load balancing configuration.</li>
+<li>After repeated timeouts, the ingress returns a failure.</li>
+<li><strong>Response</strong>: <code>503 Service Unavailable</code></li>
+</ul>
+<hr>
+<h2 id="4-key-is-already-persisted-on-the-receiving-node">4. Key is already persisted on the receiving node</h2>
+<ul>
+<li>The receiving node checks local persisted data before starting shard distribution.</li>
+<li>If the key already exists locally, creation is rejected immediately.</li>
+<li>The client receives: "Secret creation failed - key already exists".</li>
+<li><strong>Response</strong>: <code>409 Conflict</code></li>
+</ul>
+<hr>
+<h2 id="5-key-is-already-persisted-on-another-node">5. Key is already persisted on another node</h2>
+<ul>
+<li>The request may pass the initial local check but fail during peer validation.</li>
+<li>If any peer already has the key persisted, it returns a failure and the create operation is aborted.</li>
+<li>The client receives: "Secret creation failed - key already exists", and temporary shards are cleaned up.</li>
+<li><strong>Response</strong>: <code>409 Conflict</code></li>
+</ul>
+<hr>
+<h2 id="6-coordinating-node-metadata-missing-or-invalid">6. Coordinating Node metadata missing or invalid</h2>
+<ul>
+<li>The coordinating node requires a valid timestamp and metadata to publish the intent to Kafka.</li>
+<li>If metadata generation fails, creation cannot continue.</li>
+<li>The client receives: "Secret creation error - invalid request metadata".</li>
+<li><strong>Response</strong>: <code>503 Service Unavailable</code></li>
+</ul>
+<hr>
+<h2 id="7-m-nodes-do-not-send-back-confirmation-for-receiving-secret">7. M nodes do not send back confirmation for receiving secret</h2>
+<ul>
+<li>After shard distribution, the node must receive receive-phase confirmations from at least m nodes.</li>
+<li>If quorum is not reached before timeout, the node retries and updates the confirmation count.</li>
+<li>If quorum is still not reached, creation fails with: "Secret creation failed - not enough confirmations from nodes".</li>
+<li><strong>Response</strong>: <code>503 Service Unavailable</code></li>
+</ul>
+<hr>
+<h2 id="8-m-nodes-do-not-send-back-confirmation-for-persisting-secret">8. M nodes do not send back confirmation for persisting secret</h2>
+<ul>
+<li>The operation reaches the persist phase but does not receive persistence confirmations from m nodes.</li>
+<li>The node retries confirmation collection; if the threshold is still unmet, it issues cleanup deletes for partially persisted shards.</li>
+<li>The operation then fails with: "Secret creation failed - not enough confirmations from nodes".</li>
+<li><strong>Response</strong>: <code>503 Service Unavailable</code></li>
+</ul>
+<hr>
+<h2 id="9-client-does-not-receive-response">9. Client does not receive response</h2>
+<ul>
+<li>The secret creation flow can complete on the cluster, but the client may not receive the final response.</li>
+<li>After client-side timeout, the client retries the request.</li>
+<li>Retries must be handled safely against already persisted or in-progress state.</li>
+<li><strong>Response</strong>: <code>201 Created</code> (sent by server; not received by client due to timeout)</li>
+</ul>
+<hr>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

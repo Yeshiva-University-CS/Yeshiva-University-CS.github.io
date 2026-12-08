@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../index.html">
+                    <img src="../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../index.html">2023 archive</a> / <a href="../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../index.html">docker</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">main</a> / <a href="../index.html">java</a> / <a href="index.html">clustermanagement</a> / <span>ClusterManager.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">362 lines · 15.5 KB · <a href="ClusterManager.java">View raw file</a></p>
+            <pre class="code-view"><code>package clustermanagement;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.nio.file.Paths;
+import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+
+import message.address.Address;
+import message.impl.InetAddressImpl;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.apache.logging.log4j.io.IoBuilder;
+
+import com.github.dockerjava.api.DockerClient;
+import com.github.dockerjava.api.command.BuildImageCmd;
+import com.github.dockerjava.core.DefaultDockerClientConfig;
+import com.github.dockerjava.core.DockerClientConfig;
+import com.github.dockerjava.core.DockerClientImpl;
+import com.github.dockerjava.api.command.BuildImageResultCallback;
+import com.github.dockerjava.api.command.PullImageResultCallback;
+import com.github.dockerjava.httpclient5.ApacheDockerHttpClient;
+import com.github.dockerjava.transport.DockerHttpClient;
+
+import clusterconfig.DTClusterConfig;
+import clusterconfig.DTNodeConfig;
+import clusterconfig.Port;
+import composegenerator.DockerComposeGenerator;
+import composegenerator.components.DockerNetwork;
+import composegenerator.components.DockerService;
+
+public class ClusterManager {
+
+    final public Logger logger = LogManager.getLogger(ClusterManager.class);
+
+    final public static String NODE_DOCKERFILE_NAME = &quot;dockerfile&quot;; // stored in resources
+    final public static String NODE_IMAGE_TAG = &quot;nodeimage&quot;; // tag of the image that will be built from the dockerfile
+    final public static String DOCKER_STACK_NAME = &quot;dt-cluster&quot;; // name of the docker stack - not particularly
+                                                                 // important
+    final public static String DOCKER_NETWORK = &quot;dt-network&quot;;
+    final public static String DOCKER_NETWORK_DRIVER = &quot;bridge&quot;;
+
+    // TODO confirm that these are the ports for the proxies
+    final public static String PROXY_TCP_PORT = &quot;9000&quot;;
+    final public static String PROXY_UDP_PORT = &quot;9001&quot;;
+
+    final private Set&lt;Integer&gt; exposedPorts;
+    final private Map&lt;DTNodeConfig, Node&gt; nodeMap;
+    private GatewayNode gatewayNode;
+
+    public ClusterManager() {
+        this.nodeMap = new HashMap&lt;&gt;();
+        this.exposedPorts = new HashSet&lt;&gt;();
+    }
+
+    private void generateDockerCompose(DTClusterConfig clusterConfig, String baseImageId) {
+
+        DockerNetwork network = new DockerNetwork(DOCKER_NETWORK)
+                .setDriver(DOCKER_NETWORK_DRIVER);
+
+        List&lt;DockerService&gt; services = new ArrayList&lt;&gt;();
+
+        services.add(createZookeeperService(network));
+        services.add(createKafkaService(clusterConfig, network));
+
+        if(this.gatewayNode != null) {
+            services.add(createGatewayService(network, baseImageId));
+        }
+
+        for (DTNodeConfig nodeConfig : clusterConfig.getNodeConfigs()) {
+            String nodeName = nodeConfig.getName();
+            String proxyName = nodeName + &quot;-proxy&quot;;
+
+            // Create clustermanagement.Node Service Object
+            DockerService service = new DockerService(nodeName);
+            service.setContainerName(nodeName);
+            service.setImage(baseImageId);
+
+            for (Port port : nodeConfig.getPorts()) {
+                if (port.hasExposedPort()){
+                    if (!exposedPorts.add(port.getExposedPort())){
+                        throw new IllegalArgumentException(&quot;Port &quot; + port.getExposedPort() + &quot; is already exposed&quot;);
+                    }
+                    service.addPort(port.getExposedPort() + &quot;:&quot; + port.getPortNumber());
+                }
+                else {
+                    service.addPort(String.valueOf(port.getPortNumber()));
+                }
+            }
+
+            nodeConfig.getEnvVars().forEach(service::addEnvironmentVariable);
+            service.addEnvironmentVariable(&quot;PORTS&quot;, generatePortsAndProtocolsString(nodeConfig));
+            service.addEnvironmentVariable(&quot;PROXY&quot;, proxyName);
+            service.addField(&quot;volumes&quot;, List.of(&quot;../dt-artifacts:/dt-artifacts&quot;));
+            service.addField(&quot;command&quot;,
+                    nodeConfig.getArgs().size() == 1 ? nodeConfig.getArgs().get(0) : nodeConfig.getArgs());
+            // nodeConfig.getArgs().size()=1
+
+            service.addField(&quot;cap_add&quot;, List.of(&quot;ALL&quot;));
+
+            service.addNetwork(network);
+            service.addDependency(proxyName);
+            services.add(service);
+
+            // Create Proxy Service Object
+            DockerService proxyService = new DockerService(proxyName);
+            proxyService.setContainerName(nodeConfig.getName() + &quot;-proxy&quot;);
+            proxyService.setImage(baseImageId);
+            proxyService.addPort(PROXY_TCP_PORT);
+            proxyService.addPort(PROXY_UDP_PORT);
+            proxyService.addEnvironmentVariable(&quot;NODE&quot;, nodeName);
+            proxyService.addField(&quot;volumes&quot;, List.of(&quot;../dt-artifacts:/dt-artifacts&quot;));
+            proxyService.addField(&quot;command&quot;, List.of(&quot;java&quot;, &quot;-jar&quot;, &quot;/dt-artifacts/Proxy.jar&quot;, &quot;Main&quot;));
+            proxyService.addNetwork(network);
+            proxyService.addField(&quot;depends_on&quot;, Map.of(&quot;kafka&quot;, Map.of(&quot;condition&quot;, &quot;service_healthy&quot;)));
+            services.add(proxyService);
+
+            Address proxyAddress = new InetAddressImpl()
+                    .setHost(proxyName)
+                    .setPort(9000);
+            // TODO decide on topic names
+            String kafkaTopic = proxyName + &quot;-topic&quot;;
+            this.nodeMap.put(nodeConfig, new Node(kafkaTopic, proxyAddress, nodeConfig));
+        }
+
+        new DockerComposeGenerator()
+                .setVersion(&quot;3.1&quot;)
+                .addServices(services)
+                .addNetwork(network)
+                .generate();
+    }
+
+    public Map&lt;DTNodeConfig, Node&gt; getNodes(){
+        return this.nodeMap;
+    }
+
+    private String generatePortsAndProtocolsString(DTNodeConfig nodeConfig) {
+        StringBuilder sb = new StringBuilder();
+        for (Port port : nodeConfig.getPorts()) {
+            sb.append(port.getPortNumber() + &quot;/&quot; + port.getProtocol() + &quot;;&quot;);
+        }
+        return sb.toString();
+    }
+
+    public void configureGatewayService(int port, int intervalSeconds, int maxRetries){
+        this.gatewayNode = new GatewayNode(port, intervalSeconds, maxRetries);
+    }
+
+    private DockerService createGatewayService(DockerNetwork network, String baseImageId) {
+        DockerService dtGateway = new DockerService(&quot;dt-gateway&quot;);
+        dtGateway.setContainerName(&quot;dt-gateway&quot;);
+        dtGateway.setImage(baseImageId);
+        dtGateway.addPort(gatewayNode.getPort() + &quot;:&quot; + gatewayNode.getPort());
+        dtGateway.addEnvironmentVariable(&quot;DT_GATEWAY_PORT&quot;, gatewayNode.getPort());
+        dtGateway.addEnvironmentVariable(&quot;DT_GATEWAY_RETRY_TIMEOUT_SECONDS&quot;, gatewayNode.getIntervalSeconds());
+        dtGateway.addEnvironmentVariable(&quot;DT_GATEWAY_MAX_RETRIES&quot;, gatewayNode.getMaxRetries());
+        dtGateway.addField(&quot;volumes&quot;, List.of(&quot;../dt-artifacts:/dt-artifacts&quot;));
+        dtGateway.addField(&quot;command&quot;, List.of(&quot;java&quot;, &quot;-jar&quot;, &quot;/dt-artifacts/Gateway.jar&quot;, &quot;Main&quot;));
+        dtGateway.addNetwork(network);
+        return dtGateway;
+    }
+
+    private DockerService createZookeeperService(DockerNetwork network) {
+        DockerService zookeeperService = new DockerService(&quot;zookeeper&quot;);
+        zookeeperService.setContainerName(&quot;zookeeper&quot;);
+        zookeeperService.setImage(&quot;wurstmeister/zookeeper&quot;);// I may have to make a buildZookeeperBaseImage()
+        zookeeperService.addPort(&quot;2181:2181&quot;);// 2181:2181?
+        // service.addPort(2181);
+        zookeeperService.addNetwork(network);// Is this neccesary?
+        return zookeeperService;
+    }
+
+    private DockerService createKafkaService(DTClusterConfig clusterConfig, DockerNetwork network) {
+        List&lt;String&gt; topicConfigs = new ArrayList&lt;&gt;(clusterConfig.getNodeConfigs().stream()
+                .map(config -&gt; config.getName() + &quot;:1:1&quot;)
+                .toList());
+
+        topicConfigs.add(&quot;GLOBAL&quot;);
+
+        StringBuilder sb = new StringBuilder(topicConfigs.get(0));
+        for (int i = 1; i &lt; topicConfigs.size(); i++) {
+            sb.append(&quot;,&quot; + topicConfigs.get(i));
+        }
+
+        Map&lt;String, String&gt; kafkaEnvVars = Map.of(
+                // &quot;KAFKA_ADVERTISED_HOST_NAME&quot;, &quot;localhost&quot;,
+                &quot;KAFKA_LISTENER_SECURITY_PROTOCOL_MAP&quot;, &quot;PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT&quot;,
+                &quot;KAFKA_ADVERTISED_LISTENERS&quot;, &quot;PLAINTEXT://kafka:29094,PLAINTEXT_HOST://localhost:9093&quot;,
+                &quot;KAFKA_LISTENERS&quot;, &quot;PLAINTEXT://0.0.0.0:29094,PLAINTEXT_HOST://0.0.0.0:9092&quot;,
+                &quot;KAFKA_ZOOKEEPER_CONNECT&quot;, &quot;zookeeper:2181&quot;,
+                &quot;KAFKA_CREATE_TOPICS&quot;, sb.toString());
+
+        DockerService kafkaService = new DockerService(&quot;kafka&quot;);
+        kafkaService.setContainerName(&quot;kafka&quot;);
+        kafkaService.setImage(&quot;wurstmeister/kafka&quot;);// I may have to make a buildKafkaBaseImage()
+        kafkaService.addPort(&quot;9093:9092&quot;);// 9092:9092?
+        // service.addPort(9092);
+        kafkaEnvVars.forEach(kafkaService::addEnvironmentVariable);
+        kafkaService.addNetwork(network);// Is this neccesary?
+        kafkaService.addDependency(&quot;zookeeper&quot;);
+        String testHealth = &quot;kafka-topics.sh --bootstrap-server 127.0.0.1:29094 --topic node1 --describe&quot;;
+        kafkaService.addField(&quot;healthcheck&quot;, Map.of(
+                &quot;test&quot;, testHealth,
+                &quot;interval&quot;, &quot;2s&quot;,
+                &quot;timeout&quot;, &quot;5s&quot;,
+                &quot;retries&quot;, 30));
+        return kafkaService;
+    }
+
+    public boolean terminateCluster() {
+        logger.info(&quot;Terminating cluster&quot;);
+        Process dockerCompose = null;
+        try {
+            // add arguments to docker-compose command here
+            dockerCompose = Runtime.getRuntime().exec(&quot;docker-compose -p &quot; + DOCKER_STACK_NAME + &quot; down&quot;);
+        } catch (IOException e) {
+            logger.error(&quot;Failed to terminate cluster &quot; + DOCKER_STACK_NAME + &quot; with docker-compose&quot;);
+            logger.throwing(e);
+        }
+
+        assert dockerCompose != null;
+
+        try {
+            OutputStream out = IoBuilder.forLogger(logger).setLevel(Level.INFO).buildPrintStream();
+            OutputStream err = IoBuilder.forLogger(logger).setLevel(Level.INFO).buildPrintStream();
+
+            dockerCompose.getInputStream().transferTo(out);
+            dockerCompose.getErrorStream().transferTo(err);
+        } catch (IOException e) {
+            logger.warn(&quot;Failed to transfer docker-compose output to logger&quot;);
+            logger.throwing(Level.WARN, e);
+        }
+
+        try {
+            // waits for the docker-compose process to exit
+            logger.info(&quot;Waiting for cluster to terminate and docker-compose to exit&quot;);
+            dockerCompose.waitFor();
+        } catch (InterruptedException e) {
+            logger.error(&quot;Interrupted while waiting for docker-compose to exit&quot;);
+            logger.throwing(e);
+        }
+
+        // returns false if the cluster initialization failed
+        if (dockerCompose.exitValue() != 0) {
+            logger.error(&quot;Failed to terminate cluster &quot; + DOCKER_STACK_NAME + &quot; with docker-compose - exit code: &quot;
+                    + dockerCompose.exitValue());
+            return false;
+        }
+        logger.info(&quot;Cluster terminated successfully&quot;);
+        return true;
+    }
+
+    public boolean initializeCluster(DTClusterConfig clusterConfig) {
+        // todo - augment clusterconfig with proxies and kafka
+        terminateCluster();
+        logger.info(&quot;Initializing cluster&quot;);
+        String imageId = buildBaseImage();
+
+        logger.info(&quot;Base image with id: &quot; + imageId);
+        logger.info(&quot;Generating docker-compose file&quot;);
+        generateDockerCompose(clusterConfig, imageId);
+
+        Process dockerCompose = null;
+        try {
+            // add arguments to docker-compose command here
+            dockerCompose = Runtime.getRuntime()
+                    .exec(&quot;docker-compose -p &quot; + DOCKER_STACK_NAME + &quot; -f ../dt-artifacts/docker-compose.yml up -d&quot;);
+        } catch (IOException e) {
+            logger.error(&quot;Failed to initialize cluster &quot; + DOCKER_STACK_NAME + &quot; with docker-compose&quot;);
+            logger.throwing(e);
+        }
+
+        assert dockerCompose != null;
+
+        try {
+            // transfers streams to logger
+            OutputStream out = IoBuilder.forLogger(logger).setLevel(Level.INFO).buildPrintStream();
+            OutputStream err = IoBuilder.forLogger(logger).setLevel(Level.INFO).buildPrintStream();
+            dockerCompose.getInputStream().transferTo(out);
+            dockerCompose.getErrorStream().transferTo(err);
+        } catch (IOException e) {
+            logger.warn(&quot;Failed to transfer docker-compose output to logger&quot;);
+            logger.throwing(Level.WARN, e);
+        }
+
+        try {
+            // waits for the docker-compose process to exit
+            logger.info(&quot;Waiting for cluster to initialize and docker-compose to exit&quot;);
+            dockerCompose.waitFor();
+        } catch (InterruptedException e) {
+            logger.error(&quot;Interrupted while waiting for docker-compose to exit&quot;);
+            logger.throwing(e);
+        }
+
+        // returns false if the cluster initialization failed
+        if (dockerCompose.exitValue() != 0) {
+            logger.error(&quot;Failed to initialize cluster &quot; + DOCKER_STACK_NAME + &quot; with docker-compose - exit code: &quot;
+                    + dockerCompose.exitValue());
+            return false;
+        }
+        logger.info(&quot;Cluster initialized successfully&quot;);
+        return true;
+    }
+
+    private String buildBaseImage() {
+
+        DockerClientConfig config = DefaultDockerClientConfig.createDefaultConfigBuilder().build();
+        DockerHttpClient httpClient = new ApacheDockerHttpClient.Builder()
+                .dockerHost(config.getDockerHost())
+                .sslConfig(config.getSSLConfig())
+                .maxConnections(100)
+                .connectionTimeout(Duration.ofSeconds(30))
+                .responseTimeout(Duration.ofSeconds(45))
+                .build();
+
+        DockerClient dockerClient = DockerClientImpl.getInstance(config, httpClient);
+
+        // default to attempt a pull from DockerHub
+        PullImageResultCallback pullCallback = new PullImageResultCallback();
+        dockerClient.pullImageCmd(&quot;sv1266/distributest:&quot; + NODE_IMAGE_TAG).exec(pullCallback);
+        try {
+            // FIXME : Initial pull needed a timeout of 3 - 4 minutes for my machine.
+            if (pullCallback.awaitCompletion(4, TimeUnit.MINUTES)) {
+                return &quot;sv1266/distributest:&quot; + NODE_IMAGE_TAG;
+            }
+        } catch (InterruptedException e) {
+            logger.error(&quot;Failed to pull image from DockerHub critical error was thrown.&quot;);
+            logger.catching(e);
+            System.exit(1);
+        }
+
+        logger.info(NODE_IMAGE_TAG + &quot; image not found on DockerHub. Proceeding to build from Dockerfile&quot;);
+
+        URL resourceUrl = this.getClass().getResource(&quot;../&quot; + NODE_DOCKERFILE_NAME);
+        File dockerfile = null;
+        try {
+            dockerfile = Paths.get(resourceUrl.toURI()).toFile();
+        } catch (URISyntaxException e) {
+            logger.error(&quot;Failed to find Dockerfile critical error was thrown. URI syntax was incorrect.&quot;);
+            logger.catching(e);
+            System.exit(1);
+        }
+
+        assert dockerfile != null;
+
+        BuildImageCmd buildImageCmd = dockerClient.buildImageCmd(dockerfile);
+        buildImageCmd.withTags(Set.of(NODE_IMAGE_TAG));
+
+        BuildImageResultCallback callback = new BuildImageResultCallback();
+        buildImageCmd.exec(callback);
+
+        logger.info(&quot;Building image from Dockerfile. This may take a while...&quot;);
+        return callback.awaitImageId();
+    }
+
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../main.js"></script>
+</body>
+
+</html>

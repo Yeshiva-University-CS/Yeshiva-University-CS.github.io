@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Velocity-Trading</a> / <a href="index.html">scripts</a> / <span>remove-image.ps1</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">39 lines · 1.8 KB · <a href="remove-image.ps1">View raw file</a></p>
+            <pre class="code-view"><code># Remove a container image from every node&#x27;s containerd k8s.io namespace.
+# Default target is market-maker:1.0.0 so a fresh build can be re-distributed
+# without IfNotPresent silently keeping the old layers.
+#
+# Usage:
+#   .\scripts\remove-image.ps1                          # removes market-maker:1.0.0
+#   .\scripts\remove-image.ps1 -Image foo:2.0.0         # removes a different tag
+#   .\scripts\remove-image.ps1 -DeleteMmPods            # also kubectl-delete mm pods on cp1
+param(
+    [string]$Image = &quot;docker.io/library/market-maker:1.0.0&quot;,
+    [switch]$DeleteMmPods
+)
+
+$nodes = @(
+    &quot;192.168.8.11&quot;, &quot;192.168.8.12&quot;, &quot;192.168.8.13&quot;,
+    &quot;192.168.8.101&quot;, &quot;192.168.8.102&quot;, &quot;192.168.8.103&quot;,
+    &quot;192.168.8.104&quot;, &quot;192.168.8.105&quot;, &quot;192.168.8.106&quot;,
+    &quot;192.168.8.109&quot;, &quot;192.168.8.110&quot;,
+    &quot;192.168.8.111&quot;, &quot;192.168.8.112&quot;
+)
+
+if ($DeleteMmPods) {
+    Write-Host &quot;`n&gt;&gt;&gt; Deleting mm pods on cp1 so containerd releases the image...&quot; -ForegroundColor Cyan
+    ssh &quot;sack@192.168.8.11&quot; &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl delete pods -l app=mm -n market-maker --wait=false&quot;
+}
+
+foreach ($node in $nodes) {
+    Write-Host &quot;`n&gt;&gt;&gt; Removing $Image from $node&quot; -ForegroundColor Cyan
+    $output = ssh &quot;sack@${node}&quot; &quot;doas k3s ctr -n k8s.io images rm $Image&quot; 2&gt;&amp;1 | Out-String
+    Write-Host $output
+    if ($output -match &quot;connection refused&quot; -or $output -match &quot;containerd\.sock&quot;) {
+        Write-Host &quot;ERROR: containerd unreachable on $node -- is K3s running? Run .\scripts\start-cluster.ps1 first.&quot; -ForegroundColor Red
+    } elseif ($LASTEXITCODE -ne 0 -and $output -notmatch &quot;not found&quot;) {
+        Write-Host &quot;WARNING: unexpected failure on $node.&quot; -ForegroundColor Yellow
+    }
+}
+
+Write-Host &quot;`n&gt;&gt;&gt; Image removal complete.&quot; -ForegroundColor Green
+Write-Host &quot;Verify with:  ssh sack@192.168.8.11 &#x27;doas k3s ctr -n k8s.io images ls | grep market-maker&#x27;&quot; -ForegroundColor Yellow</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

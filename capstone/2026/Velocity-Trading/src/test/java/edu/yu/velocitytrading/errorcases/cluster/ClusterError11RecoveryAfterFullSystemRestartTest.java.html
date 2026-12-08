@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">velocitytrading</a> / <a href="../index.html">errorcases</a> / <a href="index.html">cluster</a> / <span>ClusterError11RecoveryAfterFullSystemRestartTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">522 lines · 25.1 KB · <a href="ClusterError11RecoveryAfterFullSystemRestartTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.errorcases.cluster;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.yu.velocitytrading.model.*;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.http.*;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * k3s/Kubernetes variant of
+ * {@code edu.yu.velocitytrading.errorcases.local.LocalError11RecoveryAfterFullSystemRestartTest}.
+ *
+ * &lt;p&gt;Drives the cluster into a non-trivial state (fills, positions, quotes,
+ * reservations), then {@code kubectl rollout restart}s every app-tier
+ * StatefulSet/Deployment, and verifies the system recovers from durable
+ * storage without manual intervention.
+ *
+ * &lt;p&gt;What this proves (matching {@code docs/error-cases.md#error-case-11}):
+ * &lt;ol&gt;
+ *   &lt;li&gt;Positions survive restart — {@code PositionMapStore} reloads from
+ *       the postgres StatefulSet&#x27;s PVC.&lt;/li&gt;
+ *   &lt;li&gt;Fills survive restart — {@code FillMapStore} reloads similarly.&lt;/li&gt;
+ *   &lt;li&gt;Market-makers reconnect to {@code state.stream}, receive the
+ *       restored position snapshot, and republish fresh quotes via
+ *       {@code AssignmentListener.bootstrapQuoteForNewlyAssigned}.&lt;/li&gt;
+ *   &lt;li&gt;The 7-pod MM StatefulSet re-converges on a single ZK leader.&lt;/li&gt;
+ * &lt;/ol&gt;
+ *
+ * &lt;p&gt;This test deliberately does NOT restart {@code sts/zk} or
+ * {@code sts/postgres}: they are the durable storage layer (per the error-case
+ * 11 sequence diagram), and bouncing them adds large variance to the test
+ * runtime without exercising different code paths than the local variant
+ * already covers.
+ *
+ * &lt;p&gt;Pre-conditions:
+ * &lt;ol&gt;
+ *   &lt;li&gt;Build offline image bundle and import on every k3s node.&lt;/li&gt;
+ *   &lt;li&gt;{@code kubectl apply -k k8s/}.&lt;/li&gt;
+ * &lt;/ol&gt;
+ *
+ * &lt;p&gt;Opt-in: {@code -Dcluster.k8s.it=true}.
+ *
+ * &lt;p&gt;Tunables (system properties):
+ * &lt;ul&gt;
+ *   &lt;li&gt;{@code cluster.k8s.host}      host that exposes NodePorts (default: localhost)&lt;/li&gt;
+ *   &lt;li&gt;{@code cluster.k8s.namespace} k8s namespace (default: market-maker)&lt;/li&gt;
+ *   &lt;li&gt;{@code kubectl}               kubectl binary path (default: kubectl)&lt;/li&gt;
+ *   &lt;li&gt;{@code kubectl.ssh}           ssh prefix (default: ssh sack@192.168.8.11)&lt;/li&gt;
+ *   &lt;li&gt;{@code kubectl.remote}        remote kubectl command (default: doas env KUBECONFIG=... kubectl)&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+@EnabledIfSystemProperty(named = &quot;cluster.k8s.it&quot;, matches = &quot;true&quot;)
+class ClusterError11RecoveryAfterFullSystemRestartTest {
+
+    /** NodePort -&gt; StatefulSet pod name, for the 7 MM nodes. */
+    private static final SortedMap&lt;Integer, String&gt; MM_PORT_TO_POD;
+    static {
+        SortedMap&lt;Integer, String&gt; m = new TreeMap&lt;&gt;();
+        m.put(30081, &quot;mm-0&quot;);
+        m.put(30082, &quot;mm-1&quot;);
+        m.put(30083, &quot;mm-2&quot;);
+        m.put(30084, &quot;mm-3&quot;);
+        m.put(30085, &quot;mm-4&quot;);
+        m.put(30086, &quot;mm-5&quot;);
+        m.put(30087, &quot;mm-6&quot;);
+        MM_PORT_TO_POD = Collections.unmodifiableSortedMap(m);
+    }
+
+    private static final Set&lt;String&gt; SEED_SYMBOLS = new TreeSet&lt;&gt;(List.of(
+            &quot;AAPL&quot;, &quot;MSFT&quot;, &quot;GOOG&quot;, &quot;TSLA&quot;, &quot;NVDA&quot;, &quot;AMZN&quot;, &quot;META&quot;));
+
+    private static final int WARMUP_WAVES = 5;
+    private static final long WAVE_INTERVAL_MS = 1500;
+    private static final int ORDERS_PER_SYMBOL_PER_WAVE = 2;
+
+    // NodePorts defined in k8s/*.yaml — mirror the other k8s tests.
+    private static final int TRADING_STATE_PORT = 30180;
+    private static final int EXCHANGE_PORT      = 30181;
+    private static final int EXPOSURE_RES_PORT  = 30182;
+    private static final int PUBLISHER_PORT     = 30183;
+
+    /**
+     * App-tier workloads to bounce. Format: {@code &quot;&lt;kind&gt;/&lt;name&gt;&quot;}. ZK and
+     * postgres are intentionally excluded — they&#x27;re the durable layer and
+     * survive in the documented scenario. headlamp is operational tooling,
+     * not part of the system under test.
+     */
+    private static final List&lt;String&gt; RESTART_TARGETS = List.of(
+            &quot;sts/trading-state&quot;,
+            &quot;sts/exposure-reservation&quot;,
+            &quot;sts/exchange&quot;,
+            &quot;sts/mm&quot;,
+            &quot;deploy/external-publisher&quot;);
+
+    private static final String HOST = System.getProperty(&quot;cluster.k8s.host&quot;, &quot;localhost&quot;);
+    private static final String NS   = System.getProperty(&quot;cluster.k8s.namespace&quot;, &quot;market-maker&quot;);
+    private static final String KUBECTL = System.getProperty(&quot;kubectl&quot;, &quot;kubectl&quot;);
+
+    private static final String KUBECTL_SSH = System.getProperty(&quot;kubectl.ssh&quot;,
+            &quot;ssh sack@192.168.8.11&quot;);
+    private static final String KUBECTL_REMOTE = System.getProperty(&quot;kubectl.remote&quot;,
+            &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl&quot;);
+
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+    @BeforeAll
+    static void waitForStack() throws Exception {
+        System.out.println(&quot;[ERR11-k8s] host=&quot; + HOST + &quot; namespace=&quot; + NS);
+
+        awaitHealthy(&quot;trading-state&quot;,        TRADING_STATE_PORT, &quot;/health&quot;,               Duration.ofMinutes(5));
+        awaitHealthy(&quot;exposure-reservation&quot;, EXPOSURE_RES_PORT,  &quot;/health&quot;,               Duration.ofMinutes(5));
+        awaitHealthy(&quot;exchange&quot;,             EXCHANGE_PORT,      &quot;/health&quot;,               Duration.ofMinutes(5));
+        awaitHealthy(&quot;external-publisher&quot;,   PUBLISHER_PORT,     &quot;/health&quot;,               Duration.ofMinutes(5));
+        for (Map.Entry&lt;Integer, String&gt; e : MM_PORT_TO_POD.entrySet()) {
+            awaitHealthy(e.getValue(), e.getKey(), &quot;/marketmaker/status&quot;, Duration.ofMinutes(5));
+        }
+
+        System.out.println(&quot;[ERR11-k8s] waiting for 7-node cluster convergence...&quot;);
+        awaitCondition(Duration.ofMinutes(8),
+                ClusterError11RecoveryAfterFullSystemRestartTest::allNodesConverged,
+                &quot;cluster did not converge within 8 minutes&quot;);
+        System.out.println(&quot;[ERR11-k8s] full stack up.&quot;);
+    }
+
+    @Test
+    void fullSystemRestartRecoversPositionsFillsAndResumesQuoting() throws Exception {
+        // 1. Seed quotes so MMs have something to replace, and so the
+        //    exchange&#x27;s quote rows are non-empty in postgres.
+        System.out.println(&quot;[ERR11-k8s] seeding bootstrap quotes...&quot;);
+        List&lt;String&gt; seedList = new ArrayList&lt;&gt;(SEED_SYMBOLS);
+        List&lt;UUID&gt; bootstrapIds = seedQuotes(seedList);
+        assertEquals(SEED_SYMBOLS.size(), new HashSet&lt;&gt;(bootstrapIds).size(),
+                &quot;publisher must return one quoteId per symbol&quot;);
+
+        // 2. Warmup: drive enough orders to produce fills on every symbol so
+        //    the position and fill IMaps are populated and persisted to
+        //    postgres via MapStore.
+        System.out.println(&quot;[ERR11-k8s] warmup: &quot; + WARMUP_WAVES + &quot; waves...&quot;);
+        for (int wave = 1; wave &lt;= WARMUP_WAVES; wave++) {
+            int accepted = submitOrdersViaPublisher(ORDERS_PER_SYMBOL_PER_WAVE,
+                    new ArrayList&lt;&gt;(SEED_SYMBOLS));
+            System.out.println(&quot;[ERR11-k8s] wave &quot; + wave + &quot;: exchange accepted &quot; + accepted + &quot; orders&quot;);
+            Thread.sleep(WAVE_INTERVAL_MS);
+        }
+
+        // 3. Capture pre-restart durable state — used as the baseline for
+        //    the post-restart equality / monotonicity checks.
+        Map&lt;String, Position&gt; prePositions = capturePositions();
+        long preFillCount = countFills();
+        ExposureState preExposure = currentExposure();
+        assertNotNull(preExposure, &quot;pre-restart exposure must be readable&quot;);
+        assertTrue(preFillCount &gt; 0,
+                &quot;warmup must have produced at least one fill; got &quot; + preFillCount);
+        long nonZeroPositionCount = prePositions.values().stream()
+                .filter(p -&gt; p.netQuantity() != 0).count();
+        assertTrue(nonZeroPositionCount &gt; 0,
+                &quot;warmup must have produced at least one non-zero position; got &quot;
+                        + prePositions);
+        System.out.println(&quot;[ERR11-k8s] pre-restart: &quot; + prePositions.size() + &quot; positions (&quot;
+                + nonZeroPositionCount + &quot; non-zero), &quot; + preFillCount + &quot; fills, &quot;
+                + preExposure.activeReservations() + &quot; active reservations&quot;);
+
+        // 4-5. Rolling-restart every app-tier workload, **one StatefulSet at
+        //      a time**. `kubectl rollout restart` is non-blocking — firing
+        //      all 5 targets in a row before any `rollout status` wait would
+        //      put 4 different Hazelcast members (one per stateful tier) into
+        //      simultaneous restart. With backupCount=1 a partition whose
+        //      primary and backup happen to live on two of those bouncing
+        //      pods loses both copies before migration completes, and any
+        //      in-flight IMap.put whose MapStore.store hadn&#x27;t committed dies
+        //      with the JVM (fill sends are fire-and-forget over RSocket, so
+        //      the exchange never learns the trading-state write was lost).
+        //      Serializing — restart + wait, then move on — keeps at most one
+        //      Hazelcast member bouncing at a time, which is what the
+        //      backupCount=1 (now 2) replication can survive.
+        //      zk + postgres are deliberately not in the list.
+        for (String target : RESTART_TARGETS) {
+            System.out.println(&quot;[ERR11-k8s] kubectl rollout restart &quot; + target);
+            String out = runKubectl(TimeUnit.SECONDS.toMillis(30),
+                    &quot;rollout&quot;, &quot;restart&quot;, target, &quot;-n&quot;, NS);
+            System.out.println(&quot;[ERR11-k8s]   &quot; + out.trim());
+
+            System.out.println(&quot;[ERR11-k8s] kubectl rollout status &quot; + target + &quot; (waiting)...&quot;);
+            String status = runKubectl(TimeUnit.MINUTES.toMillis(10),
+                    &quot;rollout&quot;, &quot;status&quot;, target, &quot;-n&quot;, NS, &quot;--timeout=10m&quot;);
+            System.out.println(&quot;[ERR11-k8s]   &quot; + status.trim());
+        }
+
+        // 6. Same health gate as @BeforeAll — Spring context refresh must
+        //    finish before our HTTP probes can rely on the endpoints.
+        System.out.println(&quot;[ERR11-k8s] waiting for app services healthy after restart...&quot;);
+        awaitHealthy(&quot;trading-state&quot;,        TRADING_STATE_PORT, &quot;/health&quot;,               Duration.ofMinutes(5));
+        awaitHealthy(&quot;exposure-reservation&quot;, EXPOSURE_RES_PORT,  &quot;/health&quot;,               Duration.ofMinutes(5));
+        awaitHealthy(&quot;exchange&quot;,             EXCHANGE_PORT,      &quot;/health&quot;,               Duration.ofMinutes(5));
+        awaitHealthy(&quot;external-publisher&quot;,   PUBLISHER_PORT,     &quot;/health&quot;,               Duration.ofMinutes(5));
+        for (Map.Entry&lt;Integer, String&gt; e : MM_PORT_TO_POD.entrySet()) {
+            awaitHealthy(e.getValue(), e.getKey(), &quot;/marketmaker/status&quot;, Duration.ofMinutes(5));
+        }
+
+        System.out.println(&quot;[ERR11-k8s] waiting for 7-node cluster reconvergence...&quot;);
+        awaitCondition(Duration.ofMinutes(8),
+                ClusterError11RecoveryAfterFullSystemRestartTest::allNodesConverged,
+                &quot;cluster did not reconverge within 8 minutes after restart&quot;);
+        System.out.println(&quot;[ERR11-k8s] cluster reconverged.&quot;);
+
+        // 7. ASSERT — positions recovered. Equality on netQuantity is the
+        //    right granularity; version may increment if any in-flight
+        //    snapshot replay touched the row, but the durable net must match.
+        Map&lt;String, Position&gt; postPositions = capturePositions();
+        assertEquals(prePositions.keySet(), postPositions.keySet(),
+                &quot;post-restart positions map must hold the same symbols as pre-restart&quot;);
+        for (String symbol : prePositions.keySet()) {
+            Position pre = prePositions.get(symbol);
+            Position post = postPositions.get(symbol);
+            assertEquals(pre.netQuantity(), post.netQuantity(),
+                    &quot;post-restart netQuantity for &quot; + symbol + &quot; must match pre-restart: &quot;
+                            + &quot;pre=&quot; + pre + &quot; post=&quot; + post
+                            + &quot;. A mismatch means PositionMapStore lost data.&quot;);
+        }
+        System.out.println(&quot;[ERR11-k8s] all &quot; + postPositions.size()
+                + &quot; positions recovered (netQuantity preserved)&quot;);
+
+        // 8. ASSERT — fills durable (count must not shrink).
+        long postFillCount = countFills();
+        assertTrue(postFillCount &gt;= preFillCount,
+                &quot;post-restart fill count must not be less than pre-restart: pre=&quot;
+                        + preFillCount + &quot; post=&quot; + postFillCount
+                        + &quot;. A shrink means FillMapStore lost data.&quot;);
+        System.out.println(&quot;[ERR11-k8s] fills durable: pre=&quot; + preFillCount
+                + &quot; post=&quot; + postFillCount);
+
+        // 9. ASSERT — MMs republish fresh quotes for every symbol.
+        Set&lt;String&gt; stillMissing = new TreeSet&lt;&gt;(SEED_SYMBOLS);
+        awaitCondition(Duration.ofMinutes(2), () -&gt; {
+            stillMissing.clear();
+            long now = System.currentTimeMillis();
+            for (String symbol : SEED_SYMBOLS) {
+                Quote q = currentExchangeQuote(symbol);
+                if (q == null || q.expiresAt() &lt;= now) {
+                    stillMissing.add(symbol);
+                }
+            }
+            return stillMissing.isEmpty();
+        }, () -&gt; &quot;after restart, MMs did not republish a non-expired quote for every symbol &quot;
+                + &quot;within 2m. Still missing: &quot; + stillMissing);
+        System.out.println(&quot;[ERR11-k8s] every symbol has a fresh, non-expired exchange quote&quot;);
+
+        // 10. ASSERT — end-to-end pipeline functional: post-recovery orders
+        //     produce additional fills.
+        System.out.println(&quot;[ERR11-k8s] post-recovery: 2 more order waves...&quot;);
+        for (int wave = 1; wave &lt;= 2; wave++) {
+            int accepted = submitOrdersViaPublisher(ORDERS_PER_SYMBOL_PER_WAVE,
+                    new ArrayList&lt;&gt;(SEED_SYMBOLS));
+            System.out.println(&quot;[ERR11-k8s] post-recovery wave &quot; + wave + &quot;: exchange accepted &quot;
+                    + accepted + &quot; orders&quot;);
+            Thread.sleep(WAVE_INTERVAL_MS);
+        }
+        long finalFillCount = countFills();
+        // On failure, ask the publisher for the first non-200 it saw — turns
+        // an opaque &quot;accepted=0&quot; into a concrete exchange-side reason
+        // (validation message, leader-guard 503, transport exception, ...).
+        String publisherFailureSample = finalFillCount &gt; postFillCount ? &quot;&quot; : lastPublisherFailureOrEmpty();
+        assertTrue(finalFillCount &gt; postFillCount,
+                &quot;post-recovery orders must produce new fills (proving end-to-end pipeline &quot;
+                        + &quot;is back online): pre=&quot; + postFillCount + &quot; final=&quot; + finalFillCount
+                        + (publisherFailureSample.isEmpty()
+                                ? &quot;&quot;
+                                : &quot; — publisher firstFailure: &quot; + publisherFailureSample));
+        System.out.println(&quot;[ERR11-k8s] end-to-end pipeline functional after restart: &quot;
+                + (finalFillCount - postFillCount) + &quot; new fills&quot;);
+    }
+
+    // ---------- pre/post snapshot helpers ----------
+
+    private static Map&lt;String, Position&gt; capturePositions() throws Exception {
+        Map&lt;String, Position&gt; out = new HashMap&lt;&gt;();
+        for (String symbol : SEED_SYMBOLS) {
+            Position p = currentPosition(symbol);
+            if (p != null) {
+                out.put(symbol, p);
+            } else {
+                out.put(symbol, new Position(symbol, 0, 0L, null));
+            }
+        }
+        return out;
+    }
+
+    private static Position currentPosition(String symbol) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + TRADING_STATE_PORT + &quot;/positions/&quot; + symbol))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            JsonNode node = JSON.readTree(resp.body());
+            JsonNode pos = node.has(&quot;value&quot;) ? node.path(&quot;value&quot;) : node;
+            if (pos.isMissingNode() || pos.isNull()) return null;
+            return JSON.treeToValue(pos, Position.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static long countFills() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + TRADING_STATE_PORT + &quot;/state/fills&quot;))
+                .timeout(Duration.ofSeconds(10))
+                .GET().build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            fail(&quot;GET /state/fills returned &quot; + resp.statusCode() + &quot;: &quot; + resp.body());
+        }
+        List&lt;Fill&gt; fills = JSON.readValue(resp.body(), new TypeReference&lt;List&lt;Fill&gt;&gt;() {});
+        return fills.size();
+    }
+
+    // ---------- generic helpers (mirror ClusterError10) ----------
+
+    private static boolean allNodesConverged() {
+        int responding = 0;
+        Set&lt;String&gt; leaders = new HashSet&lt;&gt;();
+        for (int port : MM_PORT_TO_POD.keySet()) {
+            JsonNode status = clusterStatusOrNull(port);
+            if (status == null) return false;
+            responding++;
+            String lid = status.path(&quot;leaderId&quot;).asText(null);
+            if (lid == null) return false;
+            leaders.add(lid);
+            if (status.path(&quot;members&quot;).size() != MM_PORT_TO_POD.size()) return false;
+        }
+        return responding == MM_PORT_TO_POD.size() &amp;&amp; leaders.size() == 1;
+    }
+
+    private static JsonNode clusterStatusOrNull(int port) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + port + &quot;/cluster/status&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readTree(resp.body());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void awaitHealthy(String workload, int port, String path, Duration timeout) throws Exception {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            if (healthy(port, path)) {
+                System.out.println(&quot;[ERR11-k8s] &quot; + workload + &quot; healthy on &quot; + HOST + &quot;:&quot; + port);
+                return;
+            }
+            Thread.sleep(2000);
+        }
+        throw new AssertionError(workload + &quot; not healthy within &quot; + timeout);
+    }
+
+    private static boolean healthy(int port, String path) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + port + path))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            return resp.statusCode() == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static List&lt;UUID&gt; seedQuotes(List&lt;String&gt; symbols) throws Exception {
+        String body = JSON.writeValueAsString(symbols);
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + PUBLISHER_PORT + &quot;/publisher/seed-quotes&quot;))
+                .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                .timeout(Duration.ofSeconds(30))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            fail(&quot;seed-quotes returned &quot; + resp.statusCode() + &quot;: &quot; + resp.body());
+        }
+        return JSON.readValue(resp.body(), new TypeReference&lt;List&lt;UUID&gt;&gt;() {});
+    }
+
+    private static String lastPublisherFailureOrEmpty() {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + PUBLISHER_PORT + &quot;/publisher/last-failure&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return &quot;&lt;last-failure endpoint HTTP &quot; + resp.statusCode() + &quot;&gt;&quot;;
+            return resp.body();
+        } catch (Exception e) {
+            return &quot;&lt;last-failure endpoint threw: &quot; + e + &quot;&gt;&quot;;
+        }
+    }
+
+    private static int submitOrdersViaPublisher(int countPerSymbol, List&lt;String&gt; symbols) {
+        try {
+            String body = JSON.writeValueAsString(symbols);
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + PUBLISHER_PORT
+                            + &quot;/publisher/submit-orders?count=&quot; + countPerSymbol))
+                    .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                    .timeout(Duration.ofSeconds(30))
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return 0;
+            return Integer.parseInt(resp.body().trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static Quote currentExchangeQuote(String symbol) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + EXCHANGE_PORT + &quot;/quotes/&quot; + symbol))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readValue(resp.body(), Quote.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static ExposureState currentExposure() {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + EXPOSURE_RES_PORT + &quot;/exposure&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readValue(resp.body(), ExposureState.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Run kubectl either locally or via ssh to a control-plane node, mirroring
+     * the convention in {@link ClusterError10MMCrashDuringQuoteReplaceTest}.
+     * Returns combined stdout+stderr.
+     */
+    private static String runKubectl(long timeoutMs, String... args) throws Exception {
+        List&lt;String&gt; cmd = new ArrayList&lt;&gt;();
+        if (KUBECTL_SSH != null &amp;&amp; !KUBECTL_SSH.isBlank()) {
+            StringBuilder remote = new StringBuilder(KUBECTL_REMOTE);
+            for (String a : args) remote.append(&#x27; &#x27;).append(a);
+            for (String token : KUBECTL_SSH.split(&quot; +&quot;)) cmd.add(token);
+            cmd.add(remote.toString());
+        } else {
+            cmd.add(KUBECTL);
+            Collections.addAll(cmd, args);
+        }
+        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
+        Process p = pb.start();
+        StringBuilder output = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                output.append(line).append(&#x27;\n&#x27;);
+            }
+        }
+        if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
+            p.destroyForcibly();
+            output.append(&quot;[timed out waiting for kubectl command]\n&quot;);
+        }
+        if (p.exitValue() != 0) {
+            throw new AssertionError(&quot;kubectl &quot; + String.join(&quot; &quot;, args)
+                    + &quot; failed (exit=&quot; + p.exitValue() + &quot;): &quot; + output);
+        }
+        return output.toString();
+    }
+
+    private static void awaitCondition(Duration timeout, BooleanSupplier condition, String failureMessage) {
+        awaitCondition(timeout, condition, () -&gt; failureMessage);
+    }
+
+    private static void awaitCondition(Duration timeout, BooleanSupplier condition,
+                                       java.util.function.Supplier&lt;String&gt; failureMessage) {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            if (condition.getAsBoolean()) return;
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        throw new AssertionError(failureMessage.get());
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

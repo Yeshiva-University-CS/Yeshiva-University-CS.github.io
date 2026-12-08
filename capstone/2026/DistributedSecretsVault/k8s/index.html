@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">DistributedSecretsVault</a> / <span>k8s</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <table class="file-table">
+                <tbody>
+                    <tr><td colspan="2"><a href="../index.html">..</a></td></tr>
+                    <tr><td><svg class="entry-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="#54aeff" d="M1.75 2h4.1c.46 0 .9.19 1.23.53l.87.9c.14.15.34.23.55.23h5.75c.97 0 1.75.78 1.75 1.75v7.84c0 .97-.78 1.75-1.75 1.75H1.75C.78 15 0 14.22 0 13.25V3.75C0 2.78.78 2 1.75 2z"/></svg><a href="production/index.html">production/</a></td><td></td></tr>
+                    <tr><td><svg class="entry-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="#54aeff" d="M1.75 2h4.1c.46 0 .9.19 1.23.53l.87.9c.14.15.34.23.55.23h5.75c.97 0 1.75.78 1.75 1.75v7.84c0 .97-.78 1.75-1.75 1.75H1.75C.78 15 0 14.22 0 13.25V3.75C0 2.78.78 2 1.75 2z"/></svg><a href="testing/index.html">testing/</a></td><td></td></tr>
+                    <tr><td><svg class="entry-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="#8796a5" d="M3.75 1h5.5L13 4.75v9.5c0 .97-.78 1.75-1.75 1.75h-7.5C2.78 16 2 15.22 2 14.25V2.75C2 1.78 2.78 1 3.75 1zm5 1.5v2.75c0 .14.11.25.25.25h2.75z"/></svg><a href="image.env.example.html">image.env.example</a></td><td class="size">421 B</td></tr>
+                    <tr><td><svg class="entry-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="#8796a5" d="M3.75 1h5.5L13 4.75v9.5c0 .97-.78 1.75-1.75 1.75h-7.5C2.78 16 2 15.22 2 14.25V2.75C2 1.78 2.78 1 3.75 1zm5 1.5v2.75c0 .14.11.25.25.25h2.75z"/></svg><a href="README.md.html">README.md</a></td><td class="size">2.9 KB</td></tr>
+                </tbody>
+            </table>
+            <article class="markdown-body readme">
+<h1 id="kubernetes-configuration">Kubernetes Configuration</h1>
+<p>This directory contains Kubernetes manifests for Distributed Secrets Vault. The app runs as a StatefulSet, each app pod has a Redis sidecar for shard storage, and Kafka runs as a StatefulSet for commit messaging.</p>
+<p><strong>Deploy with Kustomize</strong> (<code>kubectl apply -k …</code>) so the DSV image is resolved to Docker Hub. See <a href="../docs/docker-hub.md.html">docs/docker-hub.md</a>.</p>
+<h2 id="structure">Structure</h2>
+<pre><code class="language-text">k8s/
+├── image.env.example          # Docker Hub user/tag for build/push scripts
+├── production/
+│   ├── kustomization.yaml     # → docker.io/noambensim/distributed-secrets-vault:latest
+│   ├── namespace.yaml
+│   ├── app-service.yaml
+│   ├── app-statefulset.yaml
+│   ├── ingress.yaml
+│   ├── kafka-service.yaml
+│   └── kafka-statefulset.yaml
+├── testing/
+│   ├── kustomization.yaml
+│   ├── patches/
+│   └── …
+└── README.md
+</code></pre>
+<p>All resources use the <strong><code>dsv</code></strong> namespace.</p>
+<h2 id="architecture">Architecture</h2>
+<ul>
+<li><code>dsv-app</code> is a StatefulSet.</li>
+<li>Redis runs as a sidecar inside every <code>dsv-app</code> pod and persists data through a per-pod PVC.</li>
+<li><code>dsv-app-headless</code> exposes pod DNS records for ScaleCube peer discovery.</li>
+<li><code>dsv-app-service</code> load-balances HTTP traffic to healthy app pods on port <strong>9080</strong>.</li>
+<li>Kafka is available at <code>kafka.dsv.svc.cluster.local:9092</code>.</li>
+</ul>
+<p>Production keeps one app pod per worker node (affinity + anti-affinity). Testing drops those constraints for local clusters.</p>
+<h2 id="publish-image-docker-hub">Publish image (Docker Hub)</h2>
+<pre><code class="language-bash">cp k8s/image.env.example k8s/image.env
+docker login
+./scripts/docker-build-push.sh
+</code></pre>
+<h2 id="testing-environment">Testing environment</h2>
+<pre><code class="language-bash">kubectl apply -k k8s/testing/
+kubectl get pods -n dsv -w
+</code></pre>
+<p>Pulls the same Docker Hub image (<code>imagePullPolicy: IfNotPresent</code>). For fully offline local images, build and tag locally as <code>docker.io/noambensim/distributed-secrets-vault:latest</code> or edit <code>k8s/testing/kustomization.yaml</code>.</p>
+<h2 id="production-environment">Production environment</h2>
+<p>Tuned for <strong>10 worker nodes</strong> (Shamir k=3 / quorum m=5). See <a href="../docs/production-kubernetes-deploy.md.html">docs/production-kubernetes-deploy.md</a>.</p>
+<pre><code class="language-bash">kubectl apply -k k8s/production/ --dry-run=client
+kubectl apply -k k8s/production/
+</code></pre>
+<p>Workers pull <a href="https://hub.docker.com/r/noambensim/distributed-secrets-vault">noambensim/distributed-secrets-vault:latest</a> automatically.</p>
+<h2 id="app-environment">App Environment</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NODE_NAME</code></td>
+<td>StatefulSet pod identity</td>
+</tr>
+<tr>
+<td><code>POD_IP</code></td>
+<td>Pod IP used for cluster membership</td>
+</tr>
+<tr>
+<td><code>CLUSTER_PORT</code></td>
+<td>ScaleCube transport port</td>
+</tr>
+<tr>
+<td><code>SEED_DNS_HOST</code></td>
+<td>Headless service DNS name for peer discovery</td>
+</tr>
+<tr>
+<td><code>SEED_DNS_PORT</code></td>
+<td>ScaleCube seed port</td>
+</tr>
+<tr>
+<td><code>SPRING_DATA_REDIS_HOST</code></td>
+<td><code>localhost</code>, because Redis is a sidecar</td>
+</tr>
+<tr>
+<td><code>SPRING_DATA_REDIS_PORT</code></td>
+<td>Redis sidecar port</td>
+</tr>
+<tr>
+<td><code>KAFKA_BOOTSTRAP_SERVERS</code></td>
+<td>Kafka service DNS endpoint</td>
+</tr>
+</tbody>
+</table>
+<h2 id="scalecube-discovery">ScaleCube Discovery</h2>
+<ul>
+<li><code>SEED_DNS_HOST=dsv-app-headless.dsv.svc.cluster.local</code></li>
+<li><code>SEED_DNS_PORT=4801</code></li>
+<li><code>CLUSTER_PORT=4801</code></li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2026 archive</a> / <a href="../../../index.html">Koop</a> / <a href="../../index.html">docs</a> / <a href="../index.html">diagrams</a> / <a href="index.html">docs</a> / <span>08-api.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="08-api.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="api-reference">API Reference</h1>
+<p>KoopDB exposes a subset of the Amazon S3 API. Authentication is intentionally out of scope for this project; all requests are accepted anonymously and any credentials supplied by an S3 client are ignored. Use the normal S3 API to interact.</p>
+<blockquote>
+<p><strong>Note on <code>ETag</code>:</strong> ETags are not meaningful in KoopDB — the gateway returns <code>ETag</code> headers populated with placeholder values (random or dummy), not real content hashes, so they should not be used for integrity checks. The XML body of <code>CompleteMultipartUpload</code> is parsed for <code>&lt;PartNumber&gt;</code> only; any <code>&lt;ETag&gt;</code> values supplied by the client are ignored.</p>
+</blockquote>
+<h2 id="base-url">Base URL</h2>
+<p>The API is available via the Query Processor services, typically exposed on ports <code>9001-9003</code> in a default Docker Compose setup.</p>
+<p><code>http://&lt;host&gt;:9001</code></p>
+<h2 id="supported-operations-exactly-the-same-as-s3-api">Supported Operations (Exactly the same as S3 API)</h2>
+<h3 id="general-system">General System</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Method</th>
+<th style="text-align: left;">Path</th>
+<th style="text-align: left;">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/health</code></td>
+<td style="text-align: left;">Returns <code>200 OK</code> if the Query Processor is healthy.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="bucket-operations">Bucket Operations</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Method</th>
+<th style="text-align: left;">Path</th>
+<th style="text-align: left;">Description</th>
+<th style="text-align: left;">S3 Operation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/</code></td>
+<td style="text-align: left;">Lists all buckets. Returns a <code>ListAllMyBucketsResult</code> XML payload.</td>
+<td style="text-align: left;"><code>ListBuckets</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>PUT</code></td>
+<td style="text-align: left;"><code>/{bucket}</code></td>
+<td style="text-align: left;">Creates a new bucket.</td>
+<td style="text-align: left;"><code>CreateBucket</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>DELETE</code></td>
+<td style="text-align: left;"><code>/{bucket}</code></td>
+<td style="text-align: left;">Deletes an empty bucket.</td>
+<td style="text-align: left;"><code>DeleteBucket</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/{bucket}</code></td>
+<td style="text-align: left;">Lists objects in a bucket (v2). Supports <code>prefix</code> and <code>max-keys</code> query params.</td>
+<td style="text-align: left;"><code>ListObjectsV2</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>HEAD</code></td>
+<td style="text-align: left;"><code>/{bucket}</code></td>
+<td style="text-align: left;">Checks if a bucket exists within the system.</td>
+<td style="text-align: left;"><code>HeadBucket</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Note on <code>501 NotImplemented</code>:</strong> Bucket and object handlers will return <code>501 NotImplemented</code> (as an S3 XML error) if the bound storage backend reports the operation as unsupported. In the production configuration the backend is <code>StorageWorkerService</code>, which implements all listed operations, so <code>501</code> is not expected during normal use.</p>
+</blockquote>
+<h3 id="object-operations">Object Operations</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Method</th>
+<th style="text-align: left;">Path</th>
+<th style="text-align: left;">Description</th>
+<th style="text-align: left;">S3 Operation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>PUT</code></td>
+<td style="text-align: left;"><code>/{bucket}/{key}</code></td>
+<td style="text-align: left;">Uploads an object. Max size defaults to 100MB.</td>
+<td style="text-align: left;"><code>PutObject</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/{bucket}/{key}</code></td>
+<td style="text-align: left;">Retrieves an object. Returns binary stream.</td>
+<td style="text-align: left;"><code>GetObject</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>HEAD</code></td>
+<td style="text-align: left;"><code>/{bucket}/{key}</code></td>
+<td style="text-align: left;">Returns object size and <code>Last-Modified</code> without the body.</td>
+<td style="text-align: left;"><code>HeadObject</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>DELETE</code></td>
+<td style="text-align: left;"><code>/{bucket}/{key}</code></td>
+<td style="text-align: left;">Deletes an object.</td>
+<td style="text-align: left;"><code>DeleteObject</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="multipart-upload-operations">Multipart Upload Operations</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Method</th>
+<th style="text-align: left;">Path</th>
+<th style="text-align: left;">Query Parameters</th>
+<th style="text-align: left;">Description</th>
+<th style="text-align: left;">S3 Operation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>/{bucket}/{key}</code></td>
+<td style="text-align: left;"><code>?uploads</code></td>
+<td style="text-align: left;">Initiates a new multipart upload. Returns an XML payload with <code>UploadId</code>.</td>
+<td style="text-align: left;"><code>CreateMultipartUpload</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>PUT</code></td>
+<td style="text-align: left;"><code>/{bucket}/{key}</code></td>
+<td style="text-align: left;"><code>?partNumber=N&amp;uploadId=X</code></td>
+<td style="text-align: left;">Uploads a specific part for an upload ID.</td>
+<td style="text-align: left;"><code>UploadPart</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>/{bucket}/{key}</code></td>
+<td style="text-align: left;"><code>?uploadId=X</code></td>
+<td style="text-align: left;">Completes a multipart upload. Requires an XML body listing parts (see below).</td>
+<td style="text-align: left;"><code>CompleteMultipartUpload</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>DELETE</code></td>
+<td style="text-align: left;"><code>/{bucket}/{key}</code></td>
+<td style="text-align: left;"><code>?uploadId=X</code></td>
+<td style="text-align: left;">Aborts a multipart upload and cleans up temporary parts.</td>
+<td style="text-align: left;"><code>AbortMultipartUpload</code></td>
+</tr>
+</tbody>
+</table>
+<h4 id="completemultipartupload-body-format"><code>CompleteMultipartUpload</code> body format</h4>
+<p>The body must be a <code>CompleteMultipartUpload</code> XML document. Only <code>&lt;PartNumber&gt;</code> is consumed by the gateway; <code>&lt;ETag&gt;</code> values are ignored.</p>
+<pre><code class="language-xml">&lt;CompleteMultipartUpload&gt;
+  &lt;Part&gt;&lt;PartNumber&gt;1&lt;/PartNumber&gt;&lt;/Part&gt;
+  &lt;Part&gt;&lt;PartNumber&gt;2&lt;/PartNumber&gt;&lt;/Part&gt;
+  &lt;!-- ... --&gt;
+&lt;/CompleteMultipartUpload&gt;
+</code></pre>
+<h4 id="required-headers">Required headers</h4>
+<ul>
+<li><code>Content-Length</code> is required on <code>PUT</code> (both <code>PutObject</code> and <code>UploadPart</code>). Requests without it are rejected.</li>
+</ul>
+<h2 id="error-responses">Error Responses</h2>
+<p>The API returns standard S3 XML error responses when applicable.</p>
+<p><strong>Example Error:</strong></p>
+<pre><code class="language-xml">&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?&gt;
+&lt;Error&gt;
+  &lt;Code&gt;NoSuchKey&lt;/Code&gt;
+  &lt;Message&gt;The specified key does not exist.&lt;/Message&gt;
+  &lt;Resource&gt;/my-bucket/missing-file.txt&lt;/Resource&gt;
+  &lt;RequestId&gt;...&lt;/RequestId&gt;
+&lt;/Error&gt;
+</code></pre>
+<p><strong>Common Error Codes:</strong>
+- <code>NoSuchBucket</code>: The specified bucket does not exist.
+- <code>NoSuchKey</code>: The specified key does not exist.
+- <code>NoSuchUpload</code>: The specified multipart <code>uploadId</code> does not exist.
+- <code>InvalidPart</code>: A part referenced in <code>CompleteMultipartUpload</code> is missing or invalid.
+- <code>InvalidRequest</code>: The request is malformed (e.g. missing <code>Content-Length</code> on <code>PUT</code>, or <code>POST</code> without <code>?uploads</code>/<code>?uploadId</code>).
+- <code>InternalError</code>: Unexpected server-side failure.
+- <code>NotImplemented</code>: The requested S3 operation is not supported by Koop.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

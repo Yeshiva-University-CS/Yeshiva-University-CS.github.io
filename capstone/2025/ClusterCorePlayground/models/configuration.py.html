@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">ClusterCorePlayground</a> / <a href="index.html">models</a> / <span>configuration.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">119 lines · 3.3 KB · <a href="configuration.py">View raw file</a></p>
+            <pre class="code-view"><code>from enum import Enum
+from random import sample
+from typing import List
+
+from pydantic import BaseModel
+
+class BackendStorage(str,Enum):
+    ETCD = &quot;etcd&quot;
+    ETCD_Mock = &quot;etcd_mock&quot;
+class Service(str, Enum):
+    ETCD = &quot;etcd&quot;
+    CONFIG_SERVICE = &quot;config_service&quot;
+    API_GATEWAY = &quot;api_gateway&quot;
+    POD_MANAGER = &quot;pod_manager&quot;
+    NODE_MANAGER = &quot;node_manager&quot;
+    CP_HEARTBEAT = &quot;cp_heartbeat&quot;
+    WORKER_HEARTBEAT = &quot;worker_heartbeat&quot;
+    POD_MANAGER_MOCK = &quot;pod_manager_mock&quot;
+
+class Machine(BaseModel):
+    name: str
+    ip: str
+
+    # Getter for name
+    @property
+    def get_name(self) -&gt; str:
+        return self.name
+    # Getter for ip
+    @property
+    def get_ip(self) -&gt; str:
+        return self.ip
+    # Method to convert the object into a JSON-ready dictionary
+    def to_json_dict(self) -&gt; dict:
+        return self.model_dump()
+    # A class method that creates an instance from a dictionary
+    @classmethod
+    def from_dict(cls, data: dict):
+        return cls.model_validate(data)
+
+
+# Define a model for the nested resource_usage dictionary.
+class Configuration(BaseModel):
+    control_plane_machine: Machine
+    workers: List[Machine]
+    backend_type: BackendStorage
+    service_to_port: dict[str, int]
+
+
+    # Getter for control_plane_machines
+    @property
+    def get_control_plane_machine(self) -&gt; Machine:
+        return self.control_plane_machine
+
+    # Getter for workers
+    @property
+    def get_workers(self) -&gt; List[Machine]:
+        return self.workers
+    # Getter for backend_type
+    @property
+    def get_backend_type(self) -&gt; BackendStorage:
+        return self.backend_type
+    # Getter for service_to_port
+    @property
+    def get_service_to_port(self) -&gt; dict[str, int]:
+        return self.service_to_port
+    # Method to convert the object into a JSON-ready dictionary
+    def to_json_dict(self) -&gt; dict:
+        return self.model_dump()
+
+    @classmethod
+    def from_dict(cls, data: dict):
+        return cls.model_validate(data)
+
+
+
+if __name__ == &#x27;__main__&#x27;:
+    #create a sample configuration
+    machine_1={
+        &quot;name&quot;:&quot;machine_1&quot;,
+        &quot;ip&quot;:  &quot;132.204.32.1&quot;
+    }
+    machine_2={
+        &quot;name&quot;:&quot;machine_2&quot;,
+        &quot;ip&quot;: &quot;124.54.245.23&quot;
+    }
+    machine_3={
+        &quot;name&quot;:&quot;machine_3&quot;,
+        &quot;ip&quot;: &quot;203.193.53.9&quot;
+    }
+    sample_configuration={
+        &quot;control_plane_machine&quot;: machine_1
+        ,
+        &quot;workers&quot;: [
+            machine_3
+        ],
+        &quot;backend_type&quot;: &quot;etcd&quot;,
+        &quot;service_to_port&quot;: {
+            &quot;etcd&quot;: 8080,
+            &quot;config_service&quot;: 8081
+        }
+
+    }
+    # Create an instance of Configuration from a dictionary
+    configuration = Configuration.from_dict(sample_configuration)
+    # Access the fields using the getter properties
+    print(&quot;Control Plane Machines:&quot;, configuration.get_control_plane_machines)
+    print(&quot;Workers:&quot;, configuration.get_workers)
+    print(&quot;Backend Type:&quot;, configuration.get_backend_type)
+    # Convert the instance back to a JSON dictionary
+    print(&quot;JSON Dictionary:&quot;, configuration.to_json_dict())
+    # Create an instance of Machine from a dictionary
+    machine = Machine.from_dict(machine_1)
+    # Access the fields using the getter properties
+    print(&quot;Machine Name:&quot;, machine.get_name)
+    print(&quot;Machine IP:&quot;, machine.get_ip)
+    # Convert the instance back to a JSON dictionary
+    print(&quot;JSON Dictionary:&quot;, machine.to_json_dict())
+
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

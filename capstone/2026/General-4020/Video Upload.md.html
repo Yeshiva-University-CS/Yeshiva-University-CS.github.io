@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2026 archive</a> / <a href="index.html">General-4020</a> / <span>Video Upload.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="Video%20Upload.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="video-upload-processor">Video Upload Processor</h1>
+<p><strong>Team Members:</strong> Tani Gross, Jason Roth, Yosef Siegel</p>
+<h2 id="introduction">Introduction</h2>
+<p>This project implements a <strong>distributed video upload, processing, and streaming system</strong> designed to handle large video files, prepare them for adaptive bitrate streaming, and serve them to clients efficiently. The system demonstrates key distributed systems concepts including asynchronous processing, multi-node coordination, fault tolerance, and observable behavior under concurrency and failure.</p>
+<p>The emphasis is on <strong>correctness and explainability</strong> rather than production-scale performance or media quality. Every design decision is made with the goal of creating a system whose behavior can be understood, verified, and debugged through logs and state inspection.</p>
+<h2 id="summary">Summary</h2>
+<p>Users upload video files through an HTTP API or the demo's provided frontend. The system automatically:
+1. <strong>Chunks</strong> the incoming video into time-based segments during upload
+2. <strong>Transcodes</strong> each segment into multiple quality profiles (480p, 720p, 1080p) for adaptive streaming
+3. <strong>Stores</strong> all processed outputs in S3-compatible object storage (MinIO)
+4. <strong>Serves</strong> adaptive video streams to clients via HLS manifests and segment endpoints</p>
+<p>The system comprises three independent services:
+- <strong>Upload Service</strong>: Accepts video uploads, segments them, and stores chunks in MinIO
+- <strong>Processing Service</strong>: Listens for upload events, transcodes segments into multiple bitrates
+- <strong>Streaming Service</strong>: Serves HLS manifests and video segments to clients</p>
+<p>Services coordinate through <strong>RabbitMQ</strong> for event-driven processing and <strong>MinIO</strong> for durable storage. State transitions are observable via WebSocket status streams and system logs.</p>
+<h2 id="functional-overview">Functional Overview</h2>
+<h3 id="upload-flow">Upload Flow</h3>
+<ol>
+<li>Client sends a video file via <code>POST /upload</code></li>
+<li>Upload service generates a unique Video ID (UUID)</li>
+<li>Video is segmented into 6-second chunks using FFmpeg</li>
+<li>Chunks are written to MinIO at <code>uploads/{videoId}/chunks/{chunkIndex}</code></li>
+<li>Upload service publishes a <code>VIDEO_UPLOADED</code> event to RabbitMQ</li>
+<li>Client receives the Video ID and can monitor status via WebSocket</li>
+</ol>
+<h3 id="processing-flow">Processing Flow</h3>
+<ol>
+<li>Processing service receives <code>VIDEO_UPLOADED</code> event from RabbitMQ</li>
+<li>For each chunk, creates transcoding tasks for three quality profiles:
+   - Low: 480p @ 800 kbps
+   - Medium: 720p @ 2.5 Mbps
+   - High: 1080p @ 5 Mbps</li>
+<li>Worker pool processes tasks concurrently using FFmpeg</li>
+<li>Transcoded segments written to MinIO at <code>uploads/{videoId}/processed/{quality}/{chunkIndex}</code></li>
+<li>Video state transitions: <code>UPLOADED</code> → <code>PROCESSING</code> → <code>READY</code></li>
+<li>Status updates pushed to clients via WebSocket</li>
+</ol>
+<h3 id="streaming-flow">Streaming Flow</h3>
+<ol>
+<li>Client requests HLS manifest via <code>GET /stream/{videoId}/manifest</code></li>
+<li>Streaming service verifies video is in <code>READY</code> state (returns <code>409</code> if not)</li>
+<li>Manifest returned with references to all quality profiles and segments</li>
+<li>Client requests individual segments via <code>GET /stream/{videoId}/segment/{segmentId}</code></li>
+<li>Streaming service fetches from MinIO and serves to client</li>
+<li>Client player switches between quality profiles based on bandwidth</li>
+</ol>
+<h2 id="project-plan">Project Plan</h2>
+<ul>
+<li><a href="../Video-Streaming/README.md.html">README</a></li>
+<li><a href="Video-Streaming/architecture.md.html">Architecture</a></li>
+<li><a href="Video-Streaming/challenges.md.html">Distributed Systems Challenges</a></li>
+<li><a href="Video-Streaming/scope.md.html">Scope</a></li>
+<li><a href="Video-Streaming/technologies.md.html">Tools &amp; Technologies</a></li>
+<li><a href="Video-Streaming/workflow.md.html">Workflow</a></li>
+</ul>
+<h2 id="installation-and-usage-guide">Installation and Usage Guide</h2>
+<ul>
+<li><a href="Video-Streaming/installation.md.html">Installation Instructions</a></li>
+<li><a href="Video-Streaming/api.md.html">API and Usage Documentation</a></li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

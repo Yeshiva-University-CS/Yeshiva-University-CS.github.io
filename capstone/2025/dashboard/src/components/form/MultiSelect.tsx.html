@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>dashboard · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="dashboard · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2025 archive</a> / <a href="../../../repo-files.html">dashboard</a> / <a href="../../index.html">src</a> / <a href="../index.html">components</a> / <a href="index.html">form</a> / <span>MultiSelect.tsx</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/dashboard</code>, commit <code>5cc9b9ade3e8</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">165 lines · 6.7 KB · <a href="MultiSelect.tsx">View raw file</a></p>
+            <pre class="code-view"><code>import type React from &quot;react&quot;;
+import { useState } from &quot;react&quot;;
+
+interface Option {
+  value: string;
+  text: string;
+}
+
+interface MultiSelectProps {
+  label: string;
+  options: Option[];
+  defaultSelected?: string[];
+  onChange?: (selected: string[]) =&gt; void;
+  disabled?: boolean;
+}
+
+const MultiSelect: React.FC&lt;MultiSelectProps&gt; = ({
+  label,
+  options,
+  defaultSelected = [],
+  onChange,
+  disabled = false,
+}) =&gt; {
+  const [selectedOptions, setSelectedOptions] =
+    useState&lt;string[]&gt;(defaultSelected);
+  const [isOpen, setIsOpen] = useState(false);
+
+  const toggleDropdown = () =&gt; {
+    if (!disabled) setIsOpen((prev) =&gt; !prev);
+  };
+
+  const handleSelect = (optionValue: string) =&gt; {
+    const newSelectedOptions = selectedOptions.includes(optionValue)
+      ? selectedOptions.filter((value) =&gt; value !== optionValue)
+      : [...selectedOptions, optionValue];
+
+    setSelectedOptions(newSelectedOptions);
+    onChange?.(newSelectedOptions);
+  };
+
+  const removeOption = (value: string) =&gt; {
+    const newSelectedOptions = selectedOptions.filter((opt) =&gt; opt !== value);
+    setSelectedOptions(newSelectedOptions);
+    onChange?.(newSelectedOptions);
+  };
+
+  const selectedValuesText = selectedOptions.map(
+    (value) =&gt; options.find((option) =&gt; option.value === value)?.text || &quot;&quot;
+  );
+
+  return (
+    &lt;div className=&quot;w-full&quot;&gt;
+      &lt;label className=&quot;mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-400&quot;&gt;
+        {label}
+      &lt;/label&gt;
+
+      &lt;div className=&quot;relative z-20 inline-block w-full&quot;&gt;
+        &lt;div className=&quot;relative flex flex-col items-center&quot;&gt;
+          &lt;div onClick={toggleDropdown} className=&quot;w-full&quot;&gt;
+            &lt;div className=&quot;mb-2 flex h-11 rounded-lg border border-gray-300 py-1.5 pl-3 pr-3 shadow-theme-xs outline-hidden transition focus:border-brand-300 focus:shadow-focus-ring dark:border-gray-700 dark:bg-gray-900 dark:focus:border-brand-300&quot;&gt;
+              &lt;div className=&quot;flex flex-wrap flex-auto gap-2&quot;&gt;
+                {selectedValuesText.length &gt; 0 ? (
+                  selectedValuesText.map((text, index) =&gt; (
+                    &lt;div
+                      key={index}
+                      className=&quot;group flex items-center justify-center rounded-full border-[0.7px] border-transparent bg-gray-100 py-1 pl-2.5 pr-2 text-sm text-gray-800 hover:border-gray-200 dark:bg-gray-800 dark:text-white/90 dark:hover:border-gray-800&quot;
+                    &gt;
+                      &lt;span className=&quot;flex-initial max-w-full&quot;&gt;{text}&lt;/span&gt;
+                      &lt;div className=&quot;flex flex-row-reverse flex-auto&quot;&gt;
+                        &lt;div
+                          onClick={(e) =&gt; {
+                            e.stopPropagation();
+                            removeOption(selectedOptions[index]);
+                          }}
+                          className=&quot;pl-2 text-gray-500 cursor-pointer group-hover:text-gray-400 dark:text-gray-400&quot;
+                        &gt;
+                          &lt;svg
+                            className=&quot;fill-current&quot;
+                            role=&quot;button&quot;
+                            width=&quot;14&quot;
+                            height=&quot;14&quot;
+                            viewBox=&quot;0 0 14 14&quot;
+                            xmlns=&quot;http://www.w3.org/2000/svg&quot;
+                          &gt;
+                            &lt;path
+                              fillRule=&quot;evenodd&quot;
+                              clipRule=&quot;evenodd&quot;
+                              d=&quot;M3.40717 4.46881C3.11428 4.17591 3.11428 3.70104 3.40717 3.40815C3.70006 3.11525 4.17494 3.11525 4.46783 3.40815L6.99943 5.93975L9.53095 3.40822C9.82385 3.11533 10.2987 3.11533 10.5916 3.40822C10.8845 3.70112 10.8845 4.17599 10.5916 4.46888L8.06009 7.00041L10.5916 9.53193C10.8845 9.82482 10.8845 10.2997 10.5916 10.5926C10.2987 10.8855 9.82385 10.8855 9.53095 10.5926L6.99943 8.06107L4.46783 10.5927C4.17494 10.8856 3.70006 10.8856 3.40717 10.5927C3.11428 10.2998 3.11428 9.8249 3.40717 9.53201L5.93877 7.00041L3.40717 4.46881Z&quot;
+                            /&gt;
+                          &lt;/svg&gt;
+                        &lt;/div&gt;
+                      &lt;/div&gt;
+                    &lt;/div&gt;
+                  ))
+                ) : (
+                  &lt;input
+                    placeholder=&quot;Select option&quot;
+                    className=&quot;w-full h-full p-1 pr-2 text-sm bg-transparent border-0 outline-hidden appearance-none placeholder:text-gray-800 focus:border-0 focus:outline-hidden focus:ring-0 dark:placeholder:text-white/90&quot;
+                    readOnly
+                    value=&quot;Select option&quot;
+                  /&gt;
+                )}
+              &lt;/div&gt;
+              &lt;div className=&quot;flex items-center py-1 pl-1 pr-1 w-7&quot;&gt;
+                &lt;button
+                  type=&quot;button&quot;
+                  onClick={toggleDropdown}
+                  className=&quot;w-5 h-5 text-gray-700 outline-hidden cursor-pointer focus:outline-hidden dark:text-gray-400&quot;
+                &gt;
+                  &lt;svg
+                    className={`stroke-current ${isOpen ? &quot;rotate-180&quot; : &quot;&quot;}`}
+                    width=&quot;20&quot;
+                    height=&quot;20&quot;
+                    viewBox=&quot;0 0 20 20&quot;
+                    fill=&quot;none&quot;
+                    xmlns=&quot;http://www.w3.org/2000/svg&quot;
+                  &gt;
+                    &lt;path
+                      d=&quot;M4.79175 7.39551L10.0001 12.6038L15.2084 7.39551&quot;
+                      stroke=&quot;currentColor&quot;
+                      strokeWidth=&quot;1.5&quot;
+                      strokeLinecap=&quot;round&quot;
+                      strokeLinejoin=&quot;round&quot;
+                    /&gt;
+                  &lt;/svg&gt;
+                &lt;/button&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+
+          {isOpen &amp;&amp; (
+            &lt;div
+              className=&quot;absolute left-0 z-40 w-full overflow-y-auto bg-white rounded-lg shadow-sm top-full max-h-select dark:bg-gray-900&quot;
+              onClick={(e) =&gt; e.stopPropagation()}
+            &gt;
+              &lt;div className=&quot;flex flex-col&quot;&gt;
+                {options.map((option, index) =&gt; (
+                  &lt;div
+                    key={index}
+                    className={`hover:bg-primary/5 w-full cursor-pointer rounded-t border-b border-gray-200 dark:border-gray-800`}
+                    onClick={() =&gt; handleSelect(option.value)}
+                  &gt;
+                    &lt;div
+                      className={`relative flex w-full items-center p-2 pl-2 ${
+                        selectedOptions.includes(option.value)
+                          ? &quot;bg-primary/10&quot;
+                          : &quot;&quot;
+                      }`}
+                    &gt;
+                      &lt;div className=&quot;mx-2 leading-6 text-gray-800 dark:text-white/90&quot;&gt;
+                        {option.text}
+                      &lt;/div&gt;
+                    &lt;/div&gt;
+                  &lt;/div&gt;
+                ))}
+              &lt;/div&gt;
+            &lt;/div&gt;
+          )}
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+};
+
+export default MultiSelect;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

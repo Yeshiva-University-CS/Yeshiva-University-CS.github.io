@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>T3 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/T3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="T3 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/T3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2024 archive</a> / <a href="../../../index.html">T3</a> / <a href="../../index.html">RealtimePrices</a> / <a href="../index.html">MarketValueCalculator</a> / <a href="index.html">testing</a> / <span>main.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/T3</code>, commit <code>7b9f7dc16e02</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">47 lines · 1.7 KB · <a href="main.py">View raw file</a></p>
+            <pre class="code-view"><code>from kafka import KafkaProducer, KafkaConsumer
+import time
+
+print(&quot;Starting...&quot;)
+producer = KafkaProducer(bootstrap_servers=&#x27;localhost:9092&#x27;)
+print(&quot;Connected&quot;)
+# Send three price updates
+# &quot;ABBV&quot;, &quot;AACG&quot;, &quot;A&quot;
+
+def send_price_updates():
+    producer.send(&#x27;PriceTopic&#x27;, key=b&#x27;ABBV&#x27;, value=b&#x27;{&quot;ticker&quot;: &quot;ABBV&quot;, &quot;price&quot;: 100, &quot;timestamp&quot;:1}&#x27;)
+    producer.send(&#x27;PriceTopic&#x27;, key=b&#x27;AACG&#x27;, value=b&#x27;{&quot;ticker&quot;: &quot;AACG&quot;, &quot;price&quot;: 200, &quot;timestamp&quot;:2}&#x27;)
+    producer.send(&#x27;PriceTopic&#x27;, key=b&#x27;A&#x27;, value=b&#x27;{&quot;ticker&quot;: &quot;A&quot;, &quot;price&quot;: 300, &quot;timestamp&quot;:3}&#x27;)
+    print(&quot;Sent price updates&quot;)
+
+
+def send_port_updates():
+    # Send three portfolio updates
+    # Update to clienId: 1 holding &quot;ABBV&quot;
+    producer.send(&#x27;ClientHoldingsTopic&#x27;, key=b&#x27;ABBV&#x27;, value=b&#x27;{&quot;clientId&quot;:1, &quot;ticker&quot;: &quot;ABBV&quot;, &quot;quantity&quot;: 10, &quot;last_updated&quot;: 4}&#x27;)
+    # Update to clienId: 2 holding &quot;AACG&quot;
+    producer.send(&#x27;ClientHoldingsTopic&#x27;, key=b&#x27;AACG&#x27;, value=b&#x27;{&quot;clientId&quot;:2, &quot;ticker&quot;: &quot;AACG&quot;, &quot;quantity&quot;: 20, &quot;last_updated&quot;: 5}&#x27;)
+    # Update to clienId: 3 holding &quot;A&quot;
+    producer.send(&#x27;ClientHoldingsTopic&#x27;, key=b&#x27;A&#x27;, value=b&#x27;{&quot;clientId&quot;:3, &quot;ticker&quot;: &quot;A&quot;, &quot;quantity&quot;: 30, &quot;last_updated&quot;: 6}&#x27;)
+    print(&quot;Sent holdings updates&quot;)
+
+
+# Make sure all MVC updates are publishes
+# ABBV price update -&gt; change to clientId 1 and 3
+# AACG -&gt; clientId 1 and 2
+# A -&gt; client Id 1 and 3
+
+def listen_for_mvc_updates():
+    print(&quot;Connecting consumer&quot;)
+    consumer = KafkaConsumer(bootstrap_servers=&#x27;192.168.1.63:9092&#x27;)
+    consumer.subscribe([&#x27;MarketValueTopic&#x27;])
+    print(&quot;Connected&quot;)
+    for msg in consumer:
+        print(msg)
+
+
+send_port_updates()
+# send_price_updates()
+producer.flush(timeout=10)
+print(&quot;Flushed&quot;)
+while True:
+    time.sleep(100)</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

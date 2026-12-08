@@ -1,0 +1,118 @@
+version: '3.1'
+
+services:
+  proxy1:
+    hostname: proxy1
+    container_name: proxy1
+    build:
+      context: ./
+    ports:
+      - 9000:9000
+      - 9001:9001
+    environment:
+      PS_SERVER_PORT: '9000'
+      PS_SERVER_HOST: '0.0.0.0'
+      LE_SERVER_PORT: '9001'
+      LE_SERVER_HOST: '0.0.0.0'
+      ZOO_SERVER: zoo1:2888:3888;2181
+    networks:
+      - zoo-net
+
+  proxy2:
+    hostname: proxy2
+    container_name: proxy2
+    build:
+      context: ./
+    ports:
+      - 9010:9010
+      - 9011:9011
+    environment:
+      PS_SERVER_PORT: '9010'
+      PS_SERVER_HOST: '0.0.0.0'
+      LE_SERVER_PORT: '9011'
+      LE_SERVER_HOST: '0.0.0.0'
+      ZOO_SERVER: zoo2:2888:3888;2181
+    networks:
+      - zoo-net
+
+  proxy3:
+    hostname: proxy3
+    container_name: proxy3
+    build:
+      context: ./
+    ports:
+      - 9020:9020
+      - 9021:9021
+    environment:
+      PS_SERVER_PORT: '9020'
+      PS_SERVER_HOST: '0.0.0.0'
+      LE_SERVER_PORT: '9021'
+      LE_SERVER_HOST: '0.0.0.0'
+      ZOO_SERVER: zoo3:2888:3888;2181
+    networks:
+      - zoo-net
+  
+  zoo1:
+    image: zookeeper
+    restart: always
+    hostname: zoo1
+    container_name: zoo1
+    ports:
+      - 8081:8080
+      - 2181:2181
+      - 2888:2888
+      - 3888:3888
+    environment:
+      ZOO_MY_ID: 1
+      ZOO_CLIENT_PORT: 2181
+      ZOO_SERVERS: server.1=proxy1:9000:9001 server.2=proxy2:9010:9011 server.3=proxy3:9020:9021 
+    depends_on:
+      - proxy1
+      - proxy2
+      - proxy3
+    networks:
+      - zoo-net
+  zoo2:
+    image: zookeeper
+    restart: always
+    hostname: zoo2
+    container_name: zoo2
+    ports:
+      - 8082:8080
+      - 2182:2181
+      - 2889:2888
+      - 3889:3888
+    environment:
+      ZOO_MY_ID: 2
+      ZOO_CLIENT_PORT: 2181
+      ZOO_SERVERS: server.1=proxy1:9000:9001 server.2=proxy2:9010:9011 server.3=proxy3:9020:9021
+    depends_on:
+      - proxy1
+      - proxy2
+      - proxy3
+    networks:
+      - zoo-net
+  zoo3:
+    image: zookeeper
+    restart: always
+    hostname: zoo3
+    container_name: zoo3
+    ports:
+      - 8083:8080
+      - 2183:2181
+      - 2840:2888
+      - 3840:3888
+    environment:
+      ZOO_MY_ID: 3
+      ZOO_CLIENT_PORT: 2181
+      ZOO_SERVERS: server.1=proxy1:9000:9001 server.2=proxy2:9010:9011 server.3=proxy3:9020:9021 
+    depends_on:
+      - proxy1
+      - proxy2
+      - proxy3
+    networks:
+      - zoo-net
+
+networks:
+  zoo-net:
+    driver: bridge

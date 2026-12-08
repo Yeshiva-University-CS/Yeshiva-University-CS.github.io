@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+    <script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs"; mermaid.initialize({ startOnLoad: true, securityLevel: "strict" });</script>
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">General-4020</a> / <a href="../index.html">Distributed-Secrets-Vault</a> / <a href="index.html">crud</a> / <span>update.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="update.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="update-secret">Update Secret</h1>
+<p>A client can update a secret only if a secret with that key already exists. The update creates a new version with a fresh timestamp and is not durably persisted until confirmations are received from m nodes (where m is between k and n).</p>
+<hr>
+<h2 id="table-of-contents">Table of Contents</h2>
+<p><strong>Happy Path</strong></p>
+<ul>
+<li><a href="#1-update-one-secret">1. Update one secret</a></li>
+<li><a href="#2-concurrent-updates-to-the-same-secret">2. Concurrent updates to the same secret</a></li>
+</ul>
+<p><strong>Error Cases</strong></p>
+<ul>
+<li><a href="#3-ingress-unable-to-forward-request-to-node">3. Ingress unable to forward request to node</a></li>
+<li><a href="#4-coordinating-node-metadata-missing-or-invalid">4. Coordinating Node metadata missing or invalid</a></li>
+<li><a href="#5-m-nodes-do-not-send-back-confirmation-for-receiving-update">5. M nodes do not send back confirmation for receiving update</a></li>
+<li><a href="#6-m-nodes-do-not-send-back-confirmation-for-persisting-update">6. M nodes do not send back confirmation for persisting update</a></li>
+<li><a href="#7-client-does-not-receive-response">7. Client does not receive response</a></li>
+</ul>
+<hr>
+<h2 id="1-update-one-secret">1. Update one secret</h2>
+<ul>
+<li>A client submits an updated secret through the ingress gateway (Traefik), which routes it to a DSV Worker (acting as the Coordinating Node).</li>
+<li>The Coordinating Node validates that the key already exists locally, attaches timestamp metadata, and starts the two-phase commit process via Kafka.</li>
+<li>In the <strong>ordering phase</strong>, the node publishes an update intent to the Kafka commit log. All nodes consume this log to establish a globally agreed-upon order.</li>
+<li>In the <strong>writing phase</strong>, the Coordinating Node splits the updated secret into n shards using Shamir's algorithm, sends update shards to peer nodes (via ScaleCube), and each node stages its shard in temporary in-memory state.</li>
+<li>The Coordinating Node then submits a persistence request for the new version to all nodes and returns success after m persistence confirmations.</li>
+<li><strong>Response</strong>: <code>200 OK</code></li>
+</ul>
+<pre class="mermaid">sequenceDiagram
+    participant User
+    participant Ingress as Traefik Ingress
+    participant Node as Coordinating Node
+    participant Kafka as Kafka Broker
+    participant Peers as Peer Nodes
+    User-&gt;&gt;Ingress: PUT /secret {key,newValue}
+    Ingress-&gt;&gt;Node: Forward HTTP request
+    Node-&gt;&gt;Node: Attach request timestamp metadata
+    Node-&gt;&gt;Kafka: Publish update intent for user:key
+    Kafka--&gt;&gt;Node: Acknowledge strict ordering
+    Kafka--&gt;&gt;Peers: Broadcast update intent
+    Node-&gt;&gt;Node: Split updated secret into n shards using Shamir's algorithm
+    Node-&gt;&gt;Peers: Writing phase: send update shards with key and version
+    Peers-&gt;&gt;Peers: Store shard temporarily and validate intent
+    Node-&gt;&gt;Node: Add local confirmation if key is persisted locally
+    Peers--&gt;&gt;Node: Return confirmation if update is valid
+    Node-&gt;&gt;Node: Wait for confirmations from m nodes
+    Node-&gt;&gt;Peers: Submit persistence request for new version
+    Node-&gt;&gt;Node: Persist local versioned shard
+    Peers-&gt;&gt;Peers: Persist versioned shards
+    Peers--&gt;&gt;Node: Send persistence confirmation
+    Node-&gt;&gt;Node: Wait for persistence confirmations from m - 1 nodes
+    Node--&gt;&gt;Ingress: Return success confirmation
+    Ingress--&gt;&gt;User: &quot;Secret Updated&quot;
+</pre>
+<hr>
+<h2 id="2-concurrent-updates-to-the-same-secret">2. Concurrent updates to the same secret</h2>
+<ul>
+<li>Two update requests for the same key may be processed concurrently by different nodes.</li>
+<li>Instead of peer-to-peer voting, the nodes publish their update intents to Kafka.</li>
+<li>Kafka strictly orders the requests. The request that appears first in the commit log continues through quorum and persistence as version V+1.</li>
+<li>The node handling the later request observes the conflict from the commit log and aborts or prompts a retry for version V+2.</li>
+<li>The client receives success for the accepted update and an error for the rejected one.</li>
+<li><strong>Response</strong>: <code>200 OK</code> for the accepted update; <code>409 Conflict</code> for the rejected update</li>
+</ul>
+<pre class="mermaid">sequenceDiagram
+    participant User
+    participant Ingress as Traefik Ingress
+    participant Node1 as Node 1 (Coord)
+    participant Node2 as Node 2 (Coord)
+    participant Kafka as Kafka Broker
+    participant Peers as Peer Nodes
+
+    par Update 1
+      User-&gt;&gt;Ingress: PUT /secret {key,valueA}
+      Ingress-&gt;&gt;Node1: Forward HTTP request
+      Node1-&gt;&gt;Node1: Attach timestamp
+      Node1-&gt;&gt;Kafka: Publish intent (arrives 1st)
+    and Update 2
+      User-&gt;&gt;Ingress: PUT /secret {same key, valueB}
+      Ingress-&gt;&gt;Node2: Forward HTTP request
+      Node2-&gt;&gt;Node2: Attach timestamp
+      Node2-&gt;&gt;Kafka: Publish intent (arrives 2nd)
+    end
+
+    Kafka--&gt;&gt;Node1: Broadcast intent 1 (Wins)
+    Kafka--&gt;&gt;Node2: Broadcast intent 1 (Notices conflict)
+
+    Note over Node2: Node 2 aborts update for Secret 2
+    Node2--&gt;&gt;Ingress: Return 409 Conflict
+    Ingress--&gt;&gt;User: &quot;Update 2 failed&quot;
+
+    Note over Node1: Node 1 proceeds with Secret 1
+    Node1-&gt;&gt;Node1: Split updated secret into n shards
+    Node1-&gt;&gt;Peers: Writing phase: send shards for version V+1
+    Peers-&gt;&gt;Peers: Store shard temporarily
+    Peers--&gt;&gt;Node1: Return confirmation
+    Node1-&gt;&gt;Node1: Wait for confirmations from m nodes
+    Node1-&gt;&gt;Peers: Submit persistence request for version V+1
+    Node1-&gt;&gt;Node1: Persist local shard
+    Peers-&gt;&gt;Peers: Persist shards
+    Peers--&gt;&gt;Node1: Send persistence confirmation
+    Node1-&gt;&gt;Node1: Wait for persistence confirmations
+    Node1--&gt;&gt;Ingress: Return success confirmation
+    Ingress--&gt;&gt;User: &quot;Update 1 Accepted&quot;
+</pre>
+<hr>
+<h2 id="3-ingress-unable-to-forward-request-to-node">3. Ingress unable to forward request to node</h2>
+<ul>
+<li>The Traefik ingress attempts to forward an update request into the cluster so a node can pick it up.</li>
+<li>If forwarding times out, the ingress retries with another node based on load balancing configuration.</li>
+<li>After repeated timeouts, the ingress returns a failure.</li>
+<li><strong>Response</strong>: <code>503 Service Unavailable</code></li>
+</ul>
+<hr>
+<h2 id="4-coordinating-node-metadata-missing-or-invalid">4. Coordinating Node metadata missing or invalid</h2>
+<ul>
+<li>The coordinating node requires a valid timestamp and metadata to publish the intent to Kafka.</li>
+<li>If metadata generation fails, update cannot continue.</li>
+<li>The client receives: "Secret update error - invalid request metadata".</li>
+<li><strong>Response</strong>: <code>503 Service Unavailable</code></li>
+</ul>
+<hr>
+<h2 id="5-m-nodes-do-not-send-back-confirmation-for-receiving-update">5. M nodes do not send back confirmation for receiving update</h2>
+<ul>
+<li>After update-shard distribution, the node must receive receive-phase confirmations from at least m nodes.</li>
+<li>If quorum is not reached before timeout, the node retries and updates the confirmation count.</li>
+<li>If quorum is still not reached, update fails with: "Secret update failed - not enough confirmations from nodes".</li>
+<li><strong>Response</strong>: <code>503 Service Unavailable</code></li>
+</ul>
+<hr>
+<h2 id="6-m-nodes-do-not-send-back-confirmation-for-persisting-update">6. M nodes do not send back confirmation for persisting update</h2>
+<ul>
+<li>The operation reaches the persist phase but does not receive persistence confirmations from m nodes.</li>
+<li>The node retries confirmation collection; if the threshold is still unmet, it issues cleanup deletes for partially persisted new-version shards.</li>
+<li>The operation then fails with: "Secret update failed - not enough confirmations from nodes".</li>
+<li><strong>Response</strong>: <code>503 Service Unavailable</code></li>
+</ul>
+<hr>
+<h2 id="7-client-does-not-receive-response">7. Client does not receive response</h2>
+<ul>
+<li>The secret update flow can complete on the cluster, but the client may not receive the final response.</li>
+<li>After client-side timeout, the client retries the request.</li>
+<li>Retries must be handled safely against already persisted versions or in-progress updates.</li>
+<li><strong>Response</strong>: <code>200 OK</code> (sent by server; not received by client due to timeout)</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

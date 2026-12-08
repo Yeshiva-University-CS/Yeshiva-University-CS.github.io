@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">DistributedSecretsVault</a> / <a href="../../../../../../../../index.html">src</a> / <a href="../../../../../../../index.html">test</a> / <a href="../../../../../../index.html">java</a> / <a href="../../../../../index.html">edu</a> / <a href="../../../../index.html">yu</a> / <a href="../../../index.html">capstone</a> / <a href="../../index.html">DistributedSecretsVault</a> / <a href="../index.html">service</a> / <a href="index.html">communication</a> / <span>CommitPublisherTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">92 lines · 3.4 KB · <a href="CommitPublisherTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.DistributedSecretsVault.service.communication;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.SendResult;
+
+import edu.yu.capstone.DistributedSecretsVault.config.KafkaConfig;
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretKey;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.CommitMessage;
+import edu.yu.capstone.DistributedSecretsVault.exceptions.ServiceUnavailableException;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.ActionType;
+
+/**
+ * Unit tests for {@link CommitPublisher}.
+ * Verifies Kafka publishing behavior including success, failure, and validation.
+ */
+@ExtendWith(MockitoExtension.class)
+@Tag(&quot;unit&quot;)
+public class CommitPublisherTest {
+
+    @Mock
+    private KafkaTemplate&lt;String, Object&gt; kafkaTemplate;
+
+    private CommitPublisher publisher;
+
+    @BeforeEach
+    void setUp() {
+        publisher = new CommitPublisher(kafkaTemplate);
+    }
+
+    @Test
+    void testBroadcastCommitSendsToCorrectTopicWithOperationIdAsKey() throws Exception {
+        UUID operationId = UUID.randomUUID();
+        SecretKey secretKey = new SecretKey(&quot;user1&quot;, &quot;secret1&quot;);
+        CommitMessage message = new CommitMessage(operationId, secretKey, ActionType.POST);
+
+        @SuppressWarnings(&quot;unchecked&quot;)
+        CompletableFuture&lt;SendResult&lt;String, Object&gt;&gt; future = mock(CompletableFuture.class);
+        when(kafkaTemplate.send(anyString(), anyString(), any())).thenReturn(future);
+        doReturn(null).when(future).get(anyLong(), any());
+
+        assertDoesNotThrow(() -&gt; publisher.broadcastCommit(message));
+
+        verify(kafkaTemplate).send(
+                eq(KafkaConfig.COMMIT_TOPIC),
+                eq(operationId.toString()),
+                eq(message));
+    }
+
+    @Test
+    void testBroadcastCommitThrowsServiceUnavailableOnKafkaFailure() throws Exception {
+        UUID operationId = UUID.randomUUID();
+        CommitMessage message = new CommitMessage(
+                operationId, new SecretKey(&quot;u&quot;, &quot;s&quot;), ActionType.DELETE);
+
+        @SuppressWarnings(&quot;unchecked&quot;)
+        CompletableFuture&lt;SendResult&lt;String, Object&gt;&gt; future = mock(CompletableFuture.class);
+        when(kafkaTemplate.send(anyString(), anyString(), any())).thenReturn(future);
+        doThrow(new RuntimeException(&quot;Kafka broker unavailable&quot;)).when(future).get(anyLong(), any());
+
+        ServiceUnavailableException ex = assertThrows(ServiceUnavailableException.class,
+                () -&gt; publisher.broadcastCommit(message));
+
+        assertTrue(ex.getMessage().contains(operationId.toString()));
+    }
+
+    @Test
+    void testBroadcastCommitRejectsNullMessage() {
+        assertThrows(IllegalArgumentException.class,
+                () -&gt; publisher.broadcastCommit(null));
+    }
+
+    @Test
+    void testBroadcastCommitRejectsNullOperationId() {
+        CommitMessage message = new CommitMessage(null, new SecretKey(&quot;u&quot;, &quot;s&quot;), ActionType.POST);
+
+        assertThrows(IllegalArgumentException.class,
+                () -&gt; publisher.broadcastCommit(message));
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

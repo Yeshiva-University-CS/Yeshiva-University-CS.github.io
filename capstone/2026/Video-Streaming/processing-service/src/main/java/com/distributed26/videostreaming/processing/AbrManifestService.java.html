@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../index.html">processing-service</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">distributed26</a> / <a href="../index.html">videostreaming</a> / <a href="index.html">processing</a> / <span>AbrManifestService.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">308 lines · 12.9 KB · <a href="AbrManifestService.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.processing;
+
+import com.distributed26.videostreaming.shared.storage.ObjectStorageClient;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+/**
+ * Builds HLS variant + master manifests for processed profiles in Option A:
+ * source-chunking remains in chunks/, while per-profile manifests and a master are generated in manifest/.
+ */
+public class AbrManifestService {
+    private static final Logger LOGGER = LogManager.getLogger(AbrManifestService.class);
+    private static final Pattern EXTINF_PATTERN = Pattern.compile(&quot;^#EXTINF:([^,]+),?&quot;);
+    private static final Pattern LAST_DIGIT_SEQUENCE_PATTERN = Pattern.compile(&quot;(\\d+)(?!.*\\d)&quot;);
+    private static final String SOURCE_MANIFEST_KEY_SUFFIX = &quot;/chunks/output.m3u8&quot;;
+    private static final String MANIFEST_ROOT = &quot;/manifest/&quot;;
+    private static final String VARIANT_MANIFEST_SUFFIX = &quot;.m3u8&quot;;
+    private static final String MASTER_MANIFEST_KEY = &quot;master.m3u8&quot;;
+    private static final int DEFAULT_TARGET_SEGMENT_DURATION_SECONDS = 10;
+    private static final long WAIT_INTERVAL_MILLIS = 1_000L;
+    private static final long INITIAL_POLL_INTERVAL_MILLIS = 500L;
+    private static final long MAX_POLL_INTERVAL_MILLIS = 10_000L;
+    private static final double BACKOFF_MULTIPLIER = 1.5;
+
+    private final ObjectStorageClient storageClient;
+    private final int maxWaitSeconds;
+
+    public AbrManifestService(ObjectStorageClient storageClient, int maxWaitSeconds) {
+        this.storageClient = Objects.requireNonNull(storageClient, &quot;storageClient&quot;);
+        this.maxWaitSeconds = maxWaitSeconds;
+    }
+
+    public void generateIfNeeded(String videoId, int totalSegments) throws IOException {
+        Objects.requireNonNull(videoId, &quot;videoId&quot;);
+        String masterManifestKey = videoId + MANIFEST_ROOT + MASTER_MANIFEST_KEY;
+        boolean masterManifestExists = storageClient.fileExists(masterManifestKey);
+        List&lt;TranscodingProfile&gt; missingVariantProfiles = new ArrayList&lt;&gt;();
+        for (TranscodingProfile profile : ProcessingServiceApplication.PROFILES) {
+            String variantManifestKey = buildVariantManifestKey(videoId, profile.getName());
+            if (!storageClient.fileExists(variantManifestKey)) {
+                missingVariantProfiles.add(profile);
+            }
+        }
+
+        if (masterManifestExists &amp;&amp; missingVariantProfiles.isEmpty()) {
+            LOGGER.info(&quot;All manifests already exist, skipping generation for videoId={}&quot;, videoId);
+            return;
+        }
+
+        List&lt;SourceSegment&gt; sourceSegments = List.of();
+        if (!missingVariantProfiles.isEmpty()) {
+            sourceSegments = parseSourceSegments(videoId, totalSegments);
+            LOGGER.info(&quot;videoId={} source segment count from manifest={}&quot;, videoId, sourceSegments.size());
+        }
+
+        for (TranscodingProfile profile : missingVariantProfiles) {
+            waitForAllTranscodedSegments(videoId, profile, sourceSegments);
+            String variantManifestKey = buildVariantManifestKey(videoId, profile.getName());
+            String variantPlaylist = buildVariantPlaylist(sourceSegments);
+            uploadString(variantManifestKey, variantPlaylist);
+            LOGGER.info(&quot;Wrote missing variant manifest: {} ({} segments)&quot;, variantManifestKey, sourceSegments.size());
+        }
+
+        if (!masterManifestExists) {
+            String masterManifest = buildMasterManifest(videoId);
+            uploadString(masterManifestKey, masterManifest);
+            LOGGER.info(&quot;Wrote master manifest: {} for videoId={}&quot;, masterManifestKey, videoId);
+        }
+    }
+
+    public boolean hasRequiredManifests(String videoId) {
+        Objects.requireNonNull(videoId, &quot;videoId&quot;);
+        if (!storageClient.fileExists(videoId + MANIFEST_ROOT + MASTER_MANIFEST_KEY)) {
+            return false;
+        }
+        for (TranscodingProfile profile : ProcessingServiceApplication.PROFILES) {
+            if (!storageClient.fileExists(buildVariantManifestKey(videoId, profile.getName()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private String buildMasterManifest(String videoId) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(&quot;#EXTM3U\n&quot;);
+        sb.append(&quot;#EXT-X-VERSION:6\n&quot;);
+
+        for (TranscodingProfile profile : ProcessingServiceApplication.PROFILES) {
+            sb.append(&quot;#EXT-X-STREAM-INF:BANDWIDTH=&quot;).append(profile.getBitrate()).append(&#x27;\n&#x27;);
+            sb.append(profile.getName())
+              .append(&quot;/playlist&quot;)
+              .append(VARIANT_MANIFEST_SUFFIX)
+              .append(&#x27;\n&#x27;);
+        }
+        return sb.toString();
+    }
+
+    private String buildVariantPlaylist(List&lt;SourceSegment&gt; sourceSegments) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(&quot;#EXTM3U\n&quot;);
+        sb.append(&quot;#EXT-X-VERSION:6\n&quot;);
+        sb.append(&quot;#EXT-X-PLAYLIST-TYPE:VOD\n&quot;);
+
+        double target = 1.0d;
+        for (SourceSegment segment : sourceSegments) {
+            target = Math.max(target, Math.ceil(segment.durationSeconds()));
+        }
+        sb.append(&quot;#EXT-X-TARGETDURATION:&quot;).append((long) target).append(&#x27;\n&#x27;);
+        sb.append(&quot;#EXT-X-MEDIA-SEQUENCE:0\n&quot;);
+
+        for (SourceSegment segment : sourceSegments) {
+            sb.append(&quot;#EXTINF:&quot;)
+              .append(formatDuration(segment.durationSeconds()))
+              .append(&quot;,\n&quot;);
+            sb.append(segment.uri()).append(&#x27;\n&#x27;);
+        }
+        sb.append(&quot;#EXT-X-ENDLIST\n&quot;);
+        return sb.toString();
+    }
+
+    private void waitForAllTranscodedSegments(String videoId, TranscodingProfile profile,
+                                             List&lt;SourceSegment&gt; segments) throws IOException {
+        String prefix = videoId + &quot;/processed/&quot; + profile.getName() + &quot;/&quot;;
+        // Build the set of keys still outstanding; it shrinks as segments appear.
+        Set&lt;String&gt; remaining = new LinkedHashSet&lt;&gt;();
+        for (SourceSegment segment : segments) {
+            remaining.add(prefix + segment.uri());
+        }
+
+        long deadline = System.currentTimeMillis() + (maxWaitSeconds * 1_000L);
+        long pollInterval = INITIAL_POLL_INTERVAL_MILLIS;
+
+        while (!remaining.isEmpty() &amp;&amp; System.currentTimeMillis() &lt; deadline) {
+            // One listFiles() call per interval instead of one fileExists() per segment.
+            Set&lt;String&gt; existing = new HashSet&lt;&gt;(storageClient.listFiles(prefix));
+            remaining.removeIf(existing::contains);
+
+            if (remaining.isEmpty()) {
+                return;
+            }
+
+            LOGGER.debug(&quot;Profile {}: waiting for {}/{} transcoded segments (videoId={})&quot;,
+                    profile.getName(), remaining.size(), segments.size(), videoId);
+
+            sleepQuietly(pollInterval);
+            // Exponential backoff: slow down polling for long-running encodes.
+            pollInterval = Math.min((long) (pollInterval * BACKOFF_MULTIPLIER), MAX_POLL_INTERVAL_MILLIS);
+        }
+
+        throw new IOException(&quot;Timed out generating ABR manifests: missing segments for profile &quot; +
+                profile.getName() + &quot; on videoId=&quot; + videoId);
+    }
+
+    private List&lt;SourceSegment&gt; parseSourceSegments(String videoId, int expectedTotalSegments) throws IOException {
+        String sourceManifestKey = videoId + SOURCE_MANIFEST_KEY_SUFFIX;
+        if (!waitForSourceManifest(sourceManifestKey)) {
+            LOGGER.info(&quot;Source manifest never appeared, using chunk fallback for videoId={}&quot;, videoId);
+            return fallbackSourceSegmentsFromStorage(videoId, expectedTotalSegments);
+        }
+
+        List&lt;SourceSegment&gt; parsed = new ArrayList&lt;&gt;();
+        double pendingDuration = DEFAULT_TARGET_SEGMENT_DURATION_SECONDS;
+        try (InputStream is = storageClient.downloadFile(sourceManifestKey)) {
+            String content = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+            for (String line : content.split(&quot;\\R&quot;)) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                if (trimmed.startsWith(&quot;#&quot;)) {
+                    if (trimmed.startsWith(&quot;#EXTINF:&quot;)) {
+                        pendingDuration = parseDuration(trimmed).orElse((double) DEFAULT_TARGET_SEGMENT_DURATION_SECONDS);
+                    }
+                    continue;
+                }
+
+                if (trimmed.endsWith(&quot;.ts&quot;)) {
+                    parsed.add(new SourceSegment(trimmed, pendingDuration));
+                }
+            }
+        }
+
+        if (!parsed.isEmpty() &amp;&amp; expectedTotalSegments &gt; 0 &amp;&amp; parsed.size() &gt; expectedTotalSegments) {
+            return parsed.subList(0, expectedTotalSegments);
+        }
+
+        if (!parsed.isEmpty()) {
+            return parsed;
+        }
+
+        LOGGER.info(&quot;Source manifest parsing returned no segments, falling back to sorted object listing: {}&quot;,
+                sourceManifestKey);
+        return fallbackSourceSegmentsFromStorage(videoId, expectedTotalSegments);
+    }
+
+    private boolean waitForSourceManifest(String sourceManifestKey) throws IOException {
+        long deadline = System.currentTimeMillis() + (maxWaitSeconds * 1_000L);
+        while (System.currentTimeMillis() &lt; deadline) {
+            if (storageClient.fileExists(sourceManifestKey)) {
+                return true;
+            }
+            sleepQuietly(WAIT_INTERVAL_MILLIS);
+        }
+        return false;
+    }
+
+    private List&lt;SourceSegment&gt; fallbackSourceSegmentsFromStorage(String videoId, int expectedTotalSegments) {
+        List&lt;String&gt; chunkKeys = storageClient.listFiles(videoId + &quot;/chunks/&quot;);
+        List&lt;String&gt; segmentNames = chunkKeys.stream()
+                .filter(path -&gt; path.endsWith(&quot;.ts&quot;))
+                .map(path -&gt; {
+                    int idx = path.lastIndexOf(&#x27;/&#x27;);
+                    return idx &lt; 0 ? path : path.substring(idx + 1);
+                })
+                .sorted(this::compareSegmentNames)
+                .toList();
+
+        if (expectedTotalSegments &gt; 0 &amp;&amp; segmentNames.size() &gt; expectedTotalSegments) {
+            segmentNames = segmentNames.subList(0, expectedTotalSegments);
+        }
+
+        List&lt;SourceSegment&gt; fallback = new ArrayList&lt;&gt;(segmentNames.size());
+        for (String name : segmentNames) {
+            fallback.add(new SourceSegment(name, DEFAULT_TARGET_SEGMENT_DURATION_SECONDS));
+        }
+        return fallback;
+    }
+
+    private int compareSegmentNames(String left, String right) {
+        int leftIndex = lastInt(left);
+        int rightIndex = lastInt(right);
+        if (leftIndex &gt;= 0 &amp;&amp; rightIndex &gt;= 0) {
+            return Integer.compare(leftIndex, rightIndex);
+        }
+        return left.compareTo(right);
+    }
+
+    private int lastInt(String value) {
+        Matcher matcher = LAST_DIGIT_SEQUENCE_PATTERN.matcher(value);
+        if (!matcher.find()) {
+            return -1;
+        }
+        return Integer.parseInt(matcher.group(1));
+    }
+
+    private Optional&lt;Double&gt; parseDuration(String line) {
+        Matcher matcher = EXTINF_PATTERN.matcher(line);
+        if (!matcher.find()) {
+            return java.util.Optional.empty();
+        }
+        String raw = matcher.group(1).trim();
+        try {
+            return java.util.Optional.of(Double.parseDouble(raw));
+        } catch (NumberFormatException e) {
+            LOGGER.warn(&quot;Failed to parse EXTINF duration &#x27;{}&#x27;&quot;, raw);
+            return java.util.Optional.empty();
+        }
+    }
+
+    private String formatDuration(double durationSeconds) {
+        return String.format(Locale.US, &quot;%.3f&quot;, durationSeconds)
+                .replaceFirst(&quot;\\.?0+$&quot;, &quot;&quot;);
+    }
+
+    private String buildVariantManifestKey(String videoId, String profileName) {
+        return videoId + MANIFEST_ROOT + profileName + VARIANT_MANIFEST_SUFFIX;
+    }
+
+    private void uploadString(String key, String value) throws IOException {
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        try (InputStream is = new ByteArrayInputStream(bytes)) {
+            storageClient.uploadFile(key, is, bytes.length);
+        }
+    }
+
+    private void sleepQuietly(long millis) throws IOException {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException(&quot;Manifest generation interrupted&quot;, e);
+        }
+    }
+
+    private record SourceSegment(String uri, double durationSeconds) {
+        SourceSegment {
+            if (uri == null || uri.isBlank()) throw new IllegalArgumentException(&quot;uri is blank&quot;);
+            if (durationSeconds &lt;= 0d) {
+                throw new IllegalArgumentException(&quot;durationSeconds must be &gt; 0&quot;);
+            }
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

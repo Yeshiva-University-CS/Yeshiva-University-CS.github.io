@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../../../../../index.html">General-4020</a> / <a href="../../../../../../../../../../../index.html">Distributed Trade Service</a> / <a href="../../../../../../../../../../index.html">services</a> / <a href="../../../../../../../../../index.html">T2Deploy</a> / <a href="../../../../../../../../index.html">Java_Orchestrator_Node</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">capstone</a> / <a href="../index.html">T2</a> / <a href="index.html">backend</a> / <span>Orchestrator_Node.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">427 lines · 17.8 KB · <a href="Orchestrator_Node.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.T2.backend;
+
+import com.rabbitmq.client.*;
+import edu.yu.capstone.T2.backend.TimerUtils.TimerClass;
+import edu.yu.capstone.T2.backend.TimerUtils.TimerError;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.Producer;
+import edu.yu.capstone.T2.observe.EventManager;
+
+import java.io.IOException;
+import java.util.*;
+import java.util.concurrent.*;
+
+/*
+    TODO make each individual transaction management handled by a thread
+ */
+
+public class Orchestrator_Node {
+    private final ConnectionFactory rabbitBus;
+    private Channel nodeChannel; // 1 channel per thread, so during rework, will have to switch this
+    private Channel tradeChannel;
+    private Connection connection; // Only needs 1 connection
+    private final String tradeServiceQueue;
+    private final String clientAccQueue;
+    private final String brokerInvQueue;
+    private String orchestratorReturnQueue;
+    private final ExecutorService timerExecutor;
+    private final ExecutorService transactionExecutor;
+    private final HashMap&lt;Long, TransactionUnit&gt; transactionsMap;
+    private final List&lt;Future&lt;?&gt;&gt; timers;
+    private LinkedBlockingQueue&lt;DeliveredTuple&gt; waitingMessages;
+    private final long awaitTime;
+    private boolean shutdown = false;
+    public String orchestratorKey;
+    private final String exchangeName;
+    private final String generalRoutingKey;
+    // private final MockKafka mockKafka;
+    private final EventManager eventManager;
+
+    private class DeliveredTuple {
+        private final TransactionDetails details;
+        private final long deliveryTag;
+
+        public DeliveredTuple(TransactionDetails details, long deliveryTag) {
+            this.details = details;
+            this.deliveryTag = deliveryTag;
+        }
+
+        protected TransactionDetails getDetails() {
+            return details;
+        }
+
+        protected long getDeliveryTag() {
+            return deliveryTag;
+        }
+    }
+
+    private enum EventType {
+        TRANSACTION_START, TRANSACTION_SUCCESS, TRANSACTION_FAILURE
+    }
+
+    public Orchestrator_Node(ConnectionFactory rabbitBus, String tradeServiceQueue, String brokerInvQueue,
+            String clientAccQueue, String generalRoutingKey, String exchangeName) {
+        this.rabbitBus = rabbitBus;
+        this.tradeServiceQueue = tradeServiceQueue;
+        this.clientAccQueue = clientAccQueue;
+        this.brokerInvQueue = brokerInvQueue;
+        this.generalRoutingKey = generalRoutingKey;
+        this.exchangeName = exchangeName;
+        this.orchestratorKey = String.valueOf(ThreadLocalRandom.current().nextInt(0, 1000000));
+        // this.mockKafka = new MockKafka();
+        // Hard coded
+        this.eventManager = new EventManager(&quot;192.168.8.224:9092&quot;, orchestratorKey);
+
+        this.timerExecutor = Executors.newCachedThreadPool();
+        this.transactionExecutor = Executors.newCachedThreadPool();
+        this.transactionsMap = new HashMap&lt;&gt;();
+        this.timers = new ArrayList&lt;&gt;();
+        this.waitingMessages = new LinkedBlockingQueue&lt;&gt;();
+        // TODO determine if awaitTime should be a cmd line arg
+        this.awaitTime = 10000;
+
+        int reconnectTime = 100;
+        int retries = 300;
+        for (int i = 0; i &lt; retries; i++) {
+            try {
+                int prefetchCount = 100;
+                this.connection = this.rabbitBus.newConnection();
+                this.nodeChannel = this.connection.createChannel();
+                this.tradeChannel = this.connection.createChannel();
+                tradeChannel.basicQos(prefetchCount);
+                System.out.printf(&quot;Orchestrator Node setup properly\n\n&quot;);
+                break;
+            } catch (IOException | TimeoutException e) {
+                if (i &lt; retries - 1) {
+                    try {
+                        Thread.sleep(reconnectTime);
+                    } catch (InterruptedException ex) {
+                        throw new RuntimeException(ex);
+                    }
+
+                } else {
+                    System.out.printf(&quot;\n\n 300 retries \n\n&quot;);
+                    throw new RuntimeException(e);
+                }
+            }
+        }
+    }
+
+    public void run() {
+        // key should be unique per node
+        this.orchestratorReturnQueue = orchestratorKey + &quot;queue&quot;;
+
+        // setup exchanges and queues
+        try {
+            nodeChannel.exchangeDeclare(exchangeName, &quot;topic&quot;);
+            nodeChannel.queueDeclare(brokerInvQueue, false, false, false, null);
+            nodeChannel.queueDeclare(clientAccQueue, false, false, false, null);
+            nodeChannel.queueDeclare(orchestratorReturnQueue, false, false, false, null);
+            tradeChannel.queueDeclare(tradeServiceQueue, true, false, false, null);
+
+            // This binds the both queues to all messages regardless of routing key
+            // messages will be duplicated to each queue that is bound to the routing key
+            nodeChannel.queueBind(brokerInvQueue, exchangeName, generalRoutingKey + &quot;.#&quot;);
+            nodeChannel.queueBind(clientAccQueue, exchangeName, generalRoutingKey + &quot;.#&quot;);
+            nodeChannel.queueBind(orchestratorReturnQueue, exchangeName, orchestratorKey);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+
+        DeliverCallback tradeCallBack = (consumerTag, delivery) -&gt; {
+            DeliveredTuple tuple = new DeliveredTuple(TransactionDetails.deserialize(delivery.getBody()),
+                    delivery.getEnvelope().getDeliveryTag());
+            System.out.printf(&quot;Message received from: %s \n&quot;, tradeServiceQueue);
+            eventManager.sendEvent(&quot;T2&quot;, tuple.details.getTransactionID(), EventType.TRANSACTION_START.name(),
+                    System.currentTimeMillis());
+            System.out.println(tuple.details.toString());
+            try {
+                waitingMessages.put(tuple);
+            } catch (InterruptedException e) {
+                // de-ack the message and continue receiving
+                tradeChannel.basicNack(delivery.getEnvelope().getDeliveryTag(), false, true);
+                System.out.printf(
+                        &quot;error placing a message on the waitingMessages from tradeQueue, txnID: %d cancelled\n&quot;,
+                        TransactionDetails.deserialize(delivery.getBody()).getTransactionID());
+            }
+        };
+        DeliverCallback receiverCallBack = (consumerTag, delivery) -&gt; {
+            DeliveredTuple tuple = new DeliveredTuple(TransactionDetails.deserialize(delivery.getBody()),
+                    delivery.getEnvelope().getDeliveryTag());
+            System.out.printf(&quot;Message received from: %s \n&quot;, orchestratorReturnQueue);
+            System.out.println(tuple.details.toString());
+            try {
+                waitingMessages.put(tuple);
+            } catch (InterruptedException e) {
+                // de-ack the message and continue receiving
+                nodeChannel.basicCancel(consumerTag);
+                System.out.printf(
+                        &quot;error placing a message on the waitingMessages from receiverQueue, txnID: %d cancelled\n&quot;,
+                        TransactionDetails.deserialize(delivery.getBody()).getTransactionID());
+            }
+        };
+
+        // basicConsume is a non-blocking method that spawns its own thread to
+        // continuosly consume messages
+        try {
+            // start consuming
+            tradeChannel.basicConsume(tradeServiceQueue, false, tradeCallBack, consumerTag -&gt; {
+            });
+            nodeChannel.basicConsume(orchestratorReturnQueue, true, receiverCallBack, consumerTag -&gt; {
+            }); // Auto-ack true here
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+
+        // //create Runnable for processing
+        Runnable txProcessing = () -&gt; {
+            while (!shutdown) {
+                try {
+                    DeliveredTuple deliveredTuple = waitingMessages.take();
+                    TransactionDetails details = deliveredTuple.getDetails();
+                    // System.out.printf(&quot;Received tx, txnID: %d, clientID: %d, %s\n&quot;,
+                    // details.getTransactionID(), details.getClientID(),
+                    // details.getTransactionType().toString());
+                    switch (deliveredTuple.getDetails().getCompletionStatus()) {
+                        // if UNFINISHED add to hashmap
+                        // note that the nodes are pulling from same queue, so no need to post to nodes
+                        case UNFINISHED -&gt; {
+                            handleNewTransaction(deliveredTuple);
+                        }
+                        // if SUCCESS, registers success in hashtable, checks if finished
+                        case SUCCESS -&gt; handleSuccess(transactionsMap.get(details.getTransactionID()));
+                        // if RECOVERED, register failure
+                        case FAILURE -&gt; handleFailure(transactionsMap.get(details.getTransactionID()));
+                        case RECOVERED -&gt; handleRecovery(transactionsMap.get(details.getTransactionID()));
+                        case COMMITTED -&gt; handleCommitted(transactionsMap.get(details.getTransactionID()));
+                        default -&gt; {
+                            // TODO add logging
+                            System.out.println(&quot;Error getting TransactionType&quot;);
+                        }
+                    }
+                } catch (InterruptedException e) {
+                    // TODO add logging
+                    throw new RuntimeException(e);
+                }
+            }
+        };
+
+        // txProcessing.run();
+        //
+        // add txProcessing to transactionExecutor
+        for (int i = 0; i &lt; 3; i++) {
+            transactionExecutor.submit(txProcessing);
+        }
+
+        // create Runnable for cleanup
+        Runnable cleanup = () -&gt; {
+            while (!shutdown) {
+                try {
+                    cleanupTimers();
+                } catch (InterruptedException e) {
+                    // TODO add logging
+                    throw new RuntimeException(e);
+                }
+            }
+        };
+        // transactionExecutor.submit(cleanup);
+
+        // continue running the loop
+        while (!shutdown) {
+            txProcessing.run();
+        }
+    }
+
+    /**
+     * This method should be periodically run. It goes through the list of timer
+     * futures in the order they were added to the list. If Completed Normally -&gt; no
+     * action TimerError -&gt; there was a timeout in the tx, something is wrong
+     * ExceuctionException or RuntimeException -&gt; unintended path, needs error
+     * handling If not Completed -&gt; Break out of loop as timers are added in order
+     * if the current timer isn&#x27;t done the next one probably isn&#x27;t either
+     */
+    private void cleanupTimers() throws InterruptedException {
+        if (!timers.isEmpty()) {
+            Iterator&lt;Future&lt;?&gt;&gt; it = timers.iterator();
+            while (it.hasNext()) {
+                // only goes through the uncompleted list, as only really checking for timers
+                // that have timed out
+                Future&lt;?&gt; future = it.next();
+                if (future.isDone()) {
+                    try {
+                        // Retrieve the result
+                        future.get();
+                    } catch (ExecutionException e) {
+                        Throwable cause = e.getCause();
+
+                        // check if the cause was a timeout
+                        if (cause instanceof TimerError te) {
+                            long txnID = Long.parseLong(te.getMessage());
+                            System.out.printf(&quot;Handling timeout for tx: %d\n&quot;, txnID);
+                            TransactionUnit unit = transactionsMap.get(txnID);
+                            if (unit != null) {
+                                handleTimeoutFailure(unit);
+                            }
+
+                            // not a timeout error, throw whatever other error was there
+                        } else {
+                            e.printStackTrace();
+                        }
+                    } catch (InterruptedException e) {
+
+                        // TODO add logging
+                        System.out.println(&quot;Cleanup was interrupted&quot;);
+                        Thread.currentThread().interrupt();
+                    }
+                    it.remove(); // Remove the future from the list once it is processed
+                } else {
+                    break;
+                }
+            }
+        } else {
+            Thread.sleep(10);
+        }
+    }
+
+    /**
+     * confirms with the rabbit worker queue to remove the transaction from the
+     * equation
+     */
+    private void confirmTransaction(long deliveryTag) {
+        System.out.println(&quot;confirming tx&quot;);
+        try {
+            tradeChannel.basicAck(deliveryTag, false);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    /**
+     * posts the completed transaction to the kafka queue and returns a future
+     * 
+     * @param unit the TransactionUnit relevant to the post
+     * @return the future returned by the kafka.send to check for any exceptions
+     */
+    private void postToKafka(TransactionUnit unit) {
+        System.out.println(&quot;Posting to kafka&quot;);
+        // eventManager.sendEvent(&quot;T2&quot;, unit.getDetails().getTransactionID(),
+        // EventType.TRANSACTION_END.name(), System.currentTimeMillis());
+
+        // TODO integrate kafka in
+        // TransactionDetails transaction = unit.getDetails();
+        // CompletableFuture&lt;RecordMetadata&gt; completableFuture = new
+        // CompletableFuture&lt;&gt;();
+        //
+        // ProducerRecord&lt;Long, TransactionDetails&gt; record = new
+        // ProducerRecord&lt;&gt;(kafkaTopicName, transaction.getTransactionID(),
+        // transaction);
+        //
+        // kafkaProducer.send(record, (metadata, exception) -&gt; {
+        // if (exception == null) {
+        // System.out.println(&quot;Message sent successfully to topic &quot; + metadata.topic() +
+        // &quot; partition &quot; + metadata.partition() + &quot; at offset &quot; + metadata.offset());
+        // completableFuture.complete(metadata);
+        // } else {
+        // System.out.println(&quot;Error sending message to Kafka: &quot; +
+        // exception.getMessage());
+        // completableFuture.completeExceptionally(exception);
+        // }
+        // });
+        //
+        // try {
+        // completableFuture.get();
+        // confirmTransaction(unit.getDeliveryTag());
+        // } catch (ExecutionException | InterruptedException e) {
+        // //TODO add logging
+        // throw new RuntimeException(e);
+        // }
+    }
+
+    /**
+     * submits the provided message to the queues between the orchestrator and the
+     * mongoNodes
+     * 
+     * @param details the transactionDetails to be added to the queue
+     */
+    private void publishToNodeQueues(TransactionDetails details) {
+        try {
+            byte[] serialized = details.serialize();
+            nodeChannel.basicPublish(exchangeName, generalRoutingKey + &quot;.&quot; + orchestratorKey, null, serialized);
+            System.out.println(&quot;Published to cas/bis queues&quot;);
+            System.out.println(details);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * increment success internally, post to Kafka if tx successfully completed
+     */
+    private void handleSuccess(TransactionUnit unit) {
+        unit.incrementSuccesses();
+        if (unit.readyForCommit()) {
+            // return success TX to queues for committing
+            unit.getDetails().setCompletionStatus(TransactionDetails.CompletionType.SUCCESS);
+            publishToNodeQueues(unit.getDetails());
+        }
+    }
+
+    /**
+     * fail transaction internally, post to both mongo node queues for undoing
+     */
+    private void handleFailure(TransactionUnit unit) {
+        unit.failTransaction();
+        unit.getDetails().setCompletionStatus(TransactionDetails.CompletionType.FAILURE);
+        publishToNodeQueues(unit.getDetails());
+    }
+
+    /**
+     * increments a recovery internally, if fully recovered, posts a failure
+     * transaction to kafka
+     */
+    private void handleRecovery(TransactionUnit unit) {
+        unit.incrementRollbacks();
+        if (unit.completeTX()) {
+            // remove transaction
+            transactionsMap.remove(unit.getDetails().getTransactionID());
+            postToKafka(unit);
+            confirmTransaction(unit.getDeliveryTag());
+            eventManager.sendEvent(&quot;T2&quot;, unit.getDetails().getTransactionID(), EventType.TRANSACTION_FAILURE.name(),
+                    System.currentTimeMillis());
+        }
+    }
+
+    private void handleCommitted(TransactionUnit unit) {
+        unit.incrementCommits();
+        if (unit.completeTX()) {
+            System.out.println(&quot;Completed Successfully&quot;);
+            transactionsMap.remove(unit.getDetails().getTransactionID());
+            postToKafka(unit);
+            eventManager.sendEvent(&quot;T2&quot;, unit.getDetails().getTransactionID(), EventType.TRANSACTION_SUCCESS.name(),
+                    System.currentTimeMillis());
+            confirmTransaction(unit.getDeliveryTag());
+        }
+    }
+
+    private void handleNewTransaction(DeliveredTuple tuple) {
+        TransactionDetails details = tuple.getDetails();
+        CountDownLatch latch = new CountDownLatch(1);
+
+        TimerClass timerClass = new TimerClass(details.getTransactionID(), latch, awaitTime, TimeUnit.MILLISECONDS);
+        TransactionUnit transactionUnit = new TransactionUnit(details, latch, tuple.getDeliveryTag());
+
+        transactionsMap.put(details.getTransactionID(), transactionUnit);
+
+        Future&lt;?&gt; timer = timerExecutor.submit(timerClass);
+        timers.add(timer);
+        // System.out.println(&quot;Added tx: %d to timers&quot;);
+
+        publishToNodeQueues(details);
+    }
+
+    private void handleTimeoutFailure(TransactionUnit unit) {
+        unit.failTransaction();
+        unit.getDetails().setCompletionStatus(TransactionDetails.CompletionType.FAILURE);
+        publishToNodeQueues(unit.getDetails());
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

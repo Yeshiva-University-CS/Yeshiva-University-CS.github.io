@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">storage-node</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">storagenode</a> / <a href="index.html">db</a> / <span>DatabaseTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">282 lines · 12.1 KB · <a href="DatabaseTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.storagenode.db;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.rocksdb.RocksDBException;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DatabaseTest {
+
+    @TempDir
+    Path tempDir;
+    private Database database;
+
+    @BeforeEach
+    void setUp() throws RocksDBException {
+        database = new Database(new RocksDbStorageStrategy(tempDir.toAbsolutePath().toString()));
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        if (database != null) database.close();
+    }
+
+    @Test
+    void testPutItemCreatesMetadataAndLog() throws Exception {
+        database.putItem(&quot;animals/cat.jpg&quot;, 1, 100L, &quot;uuid-100.blob&quot;, 1024L);
+
+        var meta = database.getItem(&quot;animals/cat.jpg&quot;).orElseThrow();
+        assertEquals(1, meta.versions().size());
+        assertInstanceOf(RegularFileVersion.class, meta.versions().get(0));
+        assertEquals(100L, meta.versions().get(0).sequenceNumber());
+        assertEquals(&quot;uuid-100.blob&quot;, ((RegularFileVersion) meta.versions().get(0)).location());
+        assertEquals(1024L, meta.versions().get(0).size());
+        assertFalse(((RegularFileVersion) meta.versions().get(0)).materialized());
+    }
+
+    @Test
+    void testPutItemReturnsFalseWhenBlobNotPreRegistered() throws Exception {
+        boolean materialized = database.putItem(&quot;animals/cat.jpg&quot;, 1, 100L, &quot;uuid-100.blob&quot;, 1024L);
+        assertFalse(materialized, &quot;putItem should return false when no prior registerBlobArrival&quot;);
+    }
+
+    @Test
+    void testPutItemReturnsTrueWhenBlobPreRegistered() throws Exception {
+        database.registerBlobArrival(&quot;animals/cat.jpg&quot;, &quot;uuid-100.blob&quot;, System.currentTimeMillis());
+
+        boolean materialized = database.putItem(&quot;animals/cat.jpg&quot;, 1, 100L, &quot;uuid-100.blob&quot;, 1024L);
+        assertTrue(materialized, &quot;putItem should return true when blob was pre-registered&quot;);
+
+        var version = (RegularFileVersion) database.getLatestFileVersion(&quot;animals/cat.jpg&quot;).orElseThrow();
+        assertTrue(version.materialized(), &quot;RegularFileVersion.materialized should be true&quot;);
+    }
+
+    @Test
+    void testPutItemCleansUpUncommittedEntryOnMaterialization() throws Exception {
+        String reqId = &quot;uuid-cleanup.blob&quot;;
+        database.putUncommittedWrite(reqId, System.currentTimeMillis());
+
+        boolean materialized = database.putItem(&quot;animals/cat.jpg&quot;, 1, 100L, reqId, 1024L);
+        assertTrue(materialized);
+
+        boolean second = database.putItem(&quot;animals/cat.jpg2&quot;, 1, 101L, reqId, 1024L);
+        assertFalse(second, &quot;Uncommitted entry should have been removed after first materialization&quot;);
+    }
+
+    @Test
+    void testPutItemAppendsVersions() throws Exception {
+        database.putItem(&quot;animals/cat.jpg&quot;, 1, 100L, &quot;uuid-100.blob&quot;, 1024L);
+        database.putItem(&quot;animals/cat.jpg&quot;, 1, 101L, &quot;uuid-101.blob&quot;, 2048L);
+
+        var versions = database.getItem(&quot;animals/cat.jpg&quot;).orElseThrow().versions();
+        assertEquals(2, versions.size());
+        assertEquals(100L, versions.get(0).sequenceNumber());
+        assertEquals(101L, versions.get(1).sequenceNumber());
+    }
+
+    @Test
+    void testPutMultipartItemCreatesMultipartFileVersion() throws Exception {
+        database.putMultipartItem(&quot;animals/dog.jpg&quot;, 1, 98L,
+                List.of(&quot;chunk-0.blob&quot;, &quot;chunk-1.blob&quot;, &quot;chunk-2.blob&quot;), 5000L);
+
+        var meta = database.getItem(&quot;animals/dog.jpg&quot;).orElseThrow();
+        assertEquals(1, meta.versions().size());
+        assertInstanceOf(MultipartFileVersion.class, meta.versions().get(0));
+        var mpv = (MultipartFileVersion) meta.versions().get(0);
+        assertEquals(98L, mpv.sequenceNumber());
+        assertEquals(List.of(&quot;chunk-0.blob&quot;, &quot;chunk-1.blob&quot;, &quot;chunk-2.blob&quot;), mpv.chunks());
+        assertEquals(5000L, mpv.size());
+    }
+
+    @Test
+    void testPutMultipartItemPreservesExistingVersions() throws Exception {
+        database.putItem(&quot;animals/dog.jpg&quot;, 1, 10L, &quot;/uuid-10.blob&quot;, 1024L);
+        database.putMultipartItem(&quot;animals/dog.jpg&quot;, 1, 20L, List.of(&quot;chunk-0.blob&quot;), 5000L);
+
+        var versions = database.getItem(&quot;animals/dog.jpg&quot;).orElseThrow().versions();
+        assertEquals(2, versions.size());
+        assertInstanceOf(RegularFileVersion.class, versions.get(0));
+        assertInstanceOf(MultipartFileVersion.class, versions.get(1));
+    }
+
+    @Test
+    void testDeleteItemAppendsTombstone() throws Exception {
+        database.putItem(&quot;animals/cat.jpg&quot;, 1, 100L, &quot;/uuid-100.blob&quot;, 1024L);
+        database.deleteItem(&quot;animals/cat.jpg&quot;, 1, 101L);
+
+        var versions = database.getItem(&quot;animals/cat.jpg&quot;).orElseThrow().versions();
+        assertEquals(2, versions.size());
+        assertInstanceOf(RegularFileVersion.class, versions.get(0));
+        assertInstanceOf(TombstoneFileVersion.class, versions.get(1));
+        assertEquals(101L, versions.get(1).sequenceNumber());
+    }
+
+    @Test
+    void testDeleteItemOnNonExistentKeyCreatesTombstoneRow() throws Exception {
+        database.deleteItem(&quot;ghost/file.txt&quot;, 1, 50L);
+
+        var versions = database.getItem(&quot;ghost/file.txt&quot;).orElseThrow().versions();
+        assertEquals(1, versions.size());
+        assertInstanceOf(TombstoneFileVersion.class, versions.get(0));
+        assertEquals(50L, versions.get(0).sequenceNumber());
+    }
+
+    @Test
+    void testGetItemReturnsEmptyForMissingKey() throws Exception {
+        assertTrue(database.getItem(&quot;no-such-key&quot;).isEmpty());
+    }
+
+    @Test
+    void testGetLatestFileVersionReturnsEmptyForMissingKey() throws Exception {
+        assertTrue(database.getLatestFileVersion(&quot;no-such-key&quot;).isEmpty());
+    }
+
+    @Test
+    void testGetLatestFileVersionReturnsSingleVersion() throws Exception {
+        database.putItem(&quot;animals/cat.jpg&quot;, 1, 100L, &quot;/uuid-100.blob&quot;, 1024L);
+
+        var latest = database.getLatestFileVersion(&quot;animals/cat.jpg&quot;).orElseThrow();
+        assertInstanceOf(RegularFileVersion.class, latest);
+        assertEquals(100L, latest.sequenceNumber());
+        assertEquals(&quot;/uuid-100.blob&quot;, ((RegularFileVersion) latest).location());
+    }
+
+    @Test
+    void testGetLatestFileVersionReturnsLastVersionWhenMultipleExist() throws Exception {
+        database.putItem(&quot;animals/cat.jpg&quot;, 1, 100L, &quot;/uuid-100.blob&quot;, 1024L);
+        database.putItem(&quot;animals/cat.jpg&quot;, 1, 101L, &quot;/uuid-101.blob&quot;, 1024L);
+        database.putItem(&quot;animals/cat.jpg&quot;, 1, 102L, &quot;/uuid-102.blob&quot;, 1024L);
+
+        var latest = database.getLatestFileVersion(&quot;animals/cat.jpg&quot;).orElseThrow();
+        assertEquals(102L, latest.sequenceNumber());
+        assertEquals(&quot;/uuid-102.blob&quot;, ((RegularFileVersion) latest).location());
+    }
+
+    @Test
+    void testGetLatestFileVersionReturnsMultipartVersionWhenLatest() throws Exception {
+        database.putItem(&quot;animals/dog.jpg&quot;, 1, 10L, &quot;/uuid-10.blob&quot;, 1024L);
+        database.putMultipartItem(&quot;animals/dog.jpg&quot;, 1, 20L, List.of(&quot;chunk-0.blob&quot;, &quot;chunk-1.blob&quot;), 5000L);
+
+        var latest = database.getLatestFileVersion(&quot;animals/dog.jpg&quot;).orElseThrow();
+        assertInstanceOf(MultipartFileVersion.class, latest);
+        assertEquals(20L, latest.sequenceNumber());
+        assertEquals(List.of(&quot;chunk-0.blob&quot;, &quot;chunk-1.blob&quot;), ((MultipartFileVersion) latest).chunks());
+    }
+
+    @Test
+    void testGetLatestFileVersionReturnsTombstoneWhenDeleted() throws Exception {
+        database.putItem(&quot;animals/cat.jpg&quot;, 1, 100L, &quot;/uuid-100.blob&quot;, 1024L);
+        database.deleteItem(&quot;animals/cat.jpg&quot;, 1, 101L);
+
+        var latest = database.getLatestFileVersion(&quot;animals/cat.jpg&quot;).orElseThrow();
+        assertInstanceOf(TombstoneFileVersion.class, latest);
+        assertEquals(101L, latest.sequenceNumber());
+    }
+
+    @Test
+    void testCreateBucketAndBucketExists() throws Exception {
+        assertFalse(database.bucketExists(&quot;animals&quot;));
+        database.createBucket(&quot;animals&quot;, 1, 5L);
+        assertTrue(database.bucketExists(&quot;animals&quot;));
+    }
+
+    @Test
+    void testDeleteBucketTombstones() throws Exception {
+        database.createBucket(&quot;animals&quot;, 1, 5L);
+        assertTrue(database.bucketExists(&quot;animals&quot;));
+        database.deleteBucket(&quot;animals&quot;, 1, 10L);
+        assertFalse(database.bucketExists(&quot;animals&quot;));
+    }
+
+    @Test
+    void testDeleteBucketOnNonExistentKeyIsHandled() throws Exception {
+        assertDoesNotThrow(() -&gt; database.deleteBucket(&quot;ghost-bucket&quot;, 1, 1L));
+        assertFalse(database.bucketExists(&quot;ghost-bucket&quot;));
+    }
+
+    @Test
+    void testBucketExistsReturnsFalseForMissingKey() throws Exception {
+        assertFalse(database.bucketExists(&quot;nonexistent&quot;));
+    }
+
+    @Test
+    void testListItemsInBucket() throws Exception {
+        database.putItem(&quot;photos/cat.jpg&quot;, 1, 1L, &quot;/blob-1&quot;, 1024L);
+        database.putItem(&quot;photos/dog.jpg&quot;, 1, 2L, &quot;/blob-2&quot;, 1024L);
+        database.putItem(&quot;videos/clip.mp4&quot;, 1, 3L, &quot;/blob-3&quot;, 1024L);
+        database.putItem(&quot;photos_backup/cat.jpg&quot;, 1, 4L, &quot;/blob-4&quot;, 1024L);
+
+        try (Stream&lt;Metadata&gt; stream = database.listItemsInBucket(&quot;photos/&quot;)) {
+            List&lt;String&gt; keys = stream.map(Metadata::key).collect(Collectors.toList());
+            assertEquals(2, keys.size());
+            assertTrue(keys.containsAll(List.of(&quot;photos/cat.jpg&quot;, &quot;photos/dog.jpg&quot;)));
+        }
+    }
+
+    @Test
+    void testListItemsInBucketReturnsEmptyForUnknownPrefix() throws Exception {
+        database.putItem(&quot;photos/cat.jpg&quot;, 1, 1L, &quot;/blob-1&quot;, 1024L);
+        try (Stream&lt;Metadata&gt; stream = database.listItemsInBucket(&quot;videos/&quot;)) {
+            assertTrue(stream.collect(Collectors.toList()).isEmpty());
+        }
+    }
+
+    @Test
+    void testMetadataSerializationRoundTripRegular() {
+        Metadata original = new Metadata(&quot;animals/cat.jpg&quot;, 1,
+                List.of(new RegularFileVersion(100L, &quot;uuid1.blob&quot;, true, 500L),
+                        new RegularFileVersion(101L, &quot;uuid2.blob&quot;, false, 0L)));
+        Metadata rt = Metadata.from(original.serialize());
+        assertEquals(2, rt.versions().size());
+        assertInstanceOf(RegularFileVersion.class, rt.versions().get(0));
+        assertEquals(100L, rt.versions().get(0).sequenceNumber());
+        assertEquals(500L, rt.versions().get(0).size());
+        assertTrue(((RegularFileVersion) rt.versions().get(0)).materialized());
+        assertFalse(((RegularFileVersion) rt.versions().get(1)).materialized());
+    }
+
+    @Test
+    void testMetadataSerializationRoundTripMultipart() {
+        Metadata original = new Metadata(&quot;animals/dog.jpg&quot;, 1,
+                List.of(new MultipartFileVersion(98L, List.of(&quot;chunk-0.blob&quot;, &quot;chunk-1.blob&quot;), 5000L)));
+        Metadata rt = Metadata.from(original.serialize());
+        assertInstanceOf(MultipartFileVersion.class, rt.versions().get(0));
+        assertEquals(List.of(&quot;chunk-0.blob&quot;, &quot;chunk-1.blob&quot;),
+                ((MultipartFileVersion) rt.versions().get(0)).chunks());
+        assertEquals(5000L, rt.versions().get(0).size());
+    }
+
+    @Test
+    void testMetadataSerializationRoundTripTombstone() {
+        Metadata original = new Metadata(&quot;animals/cat.jpg&quot;, 1,
+                List.of(new RegularFileVersion(100L, &quot;/uuid1.blob&quot;, true, 1024L),
+                        new TombstoneFileVersion(101L)));
+        Metadata rt = Metadata.from(original.serialize());
+        assertEquals(2, rt.versions().size());
+        assertInstanceOf(RegularFileVersion.class, rt.versions().get(0));
+        assertInstanceOf(TombstoneFileVersion.class, rt.versions().get(1));
+        assertEquals(101L, rt.versions().get(1).sequenceNumber());
+    }
+
+    @Test
+    void testMetadataSerializationRoundTripAllThreeTypes() {
+        Metadata original = new Metadata(&quot;mixed/key&quot;, 2, List.of(
+                new RegularFileVersion(10L, &quot;/blob-10&quot;, true, 1024L),
+                new MultipartFileVersion(20L, List.of(&quot;chunk-a&quot;, &quot;chunk-b&quot;), 5000L),
+                new TombstoneFileVersion(30L)));
+        Metadata rt = Metadata.from(original.serialize());
+        assertEquals(3, rt.versions().size());
+        assertInstanceOf(RegularFileVersion.class, rt.versions().get(0));
+        assertInstanceOf(MultipartFileVersion.class, rt.versions().get(1));
+        assertInstanceOf(TombstoneFileVersion.class, rt.versions().get(2));
+        assertEquals(30L, rt.versions().get(2).sequenceNumber());
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

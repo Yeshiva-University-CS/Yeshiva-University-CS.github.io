@@ -1,0 +1,64 @@
+Summary:
+	Adding HAProxy to route connections to the Trade Services
+	Flask Ingest Serve renamed to Trade Services
+	Change new_client to register
+	Add in bootstrapping to mongo-init
+		Bootstrapping should read from a pointed to JS file into the stockPortfolio collection
+	DB needs a price table (separate DB)
+	Trade Services directly add registration to the DBs
+
+Notes:
+
+change submission API from new_client to register
+
+Bring up system with existing inventory - init reads from big JSON file
+
+DB init - needs to include price table
+
+Discuss reserve words?
+
+Change stream is implemented to push to kafka
+
+Do we not need a queue of truth?
+
+Using Kubernetes or Docker-swarm per Gabe
+	Get everything up and in Docker before going crazy
+
+Professor wants multiple instances of trade services (flask ingest server)
+	HAProxy can route things properly to present a single address and HAProxy can round robin the inputs between all instances
+
+Not looking to scale instances so fixed number of instances
+
+Instead of Depends on - use maven build type file setup
+
+Figure out Persistent Transaction IDs
+
+Timestamp - built into mongo when record added it is automatically filled in
+last update - update time of transaction (whenever tx is defined as being complete)
+	These two diverging shows latency
+
+Docker containers:
+	HAProxy - round robin
+	Trade Service (2 instances)
+		Provides Buy-Sell-Register-Add_Inventory API
+		Requires latest price - price library delivered by T3
+		Pushed Serialized TransactionDetails instance to rabbitMQ
+		Register is implemented directly against the database
+	RabbitMQ worker queue (2 instance cluster)
+		Setup as cluster, will handle redundency and all annoying consisteny Issues
+	Mongo Machines	(3 servers per cluster)
+		Command DB - interacted with SAGA_Node
+		Query DB   - Written to from Queue of Truth
+			Index clientPortfolio by Client
+			Conectrate on clientPortfolio (Pkey stockID-clientID)
+			
+
+
+
+
+
+	
+	
+	
+	
+	

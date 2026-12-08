@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistriBox · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistriBox · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../index.html">DistriBox</a> / <a href="../../../../../../index.html">fds</a> / <a href="../../../../../index.html">src</a> / <a href="../../../../index.html">test</a> / <a href="../../../index.html">java</a> / <a href="../../index.html">com</a> / <a href="../index.html">distribox</a> / <a href="index.html">fds</a> / <span>FileDistributionServiceApplicationTests.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/yolshin/DistriBox" target="_blank" rel="noopener">yolshin/DistriBox</a>, commit <code>45ca88343c25</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">46 lines · 1.6 KB · <a href="FileDistributionServiceApplicationTests.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distribox.fds;
+
+import com.distribox.fds.entities.*;
+//import com.distribox.fds.services.*;
+import com.distribox.fds.repos.FilesRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.PropertySource;
+
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@PropertySource(&quot;classpath:application.properties&quot;)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class FileDistributionServiceApplicationTests extends SharedTests {
+
+	@Test
+	public void basicTest() {
+		List&lt;File&gt; actualFiles = new ArrayList&lt;&gt;(filesRepository.findAll());
+		List&lt;User&gt; actualUsers = new ArrayList&lt;&gt;(usersRepository.findAll());
+		List&lt;Server&gt; servers = new ArrayList&lt;&gt;(serversRepository.findAll());
+//		assertArrayEquals(actualFiles.toArray(), files.toArray());
+		actualUsers.sort(Comparator.comparing(u -&gt; u.userid));
+//		assertArrayEquals(actualUsers.toArray(), users.toArray());
+		assertTrue(servers.size() &gt; 0);
+		for (User u : actualUsers) {
+			assertTrue(u.files.size() &gt;= 1);
+		}
+		Server s1 = servers.get(0);
+		for (int i = 0; i &lt; actualFiles.size(); i++) {
+			File f = actualFiles.get(i);
+			assertEquals(f.user, actualUsers.get(i));
+			assertTrue(f.getServers().contains(s1));
+		}
+		actualFiles.forEach(f -&gt; {
+			servers.forEach(f::removeServer);
+		});
+		for (File f : actualFiles) {
+			assertEquals(0, f.getServers().size());
+		}
+	}
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>dashboard · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="dashboard · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2025 archive</a> / <a href="../../../repo-files.html">dashboard</a> / <a href="../../index.html">src</a> / <a href="../index.html">components</a> / <a href="index.html">ecommerce</a> / <span>MonthlyTarget.tsx</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/dashboard</code>, commit <code>5cc9b9ade3e8</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">198 lines · 7.7 KB · <a href="MonthlyTarget.tsx">View raw file</a></p>
+            <pre class="code-view"><code>import Chart from &quot;react-apexcharts&quot;;
+import { ApexOptions } from &quot;apexcharts&quot;;
+import { useState } from &quot;react&quot;;
+import { Dropdown } from &quot;../ui/dropdown/Dropdown&quot;;
+import { DropdownItem } from &quot;../ui/dropdown/DropdownItem&quot;;
+import { MoreDotIcon } from &quot;../../icons&quot;;
+
+export default function MonthlyTarget() {
+  const series = [75.55];
+  const options: ApexOptions = {
+    colors: [&quot;#465FFF&quot;],
+    chart: {
+      fontFamily: &quot;Outfit, sans-serif&quot;,
+      type: &quot;radialBar&quot;,
+      height: 330,
+      sparkline: {
+        enabled: true,
+      },
+    },
+    plotOptions: {
+      radialBar: {
+        startAngle: -85,
+        endAngle: 85,
+        hollow: {
+          size: &quot;80%&quot;,
+        },
+        track: {
+          background: &quot;#E4E7EC&quot;,
+          strokeWidth: &quot;100%&quot;,
+          margin: 5, // margin is in pixels
+        },
+        dataLabels: {
+          name: {
+            show: false,
+          },
+          value: {
+            fontSize: &quot;36px&quot;,
+            fontWeight: &quot;600&quot;,
+            offsetY: -40,
+            color: &quot;#1D2939&quot;,
+            formatter: function (val) {
+              return val + &quot;%&quot;;
+            },
+          },
+        },
+      },
+    },
+    fill: {
+      type: &quot;solid&quot;,
+      colors: [&quot;#465FFF&quot;],
+    },
+    stroke: {
+      lineCap: &quot;round&quot;,
+    },
+    labels: [&quot;Progress&quot;],
+  };
+  const [isOpen, setIsOpen] = useState(false);
+
+  function toggleDropdown() {
+    setIsOpen(!isOpen);
+  }
+
+  function closeDropdown() {
+    setIsOpen(false);
+  }
+  return (
+    &lt;div className=&quot;rounded-2xl border border-gray-200 bg-gray-100 dark:border-gray-800 dark:bg-white/[0.03]&quot;&gt;
+      &lt;div className=&quot;px-5 pt-5 bg-white shadow-default rounded-2xl pb-11 dark:bg-gray-900 sm:px-6 sm:pt-6&quot;&gt;
+        &lt;div className=&quot;flex justify-between&quot;&gt;
+          &lt;div&gt;
+            &lt;h3 className=&quot;text-lg font-semibold text-gray-800 dark:text-white/90&quot;&gt;
+              Monthly Target
+            &lt;/h3&gt;
+            &lt;p className=&quot;mt-1 text-gray-500 text-theme-sm dark:text-gray-400&quot;&gt;
+              Target you’ve set for each month
+            &lt;/p&gt;
+          &lt;/div&gt;
+          &lt;div className=&quot;relative inline-block&quot;&gt;
+            &lt;button className=&quot;dropdown-toggle&quot; onClick={toggleDropdown}&gt;
+              &lt;MoreDotIcon className=&quot;text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 size-6&quot; /&gt;
+            &lt;/button&gt;
+            &lt;Dropdown
+              isOpen={isOpen}
+              onClose={closeDropdown}
+              className=&quot;w-40 p-2&quot;
+            &gt;
+              &lt;DropdownItem
+                onItemClick={closeDropdown}
+                className=&quot;flex w-full font-normal text-left text-gray-500 rounded-lg hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300&quot;
+              &gt;
+                View More
+              &lt;/DropdownItem&gt;
+              &lt;DropdownItem
+                onItemClick={closeDropdown}
+                className=&quot;flex w-full font-normal text-left text-gray-500 rounded-lg hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300&quot;
+              &gt;
+                Delete
+              &lt;/DropdownItem&gt;
+            &lt;/Dropdown&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+        &lt;div className=&quot;relative &quot;&gt;
+          &lt;div className=&quot;max-h-[330px]&quot; id=&quot;chartDarkStyle&quot;&gt;
+            &lt;Chart
+              options={options}
+              series={series}
+              type=&quot;radialBar&quot;
+              height={330}
+            /&gt;
+          &lt;/div&gt;
+
+          &lt;span className=&quot;absolute left-1/2 top-full -translate-x-1/2 -translate-y-[95%] rounded-full bg-success-50 px-3 py-1 text-xs font-medium text-success-600 dark:bg-success-500/15 dark:text-success-500&quot;&gt;
+            +10%
+          &lt;/span&gt;
+        &lt;/div&gt;
+        &lt;p className=&quot;mx-auto mt-10 w-full max-w-[380px] text-center text-sm text-gray-500 sm:text-base&quot;&gt;
+          You earn $3287 today, it&#x27;s higher than last month. Keep up your good
+          work!
+        &lt;/p&gt;
+      &lt;/div&gt;
+
+      &lt;div className=&quot;flex items-center justify-center gap-5 px-6 py-3.5 sm:gap-8 sm:py-5&quot;&gt;
+        &lt;div&gt;
+          &lt;p className=&quot;mb-1 text-center text-gray-500 text-theme-xs dark:text-gray-400 sm:text-sm&quot;&gt;
+            Target
+          &lt;/p&gt;
+          &lt;p className=&quot;flex items-center justify-center gap-1 text-base font-semibold text-gray-800 dark:text-white/90 sm:text-lg&quot;&gt;
+            $20K
+            &lt;svg
+              width=&quot;16&quot;
+              height=&quot;16&quot;
+              viewBox=&quot;0 0 16 16&quot;
+              fill=&quot;none&quot;
+              xmlns=&quot;http://www.w3.org/2000/svg&quot;
+            &gt;
+              &lt;path
+                fillRule=&quot;evenodd&quot;
+                clipRule=&quot;evenodd&quot;
+                d=&quot;M7.26816 13.6632C7.4056 13.8192 7.60686 13.9176 7.8311 13.9176C7.83148 13.9176 7.83187 13.9176 7.83226 13.9176C8.02445 13.9178 8.21671 13.8447 8.36339 13.6981L12.3635 9.70076C12.6565 9.40797 12.6567 8.9331 12.3639 8.6401C12.0711 8.34711 11.5962 8.34694 11.3032 8.63973L8.5811 11.36L8.5811 2.5C8.5811 2.08579 8.24531 1.75 7.8311 1.75C7.41688 1.75 7.0811 2.08579 7.0811 2.5L7.0811 11.3556L4.36354 8.63975C4.07055 8.34695 3.59568 8.3471 3.30288 8.64009C3.01008 8.93307 3.01023 9.40794 3.30321 9.70075L7.26816 13.6632Z&quot;
+                fill=&quot;#D92D20&quot;
+              /&gt;
+            &lt;/svg&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+
+        &lt;div className=&quot;w-px bg-gray-200 h-7 dark:bg-gray-800&quot;&gt;&lt;/div&gt;
+
+        &lt;div&gt;
+          &lt;p className=&quot;mb-1 text-center text-gray-500 text-theme-xs dark:text-gray-400 sm:text-sm&quot;&gt;
+            Revenue
+          &lt;/p&gt;
+          &lt;p className=&quot;flex items-center justify-center gap-1 text-base font-semibold text-gray-800 dark:text-white/90 sm:text-lg&quot;&gt;
+            $20K
+            &lt;svg
+              width=&quot;16&quot;
+              height=&quot;16&quot;
+              viewBox=&quot;0 0 16 16&quot;
+              fill=&quot;none&quot;
+              xmlns=&quot;http://www.w3.org/2000/svg&quot;
+            &gt;
+              &lt;path
+                fillRule=&quot;evenodd&quot;
+                clipRule=&quot;evenodd&quot;
+                d=&quot;M7.60141 2.33683C7.73885 2.18084 7.9401 2.08243 8.16435 2.08243C8.16475 2.08243 8.16516 2.08243 8.16556 2.08243C8.35773 2.08219 8.54998 2.15535 8.69664 2.30191L12.6968 6.29924C12.9898 6.59203 12.9899 7.0669 12.6971 7.3599C12.4044 7.6529 11.9295 7.65306 11.6365 7.36027L8.91435 4.64004L8.91435 13.5C8.91435 13.9142 8.57856 14.25 8.16435 14.25C7.75013 14.25 7.41435 13.9142 7.41435 13.5L7.41435 4.64442L4.69679 7.36025C4.4038 7.65305 3.92893 7.6529 3.63613 7.35992C3.34333 7.06693 3.34348 6.59206 3.63646 6.29926L7.60141 2.33683Z&quot;
+                fill=&quot;#039855&quot;
+              /&gt;
+            &lt;/svg&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+
+        &lt;div className=&quot;w-px bg-gray-200 h-7 dark:bg-gray-800&quot;&gt;&lt;/div&gt;
+
+        &lt;div&gt;
+          &lt;p className=&quot;mb-1 text-center text-gray-500 text-theme-xs dark:text-gray-400 sm:text-sm&quot;&gt;
+            Today
+          &lt;/p&gt;
+          &lt;p className=&quot;flex items-center justify-center gap-1 text-base font-semibold text-gray-800 dark:text-white/90 sm:text-lg&quot;&gt;
+            $20K
+            &lt;svg
+              width=&quot;16&quot;
+              height=&quot;16&quot;
+              viewBox=&quot;0 0 16 16&quot;
+              fill=&quot;none&quot;
+              xmlns=&quot;http://www.w3.org/2000/svg&quot;
+            &gt;
+              &lt;path
+                fillRule=&quot;evenodd&quot;
+                clipRule=&quot;evenodd&quot;
+                d=&quot;M7.60141 2.33683C7.73885 2.18084 7.9401 2.08243 8.16435 2.08243C8.16475 2.08243 8.16516 2.08243 8.16556 2.08243C8.35773 2.08219 8.54998 2.15535 8.69664 2.30191L12.6968 6.29924C12.9898 6.59203 12.9899 7.0669 12.6971 7.3599C12.4044 7.6529 11.9295 7.65306 11.6365 7.36027L8.91435 4.64004L8.91435 13.5C8.91435 13.9142 8.57856 14.25 8.16435 14.25C7.75013 14.25 7.41435 13.9142 7.41435 13.5L7.41435 4.64442L4.69679 7.36025C4.4038 7.65305 3.92893 7.6529 3.63613 7.35992C3.34333 7.06693 3.34348 6.59206 3.63646 6.29926L7.60141 2.33683Z&quot;
+                fill=&quot;#039855&quot;
+              /&gt;
+            &lt;/svg&gt;
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

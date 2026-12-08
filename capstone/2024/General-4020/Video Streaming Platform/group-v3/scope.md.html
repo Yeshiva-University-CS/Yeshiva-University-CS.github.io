@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">General-4020</a> / <a href="../index.html">Video Streaming Platform</a> / <a href="index.html">group-v3</a> / <span>scope.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="scope.md">View raw file</a></p>
+            <article class="markdown-body">
+<p>Define the Purpose and Goals:</p>
+<p>A. Clearly state the purpose of your distributed project. What problem does it aim to solve or what value does it provide?
+    Outline specific goals that you want to achieve through the project.</p>
+<p>B. Understand Requirements:
+    Requirements are to create a distributed video processor and players that is reliable and can withstand failures. Expectations are that the system will be able to handle a large amount of visual data from multiple users without an impact on performance. It should also be able to process many video play requests simultaneously without a problem.  </p>
+<p>C. Define Use Cases:
+    -User login with a new profile must add them to the database.
+    -Must be able to handle failure when user uploads a file, at what point are we going to tell the user the video failed and after how many retries. 
+    -What happens if a user uploads something other than the proper data?
+    -What happens when many users request the same video?
+    -Are we going to preload individual videos to minimize the first buffer time?</p>
+<ol>
+<li>
+<p>User Management:
+    User Registration and Database
+        Use Case: When a new user registers and creates a profile, the system must add their information to the user database.
+        Implementation Considerations: Implement a secure user registration process, including email verification and password hashing, to ensure data integrity and user security.</p>
+</li>
+<li>
+<p>File Upload and Handling:
+    Failure Handling during File Upload:
+        Use Case: If a user uploads a video file, the system must be able to handle failures during the upload process.
+        Implementation Considerations: Implement a robust error handling mechanism that informs the user of the failure, specifying the point of failure during the upload. Define a reasonable number of retries before notifying the user of a permanent failure.</p>
+<p>Invalid Data Upload:
+    Use Case: If a user attempts to upload something other than the expected video file format, the system must handle this scenario gracefully.
+    Implementation Considerations: Implement file format validation and provide clear feedback to users about the accepted formats. Consider implementing a pre-upload validation step to minimize unnecessary data transfer.
+3. Video Request Management:
+Handling Concurrent Requests for the Same Video:
+    Use Case: When many users simultaneously request the same video, the system must efficiently manage and serve those requests.
+    Implementation Considerations: Implement caching strategies and load balancing to distribute requests evenly across servers. Use Content Delivery Network (CDN) to reduce server load and enhance the streaming experience.</p>
+</li>
+<li>
+<p>Video Preloading:
+    Preloading Individual Videos:
+        Use Case: To minimize the initial buffer time for users, the system may preload individual videos
+        Implementation Considerations: Implement a preloading mechanism where popular or trending videos are preloaded in the background to reduce latency. Consider user preferences and viewing history for personalized preloading.</p>
+</li>
+<li>
+<p>Bandwidth Optimization:
+    Bandwidth Management:
+        Use Case: Optimize bandwidth usage to ensure efficient delivery of video content while minimizing costs.
+        Implementation Considerations: Implement adaptive streaming techniques, such as Dynamic Adaptive Streaming over HTTP (DASH) or HTTP Live Streaming (HLS), to adjust video quality based on users' network conditions, reducing unnecessary data transfer.</p>
+</li>
+<li>
+<p>Content Storage and Retrieval:
+  Efficient Content Storage:
+    Use Case: Optimize the storage of video content to ensure efficient retrieval and minimize latency.
+    Implementation Considerations: Utilize scalable and distributed storage solutions. Implement efficient indexing and caching mechanisms for quick content retrieval.</p>
+</li>
+<li>
+<p>Fault Tolerance:
+  Fault Recovery and Redundancy:
+    Use Case: Ensure fault tolerance by implementing mechanisms to recover from server failures and minimize service downtime.
+    Implementation Considerations: Utilize redundant servers, implement automated failover systems, and regularly backup critical data to prevent data loss.</p>
+</li>
+<li>
+<p>Resource Scaling:
+  Dynamic Resource Scaling:
+    Use Case: Scale resources dynamically to handle varying levels of user demand and ensure optimal performance.
+    Implementation Considerations: Implement auto-scaling policies based on metrics such as server load, network traffic, and storage usage.</p>
+</li>
+<li>
+<p>Load Balancing Strategies:
+  Efficient Load Balancing:
+    Use Case: Distribute incoming traffic efficiently across servers to prevent overloading and optimize resource utilization.
+    Implementation Considerations: Utilize load balancing algorithms based on factors like server health, available resources, and current demand.</p>
+</li>
+<li>
+<p>Content Delivery Network (CDN) Optimization:
+  CDN Integration for Global Delivery:
+    Use Case: Leverage CDNs to efficiently deliver content globally, minimizing latency and improving streaming performance.
+    Implementation Considerations: Integrate with reputable CDNs, configure caching policies, and dynamically route users to the nearest CDN node.</p>
+</li>
+<li>
+<p>Error Logging and Monitoring:
+  Comprehensive Error Logging:
+    Use Case: Log and monitor errors across the system for effective debugging and troubleshooting.
+    Implementation Considerations: Implement a centralized error logging system, integrate with monitoring tools, and set up alerts for critical issues.</p>
+</li>
+<li>
+<p>Data Backup and Recovery:
+  Regular Data Backups:
+    Use Case: Implement a robust data backup strategy to prevent data loss in the event of system failures or disasters.
+    Implementation Considerations: Regularly backup data to secure and geographically dispersed locations. Test data recovery procedures to ensure effectiveness.</p>
+</li>
+<li>
+<p>Handling Network Congestion:
+  Network Congestion Mitigation:
+    Use Case: Mitigate the impact of network congestion on streaming quality and reliability.
+    Implementation Considerations: Implement congestion control algorithms, prioritize video traffic, and dynamically adjust streaming parameters based on network conditions.</p>
+</li>
+</ol>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

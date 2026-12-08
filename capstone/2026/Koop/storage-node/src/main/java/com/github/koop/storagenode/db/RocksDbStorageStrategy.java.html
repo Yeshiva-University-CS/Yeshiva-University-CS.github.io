@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">storage-node</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">storagenode</a> / <a href="index.html">db</a> / <span>RocksDbStorageStrategy.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">339 lines · 13.4 KB · <a href="RocksDbStorageStrategy.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.storagenode.db;
+
+import org.rocksdb.*;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
+
+public class RocksDbStorageStrategy implements StorageStrategy {
+    private final TransactionDB txnDb;
+    private final List&lt;ColumnFamilyHandle&gt; handles;
+    private final ColumnFamilyHandle logHandle;
+    private final ColumnFamilyHandle metaHandle;
+    private final ColumnFamilyHandle bucketsHandle;
+    private final ColumnFamilyHandle uncommittedHandle;
+    private final ColumnFamilyHandle repairQueueHandle;
+    private final ColumnFamilyHandle pendingDeletesHandle;
+    private final ColumnFamilyHandle gcCursorsHandle;
+    private volatile boolean closed = false;
+
+    public RocksDbStorageStrategy(String dbPath) throws RocksDBException {
+        RocksDB.loadLibrary();
+
+        List&lt;ColumnFamilyDescriptor&gt; descriptors = Arrays.asList(
+                new ColumnFamilyDescriptor(RocksDB.DEFAULT_COLUMN_FAMILY, new ColumnFamilyOptions()),
+                new ColumnFamilyDescriptor(&quot;op_log&quot;.getBytes(StandardCharsets.UTF_8), new ColumnFamilyOptions()),
+                new ColumnFamilyDescriptor(&quot;metadata&quot;.getBytes(StandardCharsets.UTF_8), new ColumnFamilyOptions()),
+                new ColumnFamilyDescriptor(&quot;buckets&quot;.getBytes(StandardCharsets.UTF_8), new ColumnFamilyOptions()),
+                new ColumnFamilyDescriptor(&quot;uncommitted_writes&quot;.getBytes(StandardCharsets.UTF_8), new ColumnFamilyOptions()),
+                new ColumnFamilyDescriptor(&quot;repair_queue&quot;.getBytes(StandardCharsets.UTF_8), new ColumnFamilyOptions()),
+                new ColumnFamilyDescriptor(&quot;pending_deletes&quot;.getBytes(StandardCharsets.UTF_8), new ColumnFamilyOptions()),
+                new ColumnFamilyDescriptor(&quot;gc_cursors&quot;.getBytes(StandardCharsets.UTF_8), new ColumnFamilyOptions()));
+
+        handles = new ArrayList&lt;&gt;();
+        try (DBOptions options = new DBOptions()
+                .setCreateIfMissing(true)
+                .setCreateMissingColumnFamilies(true);
+             TransactionDBOptions txnDbOptions = new TransactionDBOptions()) {
+            
+            txnDb = TransactionDB.open(options, txnDbOptions, dbPath, descriptors, handles);
+            logHandle         = handles.get(1);
+            metaHandle        = handles.get(2);
+            bucketsHandle     = handles.get(3);
+            uncommittedHandle = handles.get(4);
+            repairQueueHandle = handles.get(5);
+            pendingDeletesHandle = handles.get(6);
+            gcCursorsHandle = handles.get(7);
+        }
+    }
+
+    @Override
+    public StorageTransaction beginTransaction() throws Exception {
+        WriteOptions writeOptions = new WriteOptions();
+        Transaction txn = txnDb.beginTransaction(writeOptions);
+        return new RocksDbTransaction(txn, writeOptions, logHandle, metaHandle, bucketsHandle,
+                uncommittedHandle, pendingDeletesHandle);
+    }
+
+    private static final byte[] EMPTY_VALUE = new byte[0];
+
+    @Override
+    public Stream&lt;String&gt; streamPendingDeletions() throws Exception {
+        RocksIterator iterator = txnDb.newIterator(pendingDeletesHandle);
+        iterator.seekToFirst();
+        return Stream.generate(() -&gt; {
+            if (!iterator.isValid()) return null;
+            String location = new String(iterator.key(), StandardCharsets.UTF_8);
+            iterator.next();
+            return location;
+        }).onClose(iterator::close).takeWhile(s -&gt; s != null);
+    }
+
+    @Override
+    public void removePendingDeletion(String location) throws Exception {
+        txnDb.delete(pendingDeletesHandle, location.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Override
+    public void putUncommitted(String requestId, long timestamp) throws Exception {
+        byte[] key = requestId.getBytes(StandardCharsets.UTF_8);
+        byte[] val = ByteBuffer.allocate(8).putLong(timestamp).array();
+        txnDb.put(uncommittedHandle, key, val);
+    }
+
+    // --- Repair Queue ---
+
+    public void putRepairEntry(byte[] key, byte[] value) throws RocksDBException {
+        txnDb.put(repairQueueHandle, key, value);
+    }
+
+    public void deleteRepairEntry(byte[] key) throws RocksDBException {
+        txnDb.delete(repairQueueHandle, key);
+    }
+
+    public RocksIterator newRepairQueueIterator() {
+        return txnDb.newIterator(repairQueueHandle);
+    }
+
+    @Override
+    public void close() throws Exception {
+        if (closed){
+            throw new IllegalStateException(&quot;StorageStrategy already closed&quot;);
+        }
+        for (ColumnFamilyHandle handle : handles) {
+            if (handle != null) handle.close();
+        }
+        if (txnDb != null) txnDb.close();
+        closed = true;
+    }
+
+    // --- Table #1: Operation Log ---
+
+    private byte[] opLogKey(int partition, long seqNum) {
+        return ByteBuffer.allocate(12).putInt(partition).putLong(seqNum).array();
+    }
+
+    @Override
+    public Optional&lt;OpLog&gt; getLog(int partition, long seqNum) throws Exception {
+        byte[] value = txnDb.get(logHandle, opLogKey(partition, seqNum));
+        return value == null ? Optional.empty() : Optional.of(OpLog.from(value));
+    }
+
+    @Override
+    public Stream&lt;OpLog&gt; getLogs(int partition, long from, long downTo) throws Exception {
+        byte[] startKey = opLogKey(partition, from);
+        RocksIterator iterator = txnDb.newIterator(logHandle);
+        iterator.seekForPrev(startKey);
+        return Stream.generate(() -&gt; {
+            if (!iterator.isValid()) return null;
+            ByteBuffer keyBuf = ByteBuffer.wrap(iterator.key());
+            int p = keyBuf.getInt();
+            long seq = keyBuf.getLong();
+            if (p != partition || seq &lt; downTo) return null;
+            OpLog log = OpLog.from(iterator.value());
+            iterator.prev();
+            return log;
+        }).onClose(iterator::close).takeWhile(log -&gt; log != null);
+    }
+
+    @Override
+    public Stream&lt;OpLog&gt; streamLogsForward(int partition, long startSeq) throws Exception {
+        byte[] startKey = opLogKey(partition, startSeq);
+        RocksIterator iterator = txnDb.newIterator(logHandle);
+        iterator.seek(startKey);
+        return Stream.generate(() -&gt; {
+            if (!iterator.isValid()) return null;
+            ByteBuffer keyBuf = ByteBuffer.wrap(iterator.key());
+            int p = keyBuf.getInt();
+            if (p != partition) return null;
+            OpLog log = OpLog.from(iterator.value());
+            iterator.next();
+            return log;
+        }).onClose(iterator::close).takeWhile(log -&gt; log != null);
+    }
+
+    private byte[] cursorKey(int partition) {
+        return ByteBuffer.allocate(4).putInt(partition).array();
+    }
+
+    @Override
+    public long getGcCursor(int partition) throws Exception {
+        byte[] value = txnDb.get(gcCursorsHandle, cursorKey(partition));
+        return value == null ? 0L : ByteBuffer.wrap(value).getLong();
+    }
+
+    @Override
+    public void setGcCursor(int partition, long nextSeq) throws Exception {
+        byte[] value = ByteBuffer.allocate(Long.BYTES).putLong(nextSeq).array();
+        txnDb.put(gcCursorsHandle, cursorKey(partition), value);
+    }
+
+    @Override
+    public long getMaxSeqNum(int partition) throws Exception {
+        byte[] startKey = opLogKey(partition, Long.MAX_VALUE);
+        try (RocksIterator iterator = txnDb.newIterator(logHandle)) {
+            iterator.seekForPrev(startKey);
+            if (!iterator.isValid()) return 0L;
+            ByteBuffer keyBuf = ByteBuffer.wrap(iterator.key());
+            int p = keyBuf.getInt();
+            if (p != partition) return 0L;
+            return keyBuf.getLong();
+        }
+    }
+
+    // --- Table #2: Metadata ---
+
+    @Override
+    public Optional&lt;Metadata&gt; getMetadata(String key) throws Exception {
+        byte[] value = txnDb.get(metaHandle, key.getBytes(StandardCharsets.UTF_8));
+        return value == null ? Optional.empty() : Optional.of(Metadata.from(value));
+    }
+
+    @Override
+    public Stream&lt;Metadata&gt; streamMetadataWithPrefix(String prefix) throws Exception {
+        byte[] prefixBytes = prefix.getBytes(StandardCharsets.UTF_8);
+        RocksIterator iterator = txnDb.newIterator(metaHandle);
+        iterator.seek(prefixBytes);
+        return Stream.generate(() -&gt; {
+            if (!iterator.isValid()) return null;
+            if (!startsWith(iterator.key(), prefixBytes)) return null;
+            Metadata m = Metadata.from(iterator.value());
+            iterator.next();
+            return m;
+        }).onClose(iterator::close).takeWhile(m -&gt; m != null);
+    }
+
+    // --- Table #3: Buckets ---
+
+    @Override
+    public Optional&lt;Bucket&gt; getBucket(String key) throws Exception {
+        byte[] value = txnDb.get(bucketsHandle, key.getBytes(StandardCharsets.UTF_8));
+        return value == null ? Optional.empty() : Optional.of(Bucket.from(value));
+    }
+
+    @Override
+    public Stream&lt;Bucket&gt; streamBuckets() throws Exception {
+        RocksIterator iterator = txnDb.newIterator(bucketsHandle);
+        iterator.seekToFirst();
+        return Stream.generate(() -&gt; {
+            if (!iterator.isValid()) return null;
+            Bucket b = Bucket.from(iterator.value());
+            iterator.next();
+            return b;
+        }).onClose(iterator::close).takeWhile(b -&gt; b != null);
+    }
+
+    // --- Helpers ---
+
+    private boolean startsWith(byte[] source, byte[] match) {
+        if (match.length &gt; source.length) return false;
+        for (int i = 0; i &lt; match.length; i++) {
+            if (source[i] != match[i]) return false;
+        }
+        return true;
+    }
+
+    // --- Transaction Implementation ---
+
+    private static class RocksDbTransaction implements StorageTransaction {
+        private final Transaction txn;
+        private final WriteOptions writeOptions;
+        private final ColumnFamilyHandle logHandle;
+        private final ColumnFamilyHandle metaHandle;
+        private final ColumnFamilyHandle bucketsHandle;
+        private final ColumnFamilyHandle uncommittedHandle;
+        private final ColumnFamilyHandle pendingDeletesHandle;
+        private final ReadOptions readOptions;
+
+        public RocksDbTransaction(Transaction txn, WriteOptions writeOptions,
+                                  ColumnFamilyHandle logHandle, ColumnFamilyHandle metaHandle,
+                                  ColumnFamilyHandle bucketsHandle, ColumnFamilyHandle uncommittedHandle,
+                                  ColumnFamilyHandle pendingDeletesHandle) {
+            this.txn = txn;
+            this.writeOptions = writeOptions;
+            this.logHandle = logHandle;
+            this.metaHandle = metaHandle;
+            this.bucketsHandle = bucketsHandle;
+            this.uncommittedHandle = uncommittedHandle;
+            this.pendingDeletesHandle = pendingDeletesHandle;
+            this.readOptions = new ReadOptions();
+        }
+
+        @Override
+        public void enqueueBlobDeletion(String location) throws Exception {
+            txn.put(pendingDeletesHandle, location.getBytes(StandardCharsets.UTF_8), EMPTY_VALUE);
+        }
+
+        @Override
+        public Optional&lt;Metadata&gt; getMetadata(String key) throws Exception {
+            byte[] value = txn.get(readOptions, metaHandle, key.getBytes(StandardCharsets.UTF_8));
+            return value == null ? Optional.empty() : Optional.of(Metadata.from(value));
+        }
+
+        @Override
+        public void putMetadata(Metadata metadata) throws Exception {
+            txn.put(metaHandle, metadata.key().getBytes(StandardCharsets.UTF_8), metadata.serialize());
+        }
+
+        @Override
+        public void deleteMetadata(String key) throws Exception {
+            txn.delete(metaHandle, key.getBytes(StandardCharsets.UTF_8));
+        }
+
+        @Override
+        public void putLog(OpLog log) throws Exception {
+            byte[] key = ByteBuffer.allocate(12).putInt(log.partition()).putLong(log.seqNum()).array();
+            txn.put(logHandle, key, log.serialize());
+        }
+
+        @Override
+        public void deleteLog(int partition, long seqNum) throws Exception {
+            byte[] key = ByteBuffer.allocate(12).putInt(partition).putLong(seqNum).array();
+            txn.delete(logHandle, key);
+        }
+
+        @Override
+        public Optional&lt;Bucket&gt; getBucket(String key) throws Exception {
+            byte[] value = txn.get(readOptions, bucketsHandle, key.getBytes(StandardCharsets.UTF_8));
+            return value == null ? Optional.empty() : Optional.of(Bucket.from(value));
+        }
+
+        @Override
+        public void putBucket(Bucket bucket) throws Exception {
+            txn.put(bucketsHandle, bucket.key().getBytes(StandardCharsets.UTF_8), bucket.serialize());
+        }
+
+        @Override
+        public Optional&lt;Long&gt; getUncommitted(String requestId) throws Exception {
+            byte[] value = txn.get(readOptions, uncommittedHandle, requestId.getBytes(StandardCharsets.UTF_8));
+            return value == null ? Optional.empty() : Optional.of(ByteBuffer.wrap(value).getLong());
+        }
+
+        @Override
+        public void deleteUncommitted(String requestId) throws Exception {
+            txn.delete(uncommittedHandle, requestId.getBytes(StandardCharsets.UTF_8));
+        }
+
+        @Override
+        public void commit() throws Exception {
+            txn.commit();
+        }
+
+        @Override
+        public void rollback() throws Exception {
+            txn.rollback();
+        }
+
+        @Override
+        public void close() throws Exception {
+            readOptions.close();
+            writeOptions.close();
+            txn.close();
+        }
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Quorum · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/Quorum from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="Quorum · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/Quorum from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">Quorum</a> / <span>challenges.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S25-Captone-Distributed/Quorum" target="_blank" rel="noopener">S25-Captone-Distributed/Quorum</a>, commit <code>e0280db63964</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="challenges.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="distributed-system-challenges">Distributed System Challenges</h1>
+<p>Large and complex programs often require significant resources and time to execute efficiently. Distributed systems help mitigate these challenges by breaking down larger workloads into smaller components that run on separate machines, optimizing both performance and resource utilization.</p>
+<h2 id="use-cases-and-reasons-for-going-distributed">Use Cases and Reasons for Going Distributed</h2>
+<ul>
+<li>
+<p><strong>Scalability</strong><br>
+  Handling multiple user job requests and ensuring efficient workload distribution across worker nodes requires a distributed architecture to scale resources dynamically.</p>
+</li>
+<li>
+<p><strong>Fault Tolerance</strong><br>
+  Distributing jobs across multiple worker nodes ensures uninterrupted execution and protects against single points of failure. If a pod or worker node goes down, its jobs can be recovered and reassigned.</p>
+</li>
+<li>
+<p><strong>High Availability</strong><br>
+  Ensuring continuous system operation even in the face of failures requires distributing cluster management, job scheduling, and worker-node monitoring across multiple instances.</p>
+</li>
+<li>
+<p><strong>Load Balancing</strong><br>
+  Dynamically distributing workloads across worker nodes prevents overloading any single node and ensures efficient resource utilization.</p>
+</li>
+</ul>
+<h2 id="how-going-distributed-addresses-these-issues">How Going Distributed Addresses These Issues</h2>
+<ol>
+<li>
+<p><strong>Scalability</strong><br>
+   - Jobs are executed across multiple worker nodes, allowing horizontal scaling to handle more concurrent workloads.<br>
+   - Worker nodes dynamically register with the Cluster Manager and fetch configuration from a central config server, enabling seamless scaling without manual intervention.</p>
+</li>
+<li>
+<p><strong>Fault Tolerance</strong><br>
+   - Redundancy and failure isolation: if a pod fails, its worker node restarts it; if a node becomes unavailable, the Cluster Manager redistributes its jobs to healthy nodes.</p>
+</li>
+<li>
+<p><strong>High Availability</strong><br>
+   - The Cluster Manager itself runs in a distributed mode to eliminate single points of failure.<br>
+   - etcd is deployed as a clustered datastore to ensure continuous availability even if one or more nodes fail.</p>
+</li>
+<li>
+<p><strong>Load Balancing</strong><br>
+   - Jobs are assigned based on real‑time resource availability (CPU, RAM) on each node.<br>
+   - Worker nodes subscribe to etcd watchers to detect job updates dynamically, reducing the need for inefficient polling.</p>
+</li>
+</ol>
+<h2 id="key-challenges-and-proposed-solutions">Key Challenges and Proposed Solutions</h2>
+<ul>
+<li><strong>Node or Component Failures</strong>  </li>
+<li><em>Challenge:</em> Individual nodes or components (e.g., pod managers) may fail unexpectedly.  </li>
+<li>
+<p><em>Solution:</em> Persist job assignments in a lightweight database (e.g., SQLite) so they can be recovered and reassigned after a failure.</p>
+</li>
+<li>
+<p><strong>Ensuring Container Availability</strong>  </p>
+</li>
+<li><em>Challenge:</em> It’s crucial to verify that all containers remain operational.  </li>
+<li>
+<p><em>Solution:</em> Establish a TCP “heartbeat” connection between each Pod and its Pod Manager to monitor container health in real time.</p>
+</li>
+<li>
+<p><strong>Routing Jobs to the Correct Container</strong>  </p>
+</li>
+<li><em>Challenge:</em> Jobs must be directed to the appropriate container within each node.  </li>
+<li>
+<p><em>Solution:</em> Assign a unique ID to every container, enabling precise job allocation and tracking.</p>
+</li>
+<li>
+<p><strong>Preventing Communication Bottlenecks</strong>  </p>
+</li>
+<li><em>Challenge:</em> Unoptimized external communication can overload a node, degrading overall performance.  </li>
+<li>
+<p><em>Solution:</em> Delegate all external communications to a dedicated node manager, reducing contention and streamlining interactions with the rest of the cluster.</p>
+</li>
+<li>
+<p><strong>Reliable Heartbeat Tracking</strong>  </p>
+</li>
+<li><em>Challenge:</em> Temporary network failures can cause false‑positives, marking healthy nodes as down.  </li>
+<li>
+<p><em>Solution:</em> Introduce a grace period before marking nodes unavailable and implement retry mechanisms for transient network errors.</p>
+</li>
+<li>
+<p><strong>Efficient Job Status Updates from Pods</strong>  </p>
+</li>
+<li><em>Challenge:</em> Pods must communicate status only to their assigned worker node, which then forwards updates to the Cluster Manager.  </li>
+<li>
+<p><em>Solution:</em> Expose a worker‑side API endpoint (<code>POST /pod-status</code>) to collect updates, and forward only critical state changes (<code>POST /job-status</code>) upstream to minimize traffic.</p>
+</li>
+<li>
+<p><strong>Scaling etcd for Large Deployments</strong>  </p>
+</li>
+<li><em>Challenge:</em> Frequent heartbeat and status updates can overload etcd, slowing down the system.  </li>
+<li>
+<p><em>Solution:</em> Batch writes to etcd, cache hot‑path data in Redis, and periodically clean up stale entries.</p>
+</li>
+<li>
+<p><strong>Automatic Job Redistribution on Worker Failure</strong>  </p>
+</li>
+<li><em>Challenge:</em> Detecting node failures quickly and rescheduling jobs without inconsistency is complex.  </li>
+<li>
+<p><em>Solution:</em> Implement a leader‑election mechanism to coordinate failover, and use checkpointing so jobs can resume from their last known state.</p>
+</li>
+<li>
+<p><strong>Preventing Cluster Overload from Frequent Heartbeats</strong>  </p>
+</li>
+<li><em>Challenge:</em> High‑frequency heartbeats generate excessive network traffic and storage usage.  </li>
+<li>
+<p><em>Solution:</em> Dynamically adjust heartbeat frequency based on node activity and remove stale records from etcd to reduce overhead.</p>
+</li>
+<li>
+<p><strong>Security and Authentication</strong>  </p>
+</li>
+<li><em>Challenge:</em> Unauthorized nodes could inject fake heartbeats or job updates.  </li>
+<li>
+<p><em>Solution:</em> Enforce JWT authentication for all worker nodes and pods, and secure API endpoints with TLS encryption.</p>
+</li>
+<li>
+<p><strong>Dynamic Auto‑Scaling</strong>  </p>
+</li>
+<li><em>Challenge:</em> Worker nodes currently require manual registration with the Cluster Manager.  </li>
+<li><em>Solution:</em> Use etcd watchers to detect new nodes automatically and have the scheduler rebalance jobs as nodes join or leave.</li>
+</ul>
+<h2 id="phase-two-enhancements">Phase Two Enhancements</h2>
+<ol>
+<li>
+<p><strong>Job Reassignment on Worker Failure</strong><br>
+   Implement the leader‑election and job‑redistribution mechanisms to seamlessly reassign jobs when a node goes down.</p>
+</li>
+<li>
+<p><strong>Handling Network Partitions Gracefully</strong><br>
+   Introduce a message‑queuing layer (e.g., Kafka or RabbitMQ) to buffer job status updates during temporary disconnections.</p>
+</li>
+<li>
+<p><strong>Authentication and Security Enhancements</strong><br>
+   Roll out stricter API‑key validation for workers and enforce mandatory TLS encryption for all communications.</p>
+</li>
+<li>
+<p><strong>Full Dynamic Scaling Support</strong><br>
+   Enable true auto‑scaling by allowing worker nodes to join or leave the cluster at will, with the Cluster Manager automatically adjusting assignments accordingly.</p>
+</li>
+</ol>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

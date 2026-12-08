@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">ClusterCorePlayground</a> / <a href="index.html">dashboard</a> / <span>dashboard.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">908 lines · 35.4 KB · <a href="dashboard.py">View raw file</a></p>
+            <pre class="code-view"><code>import streamlit as st
+import pandas as pd
+#import altair as alt
+from datetime import timedelta, datetime
+import time
+import sys
+import os
+
+# Add parent directory to path so we can import the models
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), &#x27;..&#x27;)))
+
+# Import models - with error handling
+from models.resources import Resources
+from models.node_usage import NodeUsage
+from models.service import Service
+from models.service_instance import ServiceInstance, Status
+from models.service_metric import ServiceMetricV2
+from models.node_metric import NodeMetricV2, NodeStatus
+from models.cluster_metric import ClusterMetricV2
+from MetricsDataManager import get_metrics_manager
+from streamlit_modal import Modal
+
+
+# Set page config with auto-refresh explicitly enabled
+st.set_page_config(
+    page_title=&quot;Cluster Dashboard&quot;,
+    layout=&quot;wide&quot;,
+    initial_sidebar_state=&quot;expanded&quot;
+)
+
+# Custom CSS for styling
+st.markdown(&quot;&quot;&quot;
+&lt;style&gt;
+    /* Custom styles for the entire dashboard */
+    .main .block-container {
+        padding-top: 1rem;
+    }
+    .stButton button {
+        width: 100%;
+    }
+    .metric-box {
+        background-color: #f8f9fa;
+        border-radius: 5px;
+        padding: 10px;
+        margin-bottom: 10px;
+        border-left: 4px solid #007bff;
+        color: #000000;
+    }
+    .metric-box h3 {
+        color: #000000;
+    }
+    .metric-box p {
+        color: #000000;
+    }
+    
+    /* Status color classes */
+    .overloaded {
+        border-left: 4px solid #dc3545 !important;
+        background-color: #f8d7da !important;
+        color: #000000 !important;
+    }
+    .warning {
+        border-left: 4px solid #ffc107 !important;
+        background-color: #fff3cd !important;
+        color: #000000 !important;
+    }
+    .overloaded-text {
+        color: #dc3545 !important;
+        font-weight: bold;
+    }
+    .warning-text {
+        color: #ff8c00 !important;
+        font-weight: bold;
+    }
+    
+    /* Card styles */
+    .node-card {
+        border: 1px solid #ccc;
+        border-radius: 10px;
+        padding: 15px;
+        margin-bottom: 15px;
+        transition: all 0.3s ease;
+        background-color: #f5f9ff;
+        color: #000000;
+    }
+    .node-card:hover {
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        background-color: #e9f2ff;
+    }
+    .node-card.overloaded {
+        border-left: 4px solid #dc3545 !important;
+        background-color: #f8d7da !important;
+        color: #000000;
+    }
+    .node-card.warning {
+        border-left: 4px solid #ffc107 !important;
+        background-color: #fff3cd !important;
+        color: #000000;
+    }
+    
+    /* Service card styles */
+    .service-card {
+        border: 1px solid #ccc;
+        border-radius: 10px;
+        padding: 15px;
+        margin-bottom: 15px;
+        transition: all 0.3s ease;
+        background-color: #f9f9f9;
+        color: #000000;
+    }
+    .service-card:hover {
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        background-color: #f0f0f0;
+    }
+    .service-card.overloaded {
+        border-left: 4px solid #dc3545 !important;
+        background-color: #f8d7da !important;
+        color: #000000;
+    }
+    .service-card.warning {
+        border-left: 4px solid #ffc107 !important;
+        background-color: #fff3cd !important;
+        color: #000000;
+    }
+    
+    /* Resource status colors - with !important for priority */
+    .resource-critical {
+        color: #dc3545 !important;
+        font-weight: bold !important;
+    }
+    .resource-warning {
+        color: #ffc107 !important;
+        font-weight: bold !important;
+    }
+    .resource-critical strong {
+        color: #dc3545 !important;
+    }
+    .resource-warning strong {
+        color: #ffc107 !important;
+    }
+    
+    /* Alert box styles */
+    .warning-alert {
+        color: #000000;
+        background-color: #fff3cd;
+        border-color: #ffeeba;
+        padding: 10px;
+        border-radius: 5px;
+        margin-bottom: 10px;
+    }
+    .warning-alert h3 {
+        color: #856404;
+    }
+    .critical-alert {
+        color: #000000;
+        background-color: #f8d7da;
+        border-color: #f5c6cb;
+        padding: 10px;
+        border-radius: 5px;
+        margin-bottom: 10px;
+    }
+    .critical-alert h3 {
+        color: #721c24;
+    }
+&lt;/style&gt;
+&quot;&quot;&quot;, unsafe_allow_html=True)
+
+# =================================
+# HELPER FUNCTIONS
+# =================================
+
+def check_resource_status(usage_percent):
+    &quot;&quot;&quot;Determine status based on percentage (0=OK, 1=Warning, 2=Critical)&quot;&quot;&quot;
+    if usage_percent &gt;= 75:
+        return 2  # Critical
+    elif usage_percent &gt;= 65:
+        return 1  # Warning
+    return 0  # OK
+
+def check_service_resource_status(service: ServiceMetricV2):
+    &quot;&quot;&quot;Check if a service has any resources with high usage&quot;&quot;&quot;
+    cpu_status = check_resource_status(service.cpu_usage_percent())
+    ram_status = check_resource_status(service.ram_usage_percent())
+    disk_status = check_resource_status(service.disk_usage_percent())
+    
+    has_warning = any(status == 1 for status in [cpu_status, ram_status, disk_status])
+    has_critical = any(status == 2 for status in [cpu_status, ram_status, disk_status])
+    
+    return {
+        &quot;has_warning&quot;: has_warning,
+        &quot;has_critical&quot;: has_critical,
+        &quot;cpu_status&quot;: cpu_status,
+        &quot;ram_status&quot;: ram_status,
+        &quot;disk_status&quot;: disk_status
+    }
+
+def check_node_resource_status(node: NodeMetricV2):
+    &quot;&quot;&quot;Check if a node has any resources with high usage or any services with high usage&quot;&quot;&quot;
+    # First check the node&#x27;s direct resource usage
+    node_cpu_status = check_resource_status(node.cpu_usage_percent())
+    node_ram_status = check_resource_status(node.ram_usage_percent())
+    node_disk_status = check_resource_status(node.disk_usage_percent())
+    
+    node_direct_warning = any(status == 1 for status in [node_cpu_status, node_ram_status, node_disk_status])
+    node_direct_critical = any(status == 2 for status in [node_cpu_status, node_ram_status, node_disk_status])
+    
+    # Then check if any services have high usage
+    services_with_warning = 0
+    services_with_critical = 0
+    
+    for service in node.get_services.values():
+        service_status = check_service_resource_status(service)
+        if service_status[&quot;has_critical&quot;]:
+            services_with_critical += 1
+        elif service_status[&quot;has_warning&quot;]:
+            services_with_warning += 1
+    
+    return {
+        &quot;has_warning&quot;: node_direct_warning or services_with_warning &gt; 0,
+        &quot;has_critical&quot;: node_direct_critical or services_with_critical &gt; 0,
+        &quot;cpu_status&quot;: node_cpu_status,
+        &quot;ram_status&quot;: node_ram_status,
+        &quot;disk_status&quot;: node_disk_status,
+        &quot;services_with_warning&quot;: services_with_warning,
+        &quot;services_with_critical&quot;: services_with_critical
+    }
+
+# =================================
+# STATE MANAGEMENT
+# =================================
+
+# Initialize the singleton metrics data manager with error handling
+try:
+    # Try to get the metrics manager
+    etcd_host = os.environ.get(&#x27;ETCD_HOST&#x27;, &#x27;localhost&#x27;)
+    etcd_port = int(os.environ.get(&#x27;ETCD_PORT&#x27;, 2379))
+    data_manager = get_metrics_manager(etcd_host, etcd_port)
+    
+    # Set the refresh interval to 2 seconds
+    data_manager.set_refresh_interval(2)
+    
+    # Force an initial refresh to ensure we have data
+    #data_manager.force_refresh()
+
+    # Start auto-refresh in the background if not already started
+    if not hasattr(st.session_state, &#x27;auto_refresh_started&#x27;):
+        data_manager.start_auto_refresh()
+        st.session_state.auto_refresh_started = True
+        data_manager.force_refresh()
+except Exception as e:
+    st.error(f&quot;Failed to initialize metrics manager: {str(e)}&quot;)
+    import traceback
+    st.error(traceback.format_exc())
+    # Create a dummy data manager to prevent further errors
+    data_manager = None
+
+class DashboardState:
+    def __init__(self):
+        self.view = &quot;cluster&quot;  # &#x27;cluster&#x27;, &#x27;node&#x27;, or &#x27;service&#x27;
+        self.selected_node = None
+        self.selected_service = None
+        self.auto_rerun = True
+        
+    def navigate_to_cluster(self):
+        &quot;&quot;&quot;Navigate to cluster view&quot;&quot;&quot;
+        self.view = &quot;cluster&quot;
+        self.selected_node = None
+        self.selected_service = None
+    
+    def navigate_to_node(self, node_id: str):
+        &quot;&quot;&quot;Navigate to node view&quot;&quot;&quot;
+        self.view = &quot;node&quot;
+        self.selected_node = node_id
+        self.selected_service = None
+    
+    def navigate_to_service(self, node_id: str, service_name: str):
+        &quot;&quot;&quot;Navigate to service view&quot;&quot;&quot;
+        self.view = &quot;service&quot;
+        self.selected_node = node_id
+        self.selected_service = service_name
+
+# Initialize state in session state
+if &#x27;dashboard_state&#x27; not in st.session_state:
+    st.session_state.dashboard_state = DashboardState()
+
+# Get state for convenience
+state = st.session_state.dashboard_state
+
+# Get the current time for auto-rerun
+current_time = time.time()
+
+# Add a special initialization check
+if data_manager is None:
+    # Create a dummy ClusterMetricV2 to prevent errors
+    cluster_metrics = ClusterMetricV2()
+    last_refresh = datetime.now()
+else:
+    try:
+        # Always get the latest metrics from the singleton
+        cluster_metrics = data_manager.get_cluster_metrics()
+
+        # Handle the case where cluster_metrics might be None (initial loading)
+        if cluster_metrics is None:
+            # Force an initial refresh to get data
+            data_manager.force_refresh()
+            cluster_metrics = data_manager.get_cluster_metrics()
+            
+            # If still None, create a default empty ClusterMetricV2 instance
+            if cluster_metrics is None:
+                cluster_metrics = ClusterMetricV2()
+                st.warning(&quot;Unable to retrieve cluster data. Using empty dataset.&quot;)
+
+        # Get the last refresh time
+        last_refresh = datetime.fromtimestamp(data_manager.get_last_refresh_time())
+    except Exception as e:
+        st.error(f&quot;Error retrieving cluster metrics: {str(e)}&quot;)
+        # Create a default empty ClusterMetricV2 instance
+        cluster_metrics = ClusterMetricV2()
+        last_refresh = datetime.now()
+
+# =================================
+# CLUSTER VIEW
+# =================================
+
+def render_cluster_view():
+    st.title(&quot;Cluster Dashboard&quot;)
+    
+    cluster_metrics = data_manager.get_cluster_metrics()
+    
+    # Display cluster-wide metrics at the top
+    try:
+        cluster_cpu_percent = cluster_metrics.cpu_usage_percent()
+        cluster_ram_percent = cluster_metrics.ram_usage_percent()
+        cluster_disk_percent = cluster_metrics.disk_usage_percent()
+    except Exception as e:
+        st.error(f&quot;Error calculating cluster metrics: {str(e)}&quot;)
+        if st.button(&quot;Retry&quot;):
+            data_manager.force_refresh()
+            st.rerun()
+        return
+    
+    # Determine colors based on usage percentages
+    cpu_color = &quot;red&quot; if cluster_cpu_percent &gt;= 75 else &quot;orange&quot; if cluster_cpu_percent &gt;= 65 else &quot;green&quot;
+    ram_color = &quot;red&quot; if cluster_ram_percent &gt;= 75 else &quot;orange&quot; if cluster_ram_percent &gt;= 65 else &quot;green&quot;
+    disk_color = &quot;red&quot; if cluster_disk_percent &gt;= 75 else &quot;orange&quot; if cluster_disk_percent &gt;= 65 else &quot;green&quot;
+    
+    st.header(&quot;Cluster Health&quot;)
+    
+    # Display cluster metrics
+    cols = st.columns(3)
+    with cols[0]:
+        st.markdown(f&quot;&quot;&quot;
+        &lt;div class=&quot;metric-box&quot;&gt;
+            &lt;h3&gt;Cluster CPU&lt;/h3&gt;
+            &lt;p style=&quot;color: {cpu_color}; font-weight: bold;&quot;&gt;{cluster_cpu_percent:.1f}%&lt;/p&gt;
+            &lt;p&gt;{cluster_metrics.total_cpu_usage()}/{cluster_metrics.total_cpu_capacity()} cores&lt;/p&gt;
+        &lt;/div&gt;
+        &quot;&quot;&quot;, unsafe_allow_html=True)
+    
+    with cols[1]:
+        st.markdown(f&quot;&quot;&quot;
+        &lt;div class=&quot;metric-box&quot;&gt;
+            &lt;h3&gt;Cluster RAM&lt;/h3&gt;
+            &lt;p style=&quot;color: {ram_color}; font-weight: bold;&quot;&gt;{cluster_ram_percent:.1f}%&lt;/p&gt;
+            &lt;p&gt;{cluster_metrics.total_ram_usage():.1f}/{cluster_metrics.total_ram_capacity():.1f} GB&lt;/p&gt;
+        &lt;/div&gt;
+        &quot;&quot;&quot;, unsafe_allow_html=True)
+    
+    with cols[2]:
+        st.markdown(f&quot;&quot;&quot;
+        &lt;div class=&quot;metric-box&quot;&gt;
+            &lt;h3&gt;Cluster Disk&lt;/h3&gt;
+            &lt;p style=&quot;color: {disk_color}; font-weight: bold;&quot;&gt;{cluster_disk_percent:.1f}%&lt;/p&gt;
+            &lt;p&gt;{cluster_metrics.total_disk_usage():.1f}/{cluster_metrics.total_disk_capacity():.1f} GB&lt;/p&gt;
+        &lt;/div&gt;
+        &quot;&quot;&quot;, unsafe_allow_html=True)
+    
+    st.markdown(&quot;---&quot;)
+    
+    # Display nodes
+    st.header(&quot;Nodes&quot;)
+    
+    # Calculate number of columns based on number of nodes
+    num_nodes = len(cluster_metrics.nodes)
+    nodes_per_row = 3  # Show 3 nodes per row
+    
+    # Create rows based on number of nodes
+    for i in range(0, num_nodes, nodes_per_row):
+        cols = st.columns(min(nodes_per_row, num_nodes - i))
+        
+        node_ids = list(cluster_metrics.nodes.keys())
+        for j in range(min(nodes_per_row, num_nodes - i)):
+            node_id = node_ids[i + j]
+            with cols[j]:
+                node = cluster_metrics.nodes[node_id]
+                
+                # Check if node is online and resource status
+                # Updated: Changed to check for HEALTHY vs DISCONNECTED
+                is_online = node.get_status == NodeStatus.HEALTHY
+                
+                if is_online:
+                    # Check resource status
+                    resource_status = check_node_resource_status(node)
+                    has_critical = resource_status[&quot;has_critical&quot;]
+                    has_warning = resource_status[&quot;has_warning&quot;]
+                    
+                    # Set node card status
+                    if has_critical:
+                        status_text = &quot;Resource Critical&quot;
+                        node_card_class = &quot;overloaded&quot;
+                        health_color = &quot;red&quot;
+                    elif has_warning:
+                        status_text = &quot;Resource Warning&quot;
+                        node_card_class = &quot;warning&quot;
+                        health_color = &quot;orange&quot;
+                    else:
+                        status_text = &quot;Healthy&quot;
+                        node_card_class = &quot;&quot;
+                        health_color = &quot;green&quot;
+                else:
+                    status_text = &quot;Offline&quot;
+                    node_card_class = &quot;overloaded&quot;
+                    health_color = &quot;red&quot;
+                
+                # Generate resource details if needed
+                resource_details = &quot;&quot;
+                if is_online:
+                    cpu_status = resource_status[&quot;cpu_status&quot;]
+                    ram_status = resource_status[&quot;ram_status&quot;]
+                    disk_status = resource_status[&quot;disk_status&quot;]
+                    
+                    # Only add details if there&#x27;s at least one warning/critical
+                    if cpu_status != 0 or ram_status != 0 or disk_status != 0:
+                        resource_details = &quot;&lt;p style=&#x27;color: #000000;&#x27;&gt;&lt;strong style=&#x27;color: #000000;&#x27;&gt;Resource Status:&lt;/strong&gt;&lt;/p&gt;&lt;ul style=&#x27;margin: 0; padding-left: 20px;&#x27;&gt;&quot;
+                        
+                        if cpu_status == 2:
+                            resource_details += f&quot;&lt;li&gt;&lt;span style=&#x27;color: red;&#x27;&gt;CPU Critical: {node.cpu_usage_percent():.1f}%&lt;/span&gt;&lt;/li&gt;&quot;
+                        elif cpu_status == 1:
+                            resource_details += f&quot;&lt;li&gt;&lt;span style=&#x27;color: orange;&#x27;&gt;CPU Warning: {node.cpu_usage_percent():.1f}%&lt;/span&gt;&lt;/li&gt;&quot;
+                        
+                        if ram_status == 2:
+                            resource_details += f&quot;&lt;li&gt;&lt;span style=&#x27;color: red;&#x27;&gt;RAM Critical: {node.ram_usage_percent():.1f}%&lt;/span&gt;&lt;/li&gt;&quot;
+                        elif ram_status == 1:
+                            resource_details += f&quot;&lt;li&gt;&lt;span style=&#x27;color: orange;&#x27;&gt;RAM Warning: {node.ram_usage_percent():.1f}%&lt;/span&gt;&lt;/li&gt;&quot;
+                        
+                        if disk_status == 2:
+                            resource_details += f&quot;&lt;li&gt;&lt;span style=&#x27;color: red;&#x27;&gt;Disk Critical: {node.disk_usage_percent():.1f}%&lt;/span&gt;&lt;/li&gt;&quot;
+                        elif disk_status == 1:
+                            resource_details += f&quot;&lt;li&gt;&lt;span style=&#x27;color: orange;&#x27;&gt;Disk Warning: {node.disk_usage_percent():.1f}%&lt;/span&gt;&lt;/li&gt;&quot;
+                        
+                        resource_details += &quot;&lt;/ul&gt;&quot;
+                
+                # Get timestamp representation
+                # Updated: Use the get_heartbeat_timestamp property directly
+                heartbeat_time = datetime.fromtimestamp(node.get_heartbeat_timestamp / 1000).strftime(&#x27;%H:%M:%S&#x27;) if node.get_heartbeat_timestamp &gt; 0 else &#x27;N/A&#x27;
+                
+                # Create node card
+                st.markdown(f&quot;&quot;&quot;
+                &lt;div class=&quot;node-card {node_card_class}&quot;&gt;
+                    &lt;h3 style=&quot;color: #000000;&quot;&gt;{node.get_node_id}&lt;/h3&gt;
+                    &lt;p style=&quot;color: {health_color}; font-weight: bold;&quot;&gt;{status_text}&lt;/p&gt;
+                    &lt;p style=&quot;color: #000000;&quot;&gt;Last heartbeat: {heartbeat_time}&lt;/p&gt;
+                    &lt;p style=&quot;color: #000000;&quot;&gt;Services: {len(node.get_services) if is_online else &#x27;N/A&#x27;}&lt;/p&gt;
+                    {resource_details}
+                &lt;/div&gt;
+                &quot;&quot;&quot;, unsafe_allow_html=True)
+                
+                # Button to view node details
+                if is_online:
+                    if st.button(f&quot;View {node.get_node_id}&quot;, key=f&quot;view_{node.get_node_id}&quot;):
+                        state.navigate_to_node(node.get_node_id)
+                        st.rerun()
+    
+    # Display resource usage metrics as a table
+    st.header(&quot;Resource Usage Details&quot;)
+    
+    # Create a DataFrame for the metrics
+    metrics_df = []
+    for node_id, node in cluster_metrics.nodes.items():
+        if node.get_status == NodeStatus.HEALTHY:
+            metrics_df.append({
+                &quot;Node&quot;: node.get_node_id,
+                &quot;CPU Usage (%)&quot;: f&quot;{node.cpu_usage_percent():.1f}%&quot;,
+                &quot;CPU Usage&quot;: f&quot;{node.get_resource_usage.get_cpu}/{node.get_total_specs.get_cpu}&quot;,
+                &quot;RAM Usage (%)&quot;: f&quot;{node.ram_usage_percent():.1f}%&quot;,
+                &quot;RAM Usage (GB)&quot;: f&quot;{node.get_resource_usage.get_ram:.1f}/{node.get_total_specs.get_ram:.1f}&quot;,
+                &quot;Disk Usage (%)&quot;: f&quot;{node.disk_usage_percent():.1f}%&quot;,
+                &quot;Disk Usage (GB)&quot;: f&quot;{node.get_resource_usage.get_disk:.1f}/{node.get_total_specs.get_disk:.1f}&quot;,
+                &quot;Running Services&quot;: len(node.get_services)
+            })
+    
+    if metrics_df:
+        st.dataframe(pd.DataFrame(metrics_df), use_container_width=True)
+    else:
+        st.info(&quot;No online nodes found&quot;)
+    
+    # Add a manual refresh button
+    if st.button(&quot;Manual Refresh&quot;, key=&quot;refresh_cluster&quot;):
+        data_manager.force_refresh()
+        st.rerun()
+
+    if state.auto_rerun:
+        time.sleep(1)
+        st.rerun()
+
+def render_node_view():
+    node_id = state.selected_node
+    #node = cluster_metrics.get_node(node_id)
+    node = data_manager.get_node_information(node_id)
+    
+    if not node or node.get_status != NodeStatus.HEALTHY:
+        st.error(f&quot;Node {node_id} is not available or offline&quot;)
+        if st.button(&quot;Back to Cluster View&quot;):
+            state.navigate_to_cluster()
+            st.rerun()
+        return
+    
+    # Navigation
+    if st.button(&quot;← Back to Cluster View&quot;, key=&quot;back_to_cluster&quot;):
+        state.navigate_to_cluster()
+        st.rerun()
+    
+    st.title(f&quot;Node: {node.get_node_id}&quot;)
+    
+    # Display last refresh time
+    #st.write(f&quot;Last refreshed: {state.last_node_refresh.strftime(&#x27;%H:%M:%S&#x27;)} (Auto-refresh: {&#x27;On&#x27; if state.auto_refresh else &#x27;Off&#x27;})&quot;)
+    
+    # Display node metrics
+    node_cpu_percent = node.cpu_usage_percent()
+    node_ram_percent = node.ram_usage_percent()
+    node_disk_percent = node.disk_usage_percent()
+    
+    # Determine colors based on usage percentages
+    cpu_color = &quot;red&quot; if node_cpu_percent &gt;= 75 else &quot;orange&quot; if node_cpu_percent &gt;= 65 else &quot;green&quot;
+    ram_color = &quot;red&quot; if node_ram_percent &gt;= 75 else &quot;orange&quot; if node_ram_percent &gt;= 65 else &quot;green&quot;
+    disk_color = &quot;red&quot; if node_disk_percent &gt;= 75 else &quot;orange&quot; if node_disk_percent &gt;= 65 else &quot;green&quot;
+    
+    # Display node overview
+    st.header(&quot;Node Health&quot;)
+    
+    # Display node metrics in boxes
+    cols = st.columns(3)
+    with cols[0]:
+        st.markdown(f&quot;&quot;&quot;
+        &lt;div class=&quot;metric-box&quot;&gt;
+            &lt;h3&gt;CPU Usage&lt;/h3&gt;
+            &lt;p style=&quot;color: {cpu_color}; font-weight: bold;&quot;&gt;{node_cpu_percent:.1f}%&lt;/p&gt;
+            &lt;p&gt;{node.get_resource_usage.get_cpu}/{node.get_total_specs.get_cpu} cores&lt;/p&gt;
+        &lt;/div&gt;
+        &quot;&quot;&quot;, unsafe_allow_html=True)
+    
+    with cols[1]:
+        st.markdown(f&quot;&quot;&quot;
+        &lt;div class=&quot;metric-box&quot;&gt;
+            &lt;h3&gt;RAM Usage&lt;/h3&gt;
+            &lt;p style=&quot;color: {ram_color}; font-weight: bold;&quot;&gt;{node_ram_percent:.1f}%&lt;/p&gt;
+            &lt;p&gt;{node.get_resource_usage.get_ram:.1f}/{node.get_total_specs.get_ram:.1f} MB&lt;/p&gt;
+        &lt;/div&gt;
+        &quot;&quot;&quot;, unsafe_allow_html=True)
+    
+    with cols[2]:
+        st.markdown(f&quot;&quot;&quot;
+        &lt;div class=&quot;metric-box&quot;&gt;
+            &lt;h3&gt;Disk Usage&lt;/h3&gt;
+            &lt;p style=&quot;color: {disk_color}; font-weight: bold;&quot;&gt;{node_disk_percent:.1f}%&lt;/p&gt;
+            &lt;p&gt;{node.get_resource_usage.get_disk:.1f}/{node.get_total_specs.get_disk:.1f} MB&lt;/p&gt;
+        &lt;/div&gt;
+        &quot;&quot;&quot;, unsafe_allow_html=True)
+    
+    # Check for resource warnings/critical alerts
+    resource_status = check_node_resource_status(node)
+    if resource_status[&quot;has_critical&quot;]:
+        st.markdown(&quot;&quot;&quot;
+        &lt;div class=&quot;critical-alert&quot;&gt;
+            &lt;h3&gt;⚠️ Critical Resource Usage&lt;/h3&gt;
+            &lt;p&gt;This node has one or more service_instances with critically high usage (&gt;75%).&lt;/p&gt;
+        &lt;/div&gt;
+        &quot;&quot;&quot;, unsafe_allow_html=True)
+    elif resource_status[&quot;has_warning&quot;]:
+        st.markdown(&quot;&quot;&quot;
+        &lt;div class=&quot;warning-alert&quot;&gt;
+            &lt;h3&gt;⚠️ Warning: High Resource Usage&lt;/h3&gt;
+            &lt;p&gt;This node has one or more service_instances with high usage (&gt;65%).&lt;/p&gt;
+        &lt;/div&gt;
+        &quot;&quot;&quot;, unsafe_allow_html=True)
+    
+    # Services running on this node
+    st.header(&quot;Services&quot;)
+    
+    if not node.get_services:
+        st.info(f&quot;No services running on {node.get_node_id}&quot;)
+    else:
+        # Convert dictionary to list for grid display
+        service_list = list(node.get_services.values())
+        num_services = len(service_list)
+        services_per_row = 3
+        
+        for i in range(0, num_services, services_per_row):
+            cols = st.columns(min(services_per_row, num_services - i))
+            
+            for j in range(min(services_per_row, num_services - i)):
+                if i + j &lt; num_services:
+                    with cols[j]:
+                        service = service_list[i + j]
+                        
+                        # Check service resource status
+                        service_status = check_service_resource_status(service)
+                        has_critical = service_status[&quot;has_critical&quot;]
+                        has_warning = service_status[&quot;has_warning&quot;]
+                        
+                        # Determine card class based on status
+                        if has_critical:
+                            card_class = &quot;overloaded&quot;
+                            status_color = &quot;red&quot;
+                        elif has_warning:
+                            card_class = &quot;warning&quot;
+                            status_color = &quot;orange&quot;
+                        else:
+                            card_class = &quot;&quot;
+                            status_color = &quot;green&quot;
+                        
+                        # Determine resource status classes and indicators
+                        cpu_class = &quot;&quot;
+                        cpu_indicator = &quot;&quot;
+                        if service_status[&quot;cpu_status&quot;] == 2:
+                            cpu_class = &quot;resource-critical&quot;
+                            cpu_indicator = &quot;⚠️ &quot;
+                        elif service_status[&quot;cpu_status&quot;] == 1:
+                            cpu_class = &quot;resource-warning&quot;
+                            cpu_indicator = &quot;⚠️ &quot;
+                        
+                        ram_class = &quot;&quot;
+                        ram_indicator = &quot;&quot;
+                        if service_status[&quot;ram_status&quot;] == 2:
+                            ram_class = &quot;resource-critical&quot;
+                            ram_indicator = &quot;⚠️ &quot;
+                        elif service_status[&quot;ram_status&quot;] == 1:
+                            ram_class = &quot;resource-warning&quot;
+                            ram_indicator = &quot;⚠️ &quot;
+                        
+                        disk_class = &quot;&quot;
+                        disk_indicator = &quot;&quot;
+                        if service_status[&quot;disk_status&quot;] == 2:
+                            disk_class = &quot;resource-critical&quot;
+                            disk_indicator = &quot;⚠️ &quot;
+                        elif service_status[&quot;disk_status&quot;] == 1:
+                            disk_class = &quot;resource-warning&quot;
+                            disk_indicator = &quot;⚠️ &quot;
+                        
+                        # Create service card
+                        status_text = &quot;Healthy&quot;
+                        if has_critical:
+                            status_text = &quot;Resource Critical&quot;
+                        elif has_warning:
+                            status_text = &quot;Resource Warning&quot;
+                        
+                        # Extract service name from image URL
+                        image_parts = service.get_image_url.split(&quot;/&quot;)
+                        service_name = image_parts[-1].split(&quot;:&quot;)[0] if len(image_parts) &gt; 0 else &quot;unknown&quot;
+                        
+                        st.markdown(f&quot;&quot;&quot;
+                        &lt;div class=&quot;service-card {card_class}&quot;&gt;
+                            &lt;h3 style=&quot;color: #000000;&quot;&gt;{service_name}&lt;/h3&gt;
+                            &lt;p style=&quot;color: #000000;&quot;&gt;&lt;strong&gt;ID:&lt;/strong&gt; {service.get_unique_id}&lt;/p&gt;
+                            &lt;p style=&quot;color: {status_color}; font-weight: bold;&quot;&gt;{status_text}&lt;/p&gt;
+                            &lt;p class=&quot;{cpu_class}&quot;&gt;&lt;strong style=&quot;color: #000000;&quot;&gt;CPU:&lt;/strong&gt; {cpu_indicator}{service.get_resource_usage.get_cpu}&lt;/p&gt;
+                            &lt;p class=&quot;{ram_class}&quot;&gt;&lt;strong style=&quot;color: #000000;&quot;&gt;RAM:&lt;/strong&gt; {ram_indicator}{service.get_resource_usage.get_ram}&lt;/p&gt;
+                            &lt;p class=&quot;{disk_class}&quot;&gt;&lt;strong style=&quot;color: #000000;&quot;&gt;Disk:&lt;/strong&gt; {disk_indicator}{service.get_resource_usage.get_disk:.1f}&lt;/p&gt;
+                        &lt;/div&gt;
+                        &quot;&quot;&quot;, unsafe_allow_html=True)
+
+                        if st.button(f&quot;View {service.get_unique_id}&quot;, key=f&quot;view_service_{service.get_unique_id}&quot;):
+                            state.navigate_to_service(node.get_node_id, service.get_unique_id)
+                            st.rerun()
+        
+        # Display service metrics as a table
+        st.subheader(&quot;Service Resource Usage&quot;)
+        
+        service_metrics = []
+        for service in node.get_services.values():  # Use .values() to iterate through services
+            # Extract service name from image URL
+            image_parts = service.get_image_url.split(&quot;/&quot;)
+            service_name = image_parts[-1].split(&quot;:&quot;)[0] if len(image_parts) &gt; 0 else &quot;unknown&quot;
+            
+            service_metrics.append({
+                &quot;Name&quot;: service_name,
+                &quot;ID&quot;: service.get_unique_id,
+                &quot;CPU (%)&quot;: f&quot;{service.cpu_usage_percent():.1f}%&quot;,
+                &quot;CPU Usage&quot;: f&quot;{service.get_resource_usage.get_cpu}/{service.get_requested_resources.get_cpu}&quot;,
+                &quot;RAM (%)&quot;: f&quot;{service.ram_usage_percent():.1f}%&quot;,
+                &quot;RAM Usage (MB)&quot;: f&quot;{service.get_resource_usage.get_ram}/{service.get_requested_resources.get_ram}&quot;,
+                &quot;Disk (%)&quot;: f&quot;{service.disk_usage_percent():.1f}%&quot;,
+                &quot;Disk Usage (MB)&quot;: f&quot;{service.get_resource_usage.get_disk:.1f}/{service.get_requested_resources.get_disk:.1f}&quot;
+            })
+        
+        st.dataframe(pd.DataFrame(service_metrics), use_container_width=True)
+        
+    # Add a manual refresh button
+    if st.button(&quot;Refresh Data&quot;, key=&quot;refresh_node&quot;):
+        state.refresh_node_data()
+        st.rerun()
+
+    # Force a rerun every few seconds to check for auto-refresh
+    if state.auto_rerun:
+        time.sleep(1)  # Small sleep to prevent excessive CPU usage
+        st.rerun()
+
+
+
+# =================================
+# SERVICE VIEW
+# =================================
+
+def render_service_view():
+    node_id = state.selected_node
+    service_id = state.selected_service
+    
+    service = data_manager.get_service_information(node_id, service_id)
+    
+    if not service:
+        st.error(f&quot;Service {service_id} not found or unavailable&quot;)
+        st.error(f&quot;{service}&quot;)
+        if st.button(&quot;Back to Node View&quot;):
+            state.navigate_to_node(node_id)
+            st.rerun()
+        return
+    
+    # Navigation buttons
+    col1, col2 = st.columns([1, 2])
+    with col1:
+        if st.button(&quot;← Back to Cluster&quot;, key=&quot;back_to_cluster_from_service&quot;):
+            state.navigate_to_cluster()
+            st.rerun()
+    with col2:
+        if st.button(f&quot;← Back to Node {node_id}&quot;, key=&quot;back_to_node_from_service&quot;):
+            state.navigate_to_node(node_id)
+            st.rerun()
+    
+    # Extract service name from image URL
+    image_parts = service.get_image_url.split(&quot;/&quot;)
+    service_name = image_parts[-1].split(&quot;:&quot;)[0] if len(image_parts) &gt; 0 else &quot;unknown&quot;
+    
+    st.title(f&quot;Service: {service_name}&quot;)
+    
+    # Display service status
+    status_badge = &quot;&quot;
+    if service.get_status == Status.STARTED:
+        status_badge = &#x27;&lt;span style=&quot;background-color: #28a745; color: white; padding: 3px 8px; border-radius: 3px;&quot;&gt;Started&lt;/span&gt;&#x27;
+    elif service.get_status == Status.START_REQUESTED:
+        status_badge = &#x27;&lt;span style=&quot;background-color: #ffc107; color: black; padding: 3px 8px; border-radius: 3px;&quot;&gt;Start Requested&lt;/span&gt;&#x27;
+    elif service.get_status == Status.STOPPED:
+        status_badge = &#x27;&lt;span style=&quot;background-color: #6c757d; color: white; padding: 3px 8px; border-radius: 3px;&quot;&gt;Stopped&lt;/span&gt;&#x27;
+    elif service.get_status == Status.STOP_REQUESTED:
+        status_badge = &#x27;&lt;span style=&quot;background-color: #fd7e14; color: white; padding: 3px 8px; border-radius: 3px;&quot;&gt;Stop Requested&lt;/span&gt;&#x27;
+    elif service.get_status == Status.DEPLOYED:
+        status_badge = &#x27;&lt;span style=&quot;background-color: #17a2b8; color: white; padding: 3px 8px; border-radius: 3px;&quot;&gt;Deployed&lt;/span&gt;&#x27;
+    elif service.get_status == Status.DEPLOYMENT_FAILED:
+        status_badge = &#x27;&lt;span style=&quot;background-color: #dc3545; color: white; padding: 3px 8px; border-radius: 3px;&quot;&gt;Deployment Failed&lt;/span&gt;&#x27;
+    elif service.get_status == Status.DEPLOY_REQUESTED:
+        status_badge = &#x27;&lt;span style=&quot;background-color: #6610f2; color: white; padding: 3px 8px; border-radius: 3px;&quot;&gt;Deploy Requested&lt;/span&gt;&#x27;
+    
+    # Display basic service information
+    st.markdown(f&quot;**Service Name:** {service_name}&quot;)
+    st.markdown(f&quot;**Service ID:** {service.get_unique_id}&quot;)
+    st.markdown(f&quot;**Service Status:** {status_badge}&quot;, unsafe_allow_html=True)
+    st.markdown(f&quot;**Node:** {node_id}&quot;)
+    st.markdown(f&quot;**Image:** {service.get_image_url}&quot;)
+    st.markdown(f&quot;**Replicas:** {service.get_number_of_replicas}&quot;)
+    
+    # Calculate resource percentages - Using the CPU/RAM/disk_usage_percent methods from ServiceMetricV2
+    cpu_percent = service.cpu_usage_percent()
+    ram_percent = service.ram_usage_percent()
+    disk_percent = service.disk_usage_percent()
+    
+    # Determine colors based on usage percentages
+    cpu_color = &quot;red&quot; if cpu_percent &gt;= 75 else &quot;orange&quot; if cpu_percent &gt;= 65 else &quot;green&quot;
+    ram_color = &quot;red&quot; if ram_percent &gt;= 75 else &quot;orange&quot; if ram_percent &gt;= 65 else &quot;green&quot;
+    disk_color = &quot;red&quot; if disk_percent &gt;= 75 else &quot;orange&quot; if disk_percent &gt;= 65 else &quot;green&quot;
+    
+    # Resource warnings
+    if cpu_percent &gt;= 75 or ram_percent &gt;= 75 or disk_percent &gt;= 75:
+        st.markdown(&quot;&quot;&quot;
+        &lt;div class=&quot;critical-alert&quot;&gt;
+            &lt;h3&gt;⚠️ Critical Resource Usage&lt;/h3&gt;
+            &lt;p&gt;This service has one or more resources with critically high usage (&gt;75%).&lt;/p&gt;
+        &lt;/div&gt;
+        &quot;&quot;&quot;, unsafe_allow_html=True)
+    elif cpu_percent &gt;= 65 or ram_percent &gt;= 65 or disk_percent &gt;= 65:
+        st.markdown(&quot;&quot;&quot;
+        &lt;div class=&quot;warning-alert&quot;&gt;
+            &lt;h3&gt;⚠️ Warning: High Resource Usage&lt;/h3&gt;
+            &lt;p&gt;This service has one or more resources with high usage (&gt;65%).&lt;/p&gt;
+        &lt;/div&gt;
+        &quot;&quot;&quot;, unsafe_allow_html=True)
+    
+    # Display resource metrics - Using Cresources format
+    st.header(&quot;Resource Usage&quot;)
+    
+    cols = st.columns(3)
+    with cols[0]:
+        st.markdown(f&quot;&quot;&quot;
+        &lt;div class=&quot;metric-box&quot;&gt;
+            &lt;h3&gt;CPU Usage&lt;/h3&gt;
+            &lt;p style=&quot;color: {cpu_color}; font-weight: bold;&quot;&gt;{cpu_percent:.1f}%&lt;/p&gt;
+            &lt;p&gt;{service.get_resource_usage.get_cpu} &lt;/p&gt;
+        &lt;/div&gt;
+        &quot;&quot;&quot;, unsafe_allow_html=True)
+    
+    with cols[1]:
+        st.markdown(f&quot;&quot;&quot;
+        &lt;div class=&quot;metric-box&quot;&gt;
+            &lt;h3&gt;RAM Usage&lt;/h3&gt;
+            &lt;p style=&quot;color: {ram_color}; font-weight: bold;&quot;&gt;{ram_percent:.1f}%&lt;/p&gt;
+            &lt;p&gt;{service.get_resource_usage.get_ram} MB&lt;/p&gt;
+        &lt;/div&gt;
+        &quot;&quot;&quot;, unsafe_allow_html=True)
+    
+    with cols[2]:
+        st.markdown(f&quot;&quot;&quot;
+        &lt;div class=&quot;metric-box&quot;&gt;
+            &lt;h3&gt;Disk Usage&lt;/h3&gt;
+            &lt;p style=&quot;color: {disk_color}; font-weight: bold;&quot;&gt;{disk_percent:.1f}%&lt;/p&gt;
+            &lt;p&gt;{service.get_resource_usage.get_disk:.1f} GB&lt;/p&gt;
+        &lt;/div&gt;
+        &quot;&quot;&quot;, unsafe_allow_html=True)
+    
+    # Service management options - logs modal
+    messages = data_manager.get_real_time_log(state.selected_service)
+    
+    modal = Modal(&quot;Real Time Logs&quot;, key=&quot;logs&quot;)
+
+    if st.button(&quot;Show Logs&quot;):
+        modal.open()
+
+    if modal.is_open():
+        with modal.container():
+            if not messages:
+                st.write(f&quot;Waiting for messages with header {state.selected_service}...&quot;)
+            else:
+                # Display all messages in reverse order (newest first)
+                st.code(messages) 
+            if st.button(&quot;Close&quot;):
+                modal.close()
+
+    # Add a refresh button
+    if st.button(&quot;Refresh Data&quot;, key=&quot;refresh_service&quot;):
+        time.sleep(1)  # Small sleep to prevent excessive CPU usage
+        st.rerun()
+    
+    # Force a rerun every few seconds to check for auto-refresh
+    if state.auto_rerun:
+        time.sleep(2)  # Small sleep to prevent excessive CPU usage
+        st.rerun()
+
+# =================================
+# MAIN APP
+# =================================
+
+# Check if data_manager initialization failed
+if data_manager is None:
+    st.error(&quot;Failed to initialize the metrics data manager. Please check your connection and try reloading the page.&quot;)
+    if st.button(&quot;Reload Page&quot;):
+        st.rerun()
+    st.stop()
+
+# Add a title and refresh time
+st.sidebar.title(&quot;Dashboard Controls&quot;)
+try:
+    st.sidebar.markdown(f&quot;Last refresh: {last_refresh.strftime(&#x27;%H:%M:%S&#x27;)}&quot;)
+except Exception as e:
+    st.sidebar.markdown(&quot;Last refresh: Not available&quot;)
+# Add auto-refresh control to sidebar with explanation
+st.sidebar.header(&quot;Auto-Refresh Settings&quot;)
+st.sidebar.info(&quot;Dashboard automatically refreshes every 1 seconds&quot;)
+
+
+# Update all navigation buttons to use experimental_rerun
+if st.sidebar.button(&quot;Cluster Overview&quot;):
+    state.navigate_to_cluster()
+    st.rerun()
+
+if state.view == &quot;node&quot; or state.view == &quot;service&quot;:
+    if st.sidebar.button(&quot;Back to Cluster&quot;):
+        state.navigate_to_cluster()
+        st.rerun()
+
+if state.view == &quot;service&quot;:
+    if st.sidebar.button(f&quot;Back to Node {state.selected_node}&quot;):
+        state.navigate_to_node(state.selected_node)
+        st.rerun()
+
+# Add manual refresh button in sidebar
+if st.sidebar.button(&quot;Manual Refresh&quot;, key=&quot;sidebar_refresh&quot;):
+    if data_manager is not None:
+        data_manager.force_refresh()
+    st.rerun()  # Use experimental_rerun for more reliable refresh
+
+# Render appropriate view based on state
+if state.view == &quot;cluster&quot;:
+    render_cluster_view()
+elif state.view == &quot;node&quot;:
+    render_node_view()
+elif state.view == &quot;service&quot;:
+    render_service_view()
+else:
+    # Default to cluster view if something is wrong
+    state.navigate_to_cluster()
+    st.rerun()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

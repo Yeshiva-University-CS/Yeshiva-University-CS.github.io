@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">General-4020</a> / <a href="../index.html">Video Streaming Platform</a> / <a href="index.html">group-v1</a> / <span>scope.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="scope.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="scope-and-use-cases">Scope and Use Cases</h1>
+<blockquote>
+<p><em>Define the scope of your development and what you will deliver in terms of use cases. List all the use cases you will be supporting. Link to the workflow diagrams when appropriate. Do not forget about error cases, which will include node and service failures and the recovery that is expected.</em></p>
+</blockquote>
+<h2 id="scope">Scope</h2>
+<p>Our API is the same as S3's API thus allowing clients to utilize a standard S3 client to interact with our system.</p>
+<p>We provide two use cases for the client:</p>
+<ul>
+<li>PUT (<strong>Upload</strong> a data object <strong>to</strong> our system)</li>
+<li>GET (<strong>Retrieve</strong> a data object <strong>from</strong> our system)</li>
+</ul>
+<p>Our scope to the larger system is that of a Distributed Object Storage System. We are only meant to provide the storage mechanism for our system's video files.</p>
+<h3 id="error-cases">Error Cases:</h3>
+<p>Nodes may fail, so we utilized replication of data across multiple storage nodes.</p>
+<p>This provided the benefits:</p>
+<ol>
+<li>
+<p>Data durability in case of node/drive failure.</p>
+</li>
+<li>
+<p>Data availability in case of node or network failure.</p>
+</li>
+<li>
+<p>Increased storage capability and scalability.</p>
+</li>
+<li>
+<p>Increased bandwidth and number of concurrent users.</p>
+</li>
+</ol>
+<p>1) Data will not be lost within our system because it will have been replicated amongst multiple storage nodes. If one node goes down then others will replicate its files to other nodes.
+2) Because the data is on multiple nodes it will be available. So when a user wants to GET or PUT and object that would go to a node that is failed, the next node in the hash ring will deal with that request. Also, by utilizing HAProxy to load balance and multiple DataRouter nodes the system is available to handle a multitude of requests from clients at once.
+3) By having the ability to create many nodes to store data we have a system with a lot of scalable storage
+4) By having many DataRouters being load balanced and a scalable storage system we can handle more requests and concurrent users.</p>
+<h3 id="new-nodes">New Nodes:</h3>
+<p>If a new node is added to the system it will be given a hash and join the hash ring at its location on the ring and have files be replicated to it based on if those files' hashes go to that new node.</p>
+<p>This allows for new nodes to be available within the system for GET requests immediately (for the files it would return to the client).</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

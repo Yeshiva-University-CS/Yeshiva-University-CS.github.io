@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">DistributedSecretsVault</a> / <a href="index.html">scripts</a> / <span>dsvclient-cluster-helpers.sh</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">199 lines · 4.9 KB · <a href="dsvclient-cluster-helpers.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env bash
+# Shared helpers for DSVClient-driven cluster integration/load tests.
+set -euo pipefail
+
+ROOT=&quot;$(cd &quot;$(dirname &quot;${BASH_SOURCE[0]}&quot;)/..&quot; &amp;&amp; pwd)&quot;
+REPOS_ROOT=&quot;$(cd &quot;${ROOT}/..&quot; &amp;&amp; pwd)&quot;
+
+DEFAULT_GATEWAY_URL=&quot;http://192.168.8.11&quot;
+BASE_URL=&quot;$DEFAULT_GATEWAY_URL&quot;
+DSV_CLIENT_DIR=&quot;${DSV_CLIENT_DIR:-${REPOS_ROOT}/DSVClient}&quot;
+CLIENT_CLI=&quot;${CLIENT_CLI:-${DSV_CLIENT_DIR}/cli.py}&quot;
+PYTHON_BIN=&quot;${PYTHON_BIN:-python3}&quot;
+RUN_ID=&quot;${RUN_ID:-$(date +%Y%m%d%H%M%S)-${RANDOM}}&quot;
+WORK_DIR=&quot;${WORK_DIR:-${ROOT}/target/dsvclient-k8s-${RUN_ID}}&quot;
+PORT_FORWARD_PID=&quot;&quot;
+
+RED=&#x27;\033[0;31m&#x27;
+GREEN=&#x27;\033[0;32m&#x27;
+YELLOW=&#x27;\033[1;33m&#x27;
+CYAN=&#x27;\033[0;36m&#x27;
+NC=&#x27;\033[0m&#x27;
+
+TOTAL_COUNT=0
+PASS_COUNT=0
+FAIL_COUNT=0
+
+info() {
+    echo -e &quot;${CYAN}==&gt;${NC} $*&quot;
+}
+
+section() {
+    echo &quot;&quot;
+    echo -e &quot;${YELLOW}--- $* ---${NC}&quot;
+}
+
+pass() {
+    TOTAL_COUNT=$((TOTAL_COUNT + 1))
+    PASS_COUNT=$((PASS_COUNT + 1))
+    echo -e &quot;  ${GREEN}[PASS]${NC} [${TOTAL_COUNT}] $*&quot;
+}
+
+fail() {
+    TOTAL_COUNT=$((TOTAL_COUNT + 1))
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+    echo -e &quot;  ${RED}[FAIL]${NC} [${TOTAL_COUNT}] $*&quot;
+}
+
+die() {
+    echo -e &quot;${RED}ERROR:${NC} $*&quot; &gt;&amp;2
+    exit 1
+}
+
+parse_gateway_arg() {
+    if (($# == 0)); then
+        export BASE_URL
+        return
+    fi
+    if (($# == 1)); then
+        BASE_URL=&quot;${1%/}&quot;
+        export BASE_URL
+        return
+    fi
+    if (($# == 2)) &amp;&amp; [[ &quot;$1&quot; == &quot;--url&quot; || &quot;$1&quot; == &quot;-u&quot; ]]; then
+        BASE_URL=&quot;${2%/}&quot;
+        export BASE_URL
+        return
+    fi
+    die &quot;Usage: $(basename &quot;$0&quot;) [gateway-url] or $(basename &quot;$0&quot;) --url &lt;gateway-url&gt;&quot;
+}
+
+require_command() {
+    command -v &quot;$1&quot; &gt;/dev/null 2&gt;&amp;1 || die &quot;Required command not found: $1&quot;
+}
+
+setup_suite() {
+    mkdir -p &quot;$WORK_DIR&quot;
+    require_command curl
+    require_command &quot;$PYTHON_BIN&quot;
+    [[ -f &quot;$CLIENT_CLI&quot; ]] || die &quot;DSVClient CLI not found at ${CLIENT_CLI}. Set DSV_CLIENT_DIR or CLIENT_CLI.&quot;
+    grep -F -- &quot;--all&quot; &quot;$CLIENT_CLI&quot; &gt;/dev/null 2&gt;&amp;1 \
+        || die &quot;DSVClient CLI at ${CLIENT_CLI} does not support &#x27;get &lt;name&gt; --all&#x27; / &#x27;--version&#x27;. Update DSVClient or set DSV_CLIENT_DIR to the newer checkout.&quot;
+
+    info &quot;Using gateway ${BASE_URL}&quot;
+    wait_for_gateway
+}
+
+cleanup_suite() {
+    local status=$?
+    if [[ -n &quot;$PORT_FORWARD_PID&quot; ]]; then
+        kill &quot;$PORT_FORWARD_PID&quot; &gt;/dev/null 2&gt;&amp;1 || true
+        wait &quot;$PORT_FORWARD_PID&quot; &gt;/dev/null 2&gt;&amp;1 || true
+    fi
+    return &quot;$status&quot;
+}
+
+wait_for_gateway() {
+    local timeout=&quot;${GATEWAY_TIMEOUT_SECONDS:-180}&quot;
+    local elapsed=0
+    while ! curl -sf --connect-timeout 2 --max-time 10 &quot;${BASE_URL}/actuator/health&quot; &gt;/dev/null 2&gt;&amp;1; do
+        if (( elapsed &gt;= timeout )); then
+            die &quot;Gateway ${BASE_URL} did not become healthy within ${timeout}s&quot;
+        fi
+        sleep 3
+        elapsed=$((elapsed + 3))
+    done
+}
+
+client_home() {
+    local username=&quot;$1&quot;
+    local home_dir=&quot;${WORK_DIR}/homes/${username}-$$-${RANDOM}&quot;
+    mkdir -p &quot;${home_dir}/.dsv_client&quot;
+    cat &gt; &quot;${home_dir}/.dsv_client/config.json&quot; &lt;&lt;JSON
+{
+  &quot;base_url&quot;: &quot;${BASE_URL}&quot;,
+  &quot;username&quot;: &quot;${username}&quot;
+}
+JSON
+    printf &quot;%s&quot; &quot;$home_dir&quot;
+}
+
+dsvc() {
+    local username=&quot;$1&quot;
+    shift
+    local home_dir
+    home_dir=&quot;$(client_home &quot;$username&quot;)&quot;
+    HOME=&quot;$home_dir&quot; USERPROFILE=&quot;$home_dir&quot; &quot;$PYTHON_BIN&quot; &quot;$CLIENT_CLI&quot; &quot;$@&quot;
+}
+
+unique_name() {
+    local prefix=&quot;${1:-secret}&quot;
+    printf &quot;%s-%s-%s&quot; &quot;$prefix&quot; &quot;$RUN_ID&quot; &quot;$RANDOM&quot;
+}
+
+expect_output_contains() {
+    local output=&quot;$1&quot;
+    local expected=&quot;$2&quot;
+    local label=&quot;$3&quot;
+    if printf &quot;%s&quot; &quot;$output&quot; | grep -Fq -- &quot;$expected&quot;; then
+        pass &quot;$label&quot;
+    else
+        fail &quot;${label} (expected output to contain &#x27;${expected}&#x27;)&quot;
+        printf &quot;    Output: %s\n&quot; &quot;$(printf &quot;%s&quot; &quot;$output&quot; | tr &#x27;\n&#x27; &#x27; &#x27; | cut -c 1-240)&quot;
+    fi
+}
+
+write_status() {
+    local file=&quot;$1&quot;
+    local status=&quot;$2&quot;
+    printf &quot;%s&quot; &quot;$status&quot; &gt; &quot;$file&quot;
+}
+
+count_status() {
+    local dir=&quot;$1&quot;
+    local status=&quot;$2&quot;
+    local count=0
+    local file
+    for file in &quot;$dir&quot;/status-*; do
+        [[ -f &quot;$file&quot; ]] || continue
+        [[ &quot;$(cat &quot;$file&quot;)&quot; == &quot;$status&quot; ]] &amp;&amp; count=$((count + 1))
+    done
+    printf &quot;%s&quot; &quot;$count&quot;
+}
+
+progress_status() {
+    local label=&quot;$1&quot;
+    local dir=&quot;$2&quot;
+    local pattern=&quot;${3:-status-*}&quot;
+    local completed=0
+    local passed=0
+    local failed=0
+    local check=0
+    local file
+    local status
+
+    for file in &quot;$dir&quot;/$pattern; do
+        [[ -f &quot;$file&quot; ]] || continue
+        completed=$((completed + 1))
+        status=&quot;$(cat &quot;$file&quot;)&quot;
+        case &quot;$status&quot; in
+            PASS) passed=$((passed + 1)) ;;
+            FAIL) failed=$((failed + 1)) ;;
+            CHECK) check=$((check + 1)) ;;
+        esac
+    done
+    info &quot;${label}: completed=${completed}, pass=${passed}, fail=${failed}, check=${check}&quot;
+}
+
+print_summary() {
+    echo &quot;&quot;
+    echo -e &quot;${CYAN}Summary${NC}&quot;
+    echo &quot;  total:  ${TOTAL_COUNT}&quot;
+    echo -e &quot;  passed: ${GREEN}${PASS_COUNT}${NC}&quot;
+    if (( FAIL_COUNT &gt; 0 )); then
+        echo -e &quot;  failed: ${RED}${FAIL_COUNT}${NC}&quot;
+        return 1
+    fi
+    echo &quot;  failed: 0&quot;
+    return 0
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

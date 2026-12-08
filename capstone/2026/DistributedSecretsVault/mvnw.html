@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2026 archive</a> / <a href="index.html">DistributedSecretsVault</a> / <span>mvnw</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">295 lines · 11.5 KB · <a href="mvnw">View raw file</a></p>
+            <pre class="code-view"><code>#!/bin/sh
+# ----------------------------------------------------------------------------
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# &quot;License&quot;); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# &quot;AS IS&quot; BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+# ----------------------------------------------------------------------------
+
+# ----------------------------------------------------------------------------
+# Apache Maven Wrapper startup batch script, version 3.3.4
+#
+# Optional ENV vars
+# -----------------
+#   JAVA_HOME - location of a JDK home dir, required when download maven via java source
+#   MVNW_REPOURL - repo url base for downloading maven distribution
+#   MVNW_USERNAME/MVNW_PASSWORD - user and password for downloading maven
+#   MVNW_VERBOSE - true: enable verbose log; debug: trace the mvnw script; others: silence the output
+# ----------------------------------------------------------------------------
+
+set -euf
+[ &quot;${MVNW_VERBOSE-}&quot; != debug ] || set -x
+
+# OS specific support.
+native_path() { printf %s\\n &quot;$1&quot;; }
+case &quot;$(uname)&quot; in
+CYGWIN* | MINGW*)
+  [ -z &quot;${JAVA_HOME-}&quot; ] || JAVA_HOME=&quot;$(cygpath --unix &quot;$JAVA_HOME&quot;)&quot;
+  native_path() { cygpath --path --windows &quot;$1&quot;; }
+  ;;
+esac
+
+# set JAVACMD and JAVACCMD
+set_java_home() {
+  # For Cygwin and MinGW, ensure paths are in Unix format before anything is touched
+  if [ -n &quot;${JAVA_HOME-}&quot; ]; then
+    if [ -x &quot;$JAVA_HOME/jre/sh/java&quot; ]; then
+      # IBM&#x27;s JDK on AIX uses strange locations for the executables
+      JAVACMD=&quot;$JAVA_HOME/jre/sh/java&quot;
+      JAVACCMD=&quot;$JAVA_HOME/jre/sh/javac&quot;
+    else
+      JAVACMD=&quot;$JAVA_HOME/bin/java&quot;
+      JAVACCMD=&quot;$JAVA_HOME/bin/javac&quot;
+
+      if [ ! -x &quot;$JAVACMD&quot; ] || [ ! -x &quot;$JAVACCMD&quot; ]; then
+        echo &quot;The JAVA_HOME environment variable is not defined correctly, so mvnw cannot run.&quot; &gt;&amp;2
+        echo &quot;JAVA_HOME is set to \&quot;$JAVA_HOME\&quot;, but \&quot;\$JAVA_HOME/bin/java\&quot; or \&quot;\$JAVA_HOME/bin/javac\&quot; does not exist.&quot; &gt;&amp;2
+        return 1
+      fi
+    fi
+  else
+    JAVACMD=&quot;$(
+      &#x27;set&#x27; +e
+      &#x27;unset&#x27; -f command 2&gt;/dev/null
+      &#x27;command&#x27; -v java
+    )&quot; || :
+    JAVACCMD=&quot;$(
+      &#x27;set&#x27; +e
+      &#x27;unset&#x27; -f command 2&gt;/dev/null
+      &#x27;command&#x27; -v javac
+    )&quot; || :
+
+    if [ ! -x &quot;${JAVACMD-}&quot; ] || [ ! -x &quot;${JAVACCMD-}&quot; ]; then
+      echo &quot;The java/javac command does not exist in PATH nor is JAVA_HOME set, so mvnw cannot run.&quot; &gt;&amp;2
+      return 1
+    fi
+  fi
+}
+
+# hash string like Java String::hashCode
+hash_string() {
+  str=&quot;${1:-}&quot; h=0
+  while [ -n &quot;$str&quot; ]; do
+    char=&quot;${str%&quot;${str#?}&quot;}&quot;
+    h=$(((h * 31 + $(LC_CTYPE=C printf %d &quot;&#x27;$char&quot;)) % 4294967296))
+    str=&quot;${str#?}&quot;
+  done
+  printf %x\\n $h
+}
+
+verbose() { :; }
+[ &quot;${MVNW_VERBOSE-}&quot; != true ] || verbose() { printf %s\\n &quot;${1-}&quot;; }
+
+die() {
+  printf %s\\n &quot;$1&quot; &gt;&amp;2
+  exit 1
+}
+
+trim() {
+  # MWRAPPER-139:
+  #   Trims trailing and leading whitespace, carriage returns, tabs, and linefeeds.
+  #   Needed for removing poorly interpreted newline sequences when running in more
+  #   exotic environments such as mingw bash on Windows.
+  printf &quot;%s&quot; &quot;${1}&quot; | tr -d &#x27;[:space:]&#x27;
+}
+
+scriptDir=&quot;$(dirname &quot;$0&quot;)&quot;
+scriptName=&quot;$(basename &quot;$0&quot;)&quot;
+
+# parse distributionUrl and optional distributionSha256Sum, requires .mvn/wrapper/maven-wrapper.properties
+while IFS=&quot;=&quot; read -r key value; do
+  case &quot;${key-}&quot; in
+  distributionUrl) distributionUrl=$(trim &quot;${value-}&quot;) ;;
+  distributionSha256Sum) distributionSha256Sum=$(trim &quot;${value-}&quot;) ;;
+  esac
+done &lt;&quot;$scriptDir/.mvn/wrapper/maven-wrapper.properties&quot;
+[ -n &quot;${distributionUrl-}&quot; ] || die &quot;cannot read distributionUrl property in $scriptDir/.mvn/wrapper/maven-wrapper.properties&quot;
+
+case &quot;${distributionUrl##*/}&quot; in
+maven-mvnd-*bin.*)
+  MVN_CMD=mvnd.sh _MVNW_REPO_PATTERN=/maven/mvnd/
+  case &quot;${PROCESSOR_ARCHITECTURE-}${PROCESSOR_ARCHITEW6432-}:$(uname -a)&quot; in
+  *AMD64:CYGWIN* | *AMD64:MINGW*) distributionPlatform=windows-amd64 ;;
+  :Darwin*x86_64) distributionPlatform=darwin-amd64 ;;
+  :Darwin*arm64) distributionPlatform=darwin-aarch64 ;;
+  :Linux*x86_64*) distributionPlatform=linux-amd64 ;;
+  *)
+    echo &quot;Cannot detect native platform for mvnd on $(uname)-$(uname -m), use pure java version&quot; &gt;&amp;2
+    distributionPlatform=linux-amd64
+    ;;
+  esac
+  distributionUrl=&quot;${distributionUrl%-bin.*}-$distributionPlatform.zip&quot;
+  ;;
+maven-mvnd-*) MVN_CMD=mvnd.sh _MVNW_REPO_PATTERN=/maven/mvnd/ ;;
+*) MVN_CMD=&quot;mvn${scriptName#mvnw}&quot; _MVNW_REPO_PATTERN=/org/apache/maven/ ;;
+esac
+
+# apply MVNW_REPOURL and calculate MAVEN_HOME
+# maven home pattern: ~/.m2/wrapper/dists/{apache-maven-&lt;version&gt;,maven-mvnd-&lt;version&gt;-&lt;platform&gt;}/&lt;hash&gt;
+[ -z &quot;${MVNW_REPOURL-}&quot; ] || distributionUrl=&quot;$MVNW_REPOURL$_MVNW_REPO_PATTERN${distributionUrl#*&quot;$_MVNW_REPO_PATTERN&quot;}&quot;
+distributionUrlName=&quot;${distributionUrl##*/}&quot;
+distributionUrlNameMain=&quot;${distributionUrlName%.*}&quot;
+distributionUrlNameMain=&quot;${distributionUrlNameMain%-bin}&quot;
+MAVEN_USER_HOME=&quot;${MAVEN_USER_HOME:-${HOME}/.m2}&quot;
+MAVEN_HOME=&quot;${MAVEN_USER_HOME}/wrapper/dists/${distributionUrlNameMain-}/$(hash_string &quot;$distributionUrl&quot;)&quot;
+
+exec_maven() {
+  unset MVNW_VERBOSE MVNW_USERNAME MVNW_PASSWORD MVNW_REPOURL || :
+  exec &quot;$MAVEN_HOME/bin/$MVN_CMD&quot; &quot;$@&quot; || die &quot;cannot exec $MAVEN_HOME/bin/$MVN_CMD&quot;
+}
+
+if [ -d &quot;$MAVEN_HOME&quot; ]; then
+  verbose &quot;found existing MAVEN_HOME at $MAVEN_HOME&quot;
+  exec_maven &quot;$@&quot;
+fi
+
+case &quot;${distributionUrl-}&quot; in
+*?-bin.zip | *?maven-mvnd-?*-?*.zip) ;;
+*) die &quot;distributionUrl is not valid, must match *-bin.zip or maven-mvnd-*.zip, but found &#x27;${distributionUrl-}&#x27;&quot; ;;
+esac
+
+# prepare tmp dir
+if TMP_DOWNLOAD_DIR=&quot;$(mktemp -d)&quot; &amp;&amp; [ -d &quot;$TMP_DOWNLOAD_DIR&quot; ]; then
+  clean() { rm -rf -- &quot;$TMP_DOWNLOAD_DIR&quot;; }
+  trap clean HUP INT TERM EXIT
+else
+  die &quot;cannot create temp dir&quot;
+fi
+
+mkdir -p -- &quot;${MAVEN_HOME%/*}&quot;
+
+# Download and Install Apache Maven
+verbose &quot;Couldn&#x27;t find MAVEN_HOME, downloading and installing it ...&quot;
+verbose &quot;Downloading from: $distributionUrl&quot;
+verbose &quot;Downloading to: $TMP_DOWNLOAD_DIR/$distributionUrlName&quot;
+
+# select .zip or .tar.gz
+if ! command -v unzip &gt;/dev/null; then
+  distributionUrl=&quot;${distributionUrl%.zip}.tar.gz&quot;
+  distributionUrlName=&quot;${distributionUrl##*/}&quot;
+fi
+
+# verbose opt
+__MVNW_QUIET_WGET=--quiet __MVNW_QUIET_CURL=--silent __MVNW_QUIET_UNZIP=-q __MVNW_QUIET_TAR=&#x27;&#x27;
+[ &quot;${MVNW_VERBOSE-}&quot; != true ] || __MVNW_QUIET_WGET=&#x27;&#x27; __MVNW_QUIET_CURL=&#x27;&#x27; __MVNW_QUIET_UNZIP=&#x27;&#x27; __MVNW_QUIET_TAR=v
+
+# normalize http auth
+case &quot;${MVNW_PASSWORD:+has-password}&quot; in
+&#x27;&#x27;) MVNW_USERNAME=&#x27;&#x27; MVNW_PASSWORD=&#x27;&#x27; ;;
+has-password) [ -n &quot;${MVNW_USERNAME-}&quot; ] || MVNW_USERNAME=&#x27;&#x27; MVNW_PASSWORD=&#x27;&#x27; ;;
+esac
+
+if [ -z &quot;${MVNW_USERNAME-}&quot; ] &amp;&amp; command -v wget &gt;/dev/null; then
+  verbose &quot;Found wget ... using wget&quot;
+  wget ${__MVNW_QUIET_WGET:+&quot;$__MVNW_QUIET_WGET&quot;} &quot;$distributionUrl&quot; -O &quot;$TMP_DOWNLOAD_DIR/$distributionUrlName&quot; || die &quot;wget: Failed to fetch $distributionUrl&quot;
+elif [ -z &quot;${MVNW_USERNAME-}&quot; ] &amp;&amp; command -v curl &gt;/dev/null; then
+  verbose &quot;Found curl ... using curl&quot;
+  curl ${__MVNW_QUIET_CURL:+&quot;$__MVNW_QUIET_CURL&quot;} -f -L -o &quot;$TMP_DOWNLOAD_DIR/$distributionUrlName&quot; &quot;$distributionUrl&quot; || die &quot;curl: Failed to fetch $distributionUrl&quot;
+elif set_java_home; then
+  verbose &quot;Falling back to use Java to download&quot;
+  javaSource=&quot;$TMP_DOWNLOAD_DIR/Downloader.java&quot;
+  targetZip=&quot;$TMP_DOWNLOAD_DIR/$distributionUrlName&quot;
+  cat &gt;&quot;$javaSource&quot; &lt;&lt;-END
+	public class Downloader extends java.net.Authenticator
+	{
+	  protected java.net.PasswordAuthentication getPasswordAuthentication()
+	  {
+	    return new java.net.PasswordAuthentication( System.getenv( &quot;MVNW_USERNAME&quot; ), System.getenv( &quot;MVNW_PASSWORD&quot; ).toCharArray() );
+	  }
+	  public static void main( String[] args ) throws Exception
+	  {
+	    setDefault( new Downloader() );
+	    java.nio.file.Files.copy( java.net.URI.create( args[0] ).toURL().openStream(), java.nio.file.Paths.get( args[1] ).toAbsolutePath().normalize() );
+	  }
+	}
+	END
+  # For Cygwin/MinGW, switch paths to Windows format before running javac and java
+  verbose &quot; - Compiling Downloader.java ...&quot;
+  &quot;$(native_path &quot;$JAVACCMD&quot;)&quot; &quot;$(native_path &quot;$javaSource&quot;)&quot; || die &quot;Failed to compile Downloader.java&quot;
+  verbose &quot; - Running Downloader.java ...&quot;
+  &quot;$(native_path &quot;$JAVACMD&quot;)&quot; -cp &quot;$(native_path &quot;$TMP_DOWNLOAD_DIR&quot;)&quot; Downloader &quot;$distributionUrl&quot; &quot;$(native_path &quot;$targetZip&quot;)&quot;
+fi
+
+# If specified, validate the SHA-256 sum of the Maven distribution zip file
+if [ -n &quot;${distributionSha256Sum-}&quot; ]; then
+  distributionSha256Result=false
+  if [ &quot;$MVN_CMD&quot; = mvnd.sh ]; then
+    echo &quot;Checksum validation is not supported for maven-mvnd.&quot; &gt;&amp;2
+    echo &quot;Please disable validation by removing &#x27;distributionSha256Sum&#x27; from your maven-wrapper.properties.&quot; &gt;&amp;2
+    exit 1
+  elif command -v sha256sum &gt;/dev/null; then
+    if echo &quot;$distributionSha256Sum  $TMP_DOWNLOAD_DIR/$distributionUrlName&quot; | sha256sum -c - &gt;/dev/null 2&gt;&amp;1; then
+      distributionSha256Result=true
+    fi
+  elif command -v shasum &gt;/dev/null; then
+    if echo &quot;$distributionSha256Sum  $TMP_DOWNLOAD_DIR/$distributionUrlName&quot; | shasum -a 256 -c &gt;/dev/null 2&gt;&amp;1; then
+      distributionSha256Result=true
+    fi
+  else
+    echo &quot;Checksum validation was requested but neither &#x27;sha256sum&#x27; or &#x27;shasum&#x27; are available.&quot; &gt;&amp;2
+    echo &quot;Please install either command, or disable validation by removing &#x27;distributionSha256Sum&#x27; from your maven-wrapper.properties.&quot; &gt;&amp;2
+    exit 1
+  fi
+  if [ $distributionSha256Result = false ]; then
+    echo &quot;Error: Failed to validate Maven distribution SHA-256, your Maven distribution might be compromised.&quot; &gt;&amp;2
+    echo &quot;If you updated your Maven version, you need to update the specified distributionSha256Sum property.&quot; &gt;&amp;2
+    exit 1
+  fi
+fi
+
+# unzip and move
+if command -v unzip &gt;/dev/null; then
+  unzip ${__MVNW_QUIET_UNZIP:+&quot;$__MVNW_QUIET_UNZIP&quot;} &quot;$TMP_DOWNLOAD_DIR/$distributionUrlName&quot; -d &quot;$TMP_DOWNLOAD_DIR&quot; || die &quot;failed to unzip&quot;
+else
+  tar xzf${__MVNW_QUIET_TAR:+&quot;$__MVNW_QUIET_TAR&quot;} &quot;$TMP_DOWNLOAD_DIR/$distributionUrlName&quot; -C &quot;$TMP_DOWNLOAD_DIR&quot; || die &quot;failed to untar&quot;
+fi
+
+# Find the actual extracted directory name (handles snapshots where filename != directory name)
+actualDistributionDir=&quot;&quot;
+
+# First try the expected directory name (for regular distributions)
+if [ -d &quot;$TMP_DOWNLOAD_DIR/$distributionUrlNameMain&quot; ]; then
+  if [ -f &quot;$TMP_DOWNLOAD_DIR/$distributionUrlNameMain/bin/$MVN_CMD&quot; ]; then
+    actualDistributionDir=&quot;$distributionUrlNameMain&quot;
+  fi
+fi
+
+# If not found, search for any directory with the Maven executable (for snapshots)
+if [ -z &quot;$actualDistributionDir&quot; ]; then
+  # enable globbing to iterate over items
+  set +f
+  for dir in &quot;$TMP_DOWNLOAD_DIR&quot;/*; do
+    if [ -d &quot;$dir&quot; ]; then
+      if [ -f &quot;$dir/bin/$MVN_CMD&quot; ]; then
+        actualDistributionDir=&quot;$(basename &quot;$dir&quot;)&quot;
+        break
+      fi
+    fi
+  done
+  set -f
+fi
+
+if [ -z &quot;$actualDistributionDir&quot; ]; then
+  verbose &quot;Contents of $TMP_DOWNLOAD_DIR:&quot;
+  verbose &quot;$(ls -la &quot;$TMP_DOWNLOAD_DIR&quot;)&quot;
+  die &quot;Could not find Maven distribution directory in extracted archive&quot;
+fi
+
+verbose &quot;Found extracted Maven distribution directory: $actualDistributionDir&quot;
+printf %s\\n &quot;$distributionUrl&quot; &gt;&quot;$TMP_DOWNLOAD_DIR/$actualDistributionDir/mvnw.url&quot;
+mv -- &quot;$TMP_DOWNLOAD_DIR/$actualDistributionDir&quot; &quot;$MAVEN_HOME&quot; || [ -d &quot;$MAVEN_HOME&quot; ] || die &quot;fail to move MAVEN_HOME&quot;
+
+clean || :
+exec_maven &quot;$@&quot;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

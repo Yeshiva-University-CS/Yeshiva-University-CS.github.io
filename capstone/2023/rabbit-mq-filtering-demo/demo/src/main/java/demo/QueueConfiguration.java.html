@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>rabbit-mq-filtering-demo · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/rabbit-mq-filtering-demo from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="rabbit-mq-filtering-demo · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/rabbit-mq-filtering-demo from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../index.html">
+                    <img src="../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../index.html">2023 archive</a> / <a href="../../../../../index.html">rabbit-mq-filtering-demo</a> / <a href="../../../../index.html">demo</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">main</a> / <a href="../index.html">java</a> / <a href="index.html">demo</a> / <span>QueueConfiguration.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/rabbit-mq-filtering-demo</code>, commit <code>2c5e5f4aa2bc</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">64 lines · 2.5 KB · <a href="QueueConfiguration.java">View raw file</a></p>
+            <pre class="code-view"><code>package demo;
+
+import java.util.HashMap;
+import java.util.Map;
+
+import com.rabbitmq.client.ConnectionFactory;
+import com.rabbitmq.client.Connection;
+import com.rabbitmq.client.BuiltinExchangeType;
+import com.rabbitmq.client.Channel;
+
+/**
+ * @author Shai Vadnai
+ * @date 2023-02-20
+ * 
+ * @description
+ *              This class will create two queues (default_queue1 and
+ *              default_queue2) and bind them to a header exchange
+ *              (default_exchange).
+ *              It will then sleep 25 seconds and unbind default_queue1 from the
+ *              exchange and rebind with a new header -- this will cause the consumer of said queue to stop
+ *              receiving messages with the old header.
+ */
+
+public class QueueConfiguration {
+    public final static String EXCHANGE_NAME = &quot;default_exchange&quot;;
+    public final static String QUEUE_NAME1 = &quot;default_queue1&quot;;
+    public final static String QUEUE_NAME2 = &quot;default_queue2&quot;;
+
+    public static void main(String[] args) throws Exception {
+
+        ConnectionFactory factory = new ConnectionFactory();
+        factory.setHost(&quot;localhost&quot;);
+        try (Connection connection = factory.newConnection();
+                Channel channel = connection.createChannel()) {
+
+            Map&lt;String, Object&gt; exchangeConfig1 = new HashMap&lt;String, Object&gt;();
+            exchangeConfig1.put(&quot;1&quot;, &quot;1&quot;);
+            exchangeConfig1.put(&quot;2&quot;, &quot;2&quot;);
+            exchangeConfig1.put(&quot;x-match&quot;, &quot;any&quot;);
+
+            Map&lt;String, Object&gt; exchangeConfig2 = new HashMap&lt;String, Object&gt;();
+            exchangeConfig2.put(&quot;2&quot;, &quot;2&quot;);
+            
+
+            // Create two queues + exchange and bind them to the exchange with the same headers (1,2 so all messages go to both queues)
+            channel.queueDeclare(QUEUE_NAME1, false, false, false, null);
+            channel.queueDeclare(QUEUE_NAME2, false, false, false, null);
+
+            channel.exchangeDeclare(EXCHANGE_NAME, BuiltinExchangeType.HEADERS, false, false, null);
+
+            channel.queueBind(QUEUE_NAME1, EXCHANGE_NAME, &quot;&quot;, exchangeConfig1);
+            channel.queueBind(QUEUE_NAME2, EXCHANGE_NAME, &quot;&quot;, exchangeConfig1);
+
+
+            //sleep 25 seconds and unbind queue1 from the exchange and rebind with only one of the headers (2) -- Q1 will only receive odd number messages
+            Thread.sleep(25000);
+
+            channel.queueUnbind(QUEUE_NAME1, EXCHANGE_NAME, &quot;&quot;, exchangeConfig1);
+            channel.queueBind(QUEUE_NAME1, EXCHANGE_NAME, &quot;&quot;, exchangeConfig2);
+
+        }
+    }
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../main.js"></script>
+</body>
+
+</html>

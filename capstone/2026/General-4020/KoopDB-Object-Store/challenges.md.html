@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">KoopDB-Object-Store</a> / <span>challenges.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="challenges.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="distributed-system-rationale">Distributed System Rationale</h1>
+<h2 id="scalability">Scalability</h2>
+<p>Storing all data on a single node is problematic; utilizing additional machines provides more storage capacity.</p>
+<p>Fixed partitions, or virtual nodes, allow data to be split across nodes when adding capacity, avoiding the need to repartition everything when adding nodes.</p>
+<h2 id="durability">Durability</h2>
+<p>Relying on a single node risks complete data loss if that node experiences a failure.</p>
+<p>The system addresses this durability concern through erasure coding.</p>
+<p>Kafka ensures durable message delivery to storage nodes</p>
+<p>Storage nodes store metadata in persistent RocksDB databases which is durable to failures</p>
+<h2 id="throughput">Throughput</h2>
+<p>Separating writers and readers from the storage nodes allows the system to scale its IO capabilities.</p>
+<p>Utilizing multiple nodes significantly increases overall throughput.</p>
+<p>This throughput increase aligns with the benefits of system scalability.</p>
+<h1 id="distributed-system-challenges-solutions">Distributed System Challenges &amp; Solutions</h1>
+<h2 id="fault-tolerance">Fault Tolerance</h2>
+<ul>
+<li><strong>Challenge:</strong> Distributing data across nodes means the system must handle individual node failures.</li>
+<li><strong>Solution:</strong> Erasure coding + asynchronous repair allows the system to tolerate a specified number (<code>k</code>) of node failures.</li>
+<li><strong>Benefit:</strong> Erasure coding saves space compared to standard redundant data replication.</li>
+<li>Control plane (etcd, redis, kafka) run as clusters which are fault tolerant</li>
+</ul>
+<h2 id="recovery-retries">Recovery &amp; Retries</h2>
+<ul>
+<li>When a node returns online, it initiates a repair procedure utilizing durable message delivery via Kafka.</li>
+<li>If an internal write or delete operation fails, the system retries the operation internally.</li>
+<li>If the gateway goes down, the client handles the retry from the S3 side.</li>
+</ul>
+<h3 id="asynchronous-repair-concurrency-resilience">Asynchronous Repair Concurrency &amp; Resilience</h3>
+<ul>
+<li><strong>Challenge:</strong> Node repairs must survive node restarts, avoid duplicating effort for the same object, and avoid interfering with ongoing live client writes.</li>
+<li><strong>Solution:</strong> Repairs are enqueued into a persistent <code>RocksDbRepairQueue</code>. This queue automatically deduplicates overlapping repair requests for the same blob, keeping only the highest sequence offset. A pool of virtual threads (<code>RepairWorkerPool</code>) polls this queue but explicitly defers any repairs for keys that are actively being written to (checked via a <code>WriteTracker</code>). </li>
+<li><strong>Benefit:</strong> If a storage node crashes, no distinct recovery phase is needed—the poller simply resumes processing the persistent queue on startup. Concurrent writes are protected from being overwritten by stale background repairs.</li>
+</ul>
+<h3 id="offline-nodes">Offline Nodes</h3>
+<ul>
+<li>The system is fault-tolerant and continues to operate even if nodes are missing.</li>
+<li>Returning nodes can retrieve missed operations from Kafka or other nodes.</li>
+</ul>
+<h3 id="discovery-cache-for-dead-storage-nodes">Discovery Cache for Dead Storage Nodes</h3>
+<ul>
+<li><strong>Challenge:</strong> Without health awareness, every QP request paid the full per-request HTTP timeout (today: a 10 s connect timeout on the data-path <code>HttpClient</code>) for each unreachable storage node. One dead node added the full connect-timeout cost to every GET/PUT; three dead nodes (still within fault tolerance) compounded that delay, inflating sub-second requests into multi-second ones.</li>
+<li><strong>Sub-challenge — stale health cache:</strong> A cached "DOWN" marking can become wrong: the node may have recovered, or a transient network blip may have falsely marked a healthy node as down. A naive hard-exclusion cache would prevent recovery indefinitely (false negative) or shed load unnecessarily (false positive).</li>
+<li><strong>Solution:</strong> Each QP runs a <a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/processor/NodeHealthTracker.java.html"><code>NodeHealthTracker</code></a> (state machine: <code>HEALTHY → SUSPECT → DOWN</code>) fed by both a periodic <a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/processor/NodeHealthProbe.java.html"><code>NodeHealthProbe</code></a> (5 s interval, <code>GET /health</code>) and outcomes of real data-path requests. Data-path operations <strong>skip</strong> DOWN nodes — the exclusion is unconditional, but the cache is advisory only: it never reduces quorum requirements. If too few healthy nodes remain to meet quorum, the operation fails fast rather than contacting nodes the tracker has written off. A DOWN-marked node returns to service only when the background probe re-detects it, or when a later data-path request to it succeeds — any successful response immediately promotes it back to <code>HEALTHY</code> (opportunistic recovery).</li>
+<li><strong>Benefit:</strong> Dead-node latency drops to sub-second on the fast path, the quorum denominator is never reduced, and the cache self-heals against both false positives (probe re-detects recovery) and false negatives (data-path successes override stale DOWN markings).</li>
+</ul>
+<h2 id="write-consistency">Write Consistency</h2>
+<ul>
+<li><strong>Challenge:</strong> Ensuring shards are successfully written to a write quorum of nodes.</li>
+<li><strong>Solution:</strong> The system uses a <strong>two-stage write</strong> (not XA-style two-phase commit — there is no prepare/abort vote). Shards are first streamed to the storage nodes; once a write quorum of shard ACKs is received, a single ordered commit message is dispatched via Kafka and storage nodes apply the corresponding RocksDB write when they consume it.</li>
+</ul>
+<h2 id="putdelete-ordering">PUT/DELETE Ordering</h2>
+<ul>
+<li><strong>Challenge:</strong> Concurrent writes, such as two PUTs to the same key, can lead to inconsistent states if storage nodes apply them in different orders.</li>
+<li><strong>Solution:</strong> Kafka sequencing (same topic and partition) assigns a sequence number for each operation within a data partition.</li>
+<li><strong>Benefit:</strong> Regardless of arrival time, nodes know how requests compare to one another, allowing the system to logically resolve the latest commit.</li>
+</ul>
+<h2 id="read-consistency-version-conflicts">Read Consistency &amp; Version Conflicts</h2>
+<ul>
+<li><strong>Challenge:</strong> Different nodes may return conflicting versions of data during a read.</li>
+<li><strong>Solution:</strong> The QP selects the <strong>maximum readable version</strong> reported across responding storage nodes and reconstructs from the shards at that version.</li>
+</ul>
+<h3 id="handling-stale-data">Handling Stale Data</h3>
+<ul>
+<li>If the chosen max version has fewer than <code>m</code> shards available (so Reed-Solomon cannot reconstruct from it), the QP falls back to an older version via <code>reconstructFromOlderVersion</code> instead of failing.</li>
+<li>A latest-version tombstone short-circuits to <code>404 NoSuchKey</code>; an outright reconstruction failure surfaces as <code>500 InternalError</code>.</li>
+</ul>
+<h2 id="garbage-collection-watermarks">Garbage Collection &amp; Watermarks</h2>
+<ul>
+<li>Storage nodes gossip about their per-partition cursors and active reads; the resulting <strong>gossip-derived watermark</strong> (not a formal consensus protocol) tells each node which versions are safe to physically reap.</li>
+</ul>
+<h3 id="clock-drift-stale-peers-in-gossip">Clock Drift &amp; Stale Peers in Gossip</h3>
+<ul>
+<li><strong>Challenge:</strong> Wall-clock drift between nodes makes absolute timestamps unreliable for staleness checks. Furthermore, if a node goes offline, its last gossiped state could permanently stall the global watermark.</li>
+<li><strong>Solution:</strong> The system uses <strong>receiver-side clock timestamping</strong>. When a node receives a gossip message, it records the update against its <em>own</em> clock, ignoring the sender's absolute timestamp. If a peer hasn't been heard from within a strict staleness window, it is excluded from the global minimum calculation. </li>
+</ul>
+<h3 id="hung-reads-watermark-pinning">Hung Reads (Watermark Pinning)</h3>
+<ul>
+<li><strong>Challenge:</strong> If a client disconnects unexpectedly or a server-side bug bypasses a close procedure during a GET request, the active read handle might never close. This permanently pins the partition's minimum active sequence number, blocking the garbage collector from reclaiming old versions.</li>
+<li><strong>Solution:</strong> The <code>ActiveReadTracker</code> enforces <strong>TTL leases</strong> for active reads. A background pruner sweeps the tracker and forcibly evicts any read handle older than a configured maximum lease duration, decrementing the reference count and allowing the GC watermark to safely advance.</li>
+</ul>
+<h2 id="data-version-overload">Data Version Overload</h2>
+<ul>
+<li><strong>Challenge:</strong> Versioning can result in stale object versions consuming too much space over time.</li>
+<li><strong>Solution:</strong> Nodes gossip to determine the lowest version level still actively in use.</li>
+<li><strong>Cleanup:</strong> Any node possessing a version lower than the active baseline deletes that data.</li>
+</ul>
+<h2 id="physical-disk-consistency-crash-resilience">Physical Disk Consistency (Crash Resilience)</h2>
+<ul>
+<li><strong>Challenge:</strong> Deleting a physical blob from the filesystem and removing its metadata from the database are separate operations. If a storage node crashes exactly between committing the metadata deletion and unlinking the physical file, the untracked file will permanently consume disk space (a storage leak).</li>
+<li><strong>Solution:</strong> The system decouples physical deletion from metadata cleanup. Deletions are logged to a durable <code>pending_deletes</code> queue in RocksDB in the exact same transaction as the metadata removal. A background <code>BlobDeletionWorker</code> asynchronously drains this queue and issues the <code>Files.deleteIfExists</code> calls. </li>
+<li><strong>Benefit:</strong> If the node crashes, the pending-deletion entry survives in RocksDB and is re-processed on startup, guaranteeing that no untracked blobs accumulate on disk.</li>
+</ul>
+<h2 id="multi-stage-operation-consistency-multipart-uploads">Multi-Stage Operation Consistency (Multipart Uploads)</h2>
+<ul>
+<li><strong>Challenge:</strong> Multi-part uploads introduce severe concurrency and synchronization risks (e.g., race conditions between concurrent part uploads, completion calls, and aborts) and pose a massive I/O penalty if large files must be physically assembled upon completion.</li>
+<li><strong>Solution (Concurrency Control):</strong> The system enforces strict state machine transitions (<code>ACTIVE</code> → <code>COMPLETING</code> / <code>ABORTING</code>) using a Redis cache. Part uploads require an <strong>atomic reservation</strong> (<code>setAddIfAbsent</code>) in the cache's part set before any data is streamed to storage nodes. If an upload is concurrently aborted or completing, the reservation fails instantly, and any orphaned shards are rolled back. </li>
+<li><strong>Solution (Read-Time Reconstruction):</strong> To eliminate the I/O bottleneck of assembling files on write, the <code>completeMultipartUpload</code> process never materializes the full object. Instead, it dispatches a <strong>manifest</strong> (via the two-phase <code>CommitCoordinator</code> and Kafka) listing the individual part keys. The erasure-coded shards remain distributed; the system dynamically fetches, reconstructs, and concatenates the parts on the fly during a client GET request.</li>
+<li><strong>Solution (Namespace Isolation):</strong> To prevent multipart chunk keys from colliding with user-defined keys on the storage nodes, individual part shards are written utilizing a protected, non-user-controllable namespace format (<code>__mpu__:{bucket}:{key}:{uploadId}:{partNumber}</code>).</li>
+</ul>
+<h2 id="bucket-item-consistency">Bucket Item Consistency</h2>
+<ul>
+<li><strong>Challenge:</strong> Storage nodes commit in order, but not always simultaneously, so the per-node view of a bucket can diverge briefly.</li>
+<li><strong>Solution:</strong> Bucket listings are served per-partition from a single healthy storage node — <a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/processor/StorageWorker.java.html"><code>fetchListFromAnyNode</code></a> walks the healthy node list and returns the first successful response. Because every mutation is Kafka-sequenced and each storage node converges on the same per-partition log, any node that has caught up gives the same answer; the eventual-consistency window during a divergence is bounded by Kafka consumer lag rather than reconciled per-item across replicas.</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

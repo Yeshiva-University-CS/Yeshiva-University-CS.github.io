@@ -1,0 +1,44 @@
+services:
+  pod-manager:
+    image: shulman33/pm:unstable
+    pull_policy: always
+    restart: unless-stopped
+    container_name: pod-manager
+    ports:
+      - "8000:8000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - pm_db_data:/db
+      - /Users/samshulman/Coding/My-Software-Projects/PodManager:/code
+    develop:
+      watch:
+        - path: /Users/samshulman/Coding/My-Software-Projects/PodManager
+          target: /code
+          action: sync+restart
+          
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"  # AMQP protocol port
+      - "15672:15672"  # Management UI port
+    environment:
+      - RABBITMQ_DEFAULT_USER=guest
+      - RABBITMQ_DEFAULT_PASS=REDACTED
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    restart: unless-stopped
+  
+  api-gateway:
+    image: shulman33/mock-gateway:latest
+    container_name: api-gateway
+    pull_policy: always
+    restart: always
+    ports:
+      - "8018:8018"
+    depends_on:
+      - rabbitmq
+
+volumes:
+  pm_db_data:
+  rabbitmq_data:

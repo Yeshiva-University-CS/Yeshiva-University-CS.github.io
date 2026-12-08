@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>T1-test · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/T1-test from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="T1-test · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/T1-test from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2024 archive</a> / <a href="index.html">T1-test</a> / <span>scope.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/T1-test</code>, commit <code>b3e86029b37d</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="scope.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="scope">Scope</h1>
+<p>We provide the key client facing elements to our distributed trading system. We enable new user registration and provide real-time updates to holdings, prices, and various other metrics. Our system is distributed and resilient.</p>
+<p>Clients view the data as a table, with each row representing the client's holdings of a particular stock.</p>
+<h2 id="scenarios">Scenarios</h2>
+<p>Scenario: User registers for the application</p>
+<ul>
+<li>Given the user is on the webpage</li>
+<li>And has never registered for the application before</li>
+<li>When the user inputs a clientId and initial balance</li>
+<li>And clicks the register button</li>
+<li>Then the user should see a confirmation message</li>
+</ul>
+<p>Scenario: User registers for the application</p>
+<ul>
+<li>Given the user is on the webpage</li>
+<li>And has already registered for the application before</li>
+<li>When the user inputs a clientId and initial balance</li>
+<li>And clicks the register button</li>
+<li>Then the user should see a rejection message</li>
+</ul>
+<p>Scenario: User views their portfolio</p>
+<ul>
+<li>Given the user has made a trade before</li>
+<li>When the user supplies their clientId</li>
+<li>Then the user should see a table of their holdings and various associated metrics</li>
+</ul>
+<h3 id="error-cases">Error Cases</h3>
+<p>Scenario: Client disconnects from Portfolio node</p>
+<ul>
+<li>Given the user is connected to a node</li>
+<li>And is receiving streaming updates</li>
+<li>When the client is disconnected</li>
+<li>Then the client will be reconnected to a new node</li>
+</ul>
+<p>Scenario: Load Balancer leader disconnects</p>
+<ul>
+<li>Given other servers are connected to the cluster</li>
+<li>And a majority of servers are available</li>
+<li>When the leader disconnects</li>
+<li>Then another server will see that the leader's ephemeral node disappeared</li>
+</ul>
+<p>Scenario: Portfolio node's load breaches threshold</p>
+<ul>
+<li>Given a server is responding to many clients</li>
+<li>Or streaming updates for a large number of stocks</li>
+<li>When the node's load breaches 90%</li>
+<li>Then the node will notify the SLB leader</li>
+<li>And the leader will trigger a new server</li>
+<li>And the overloaded server will kick off the largest resource consumer</li>
+<li>And the overloaded server will notify the LB leader of its new available capacity</li>
+</ul>
+<h2 id="service-design">Service Design</h2>
+<ul>
+<li>Smart Load Balancer</li>
+<li>The SLB is comprised of a cluster of nodes, of which the leader forwards client requests to available server nodes</li>
+<li>The cluster allows for high availability and resilience</li>
+<li>The cluster uses ZooKeeper to take care of leader election, consistency, and membership</li>
+<li>The leader also forwards registration requests to @T2's transaction service</li>
+<li>In case a server is overloaded, the leader will notify a listening process that it should join the cluster to service clients</li>
+<li>Client Portfolio Service</li>
+<li>Each node maintains client connections, streaming price and portfolio updates to the connected clients</li>
+<li>Each node notifies the SLB leader of its available resources, similar to the <a href="https://mesos.apache.org/documentation/latest/architecture/">Mesos resource allocation algorithm</a></li>
+<li>When a node receives its first client conenction, it retrieves subscribes for all client updates from the Kafka Transaction Topic<ul>
+<li>It then retreives the client's holdings from the Client Portfolio MongoDB table</li>
+<li>In case of conflict, the Kafka information is followed</li>
+<li>It then retrieves the most recent prices for the new stocks from the Stock Price Service</li>
+<li>It then combines the data and returns it to the client</li>
+<li>It then streams future updates to the client, via Server-Side Events</li>
+</ul>
+</li>
+<li>Stock Price Service</li>
+<li>Serves as a cache for most recent prices</li>
+<li>Kafka</li>
+<li>Trade Topic</li>
+<li>Price Topic</li>
+<li>MongoDB</li>
+<li>@T2 maintains a table which serves as the persistent record of client holdings</li>
+<li>We connect the table to a Kafka topic via <a href="https://www.mongodb.com/basics/change-streams">Change Streams</a></li>
+</ul>
+<h4 id="questions">Questions</h4>
+<ul>
+<li>When a new LB node is elected, how are requests routed to the new server?</li>
+<li>How can CPS nodes subscribe and unsubscribe on a per price basis?</li>
+<li>Ditto for per consumer basis</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

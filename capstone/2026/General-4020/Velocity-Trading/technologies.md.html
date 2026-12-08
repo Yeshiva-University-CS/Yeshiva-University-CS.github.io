@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Velocity-Trading</a> / <span>technologies.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="technologies.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="technologies">Technologies</h1>
+<h2 id="hazelcast"><a href="https://hazelcast.com">Hazelcast</a></h2>
+<p>Embedded in every JVM as the distributed in-memory data grid. Each service-tier IMap (<code>positions</code>, <code>fills</code>, <code>quotes</code>, <code>external-orders</code>, <code>reservations</code>) is backed by a JPA-based <code>MapStore</code> so reads load from PostgreSQL on miss and writes flush synchronously through (<code>writeDelaySeconds=0</code>). This is what gives the system durable, partitioned state across the cluster without bolting on a separate cache layer.</p>
+<h2 id="postgresql"><a href="https://www.postgresql.org">PostgreSQL</a></h2>
+<p>Single durable backing store for every IMap. Runs as a <code>StatefulSet</code> with a PVC so it survives pod restarts — the foundation of the error-case-11 (full system restart) recovery story.</p>
+<h2 id="apache-zookeeper"><a href="https://zookeeper.apache.org">Apache ZooKeeper</a></h2>
+<p>Coordination layer. Hosts:
+- <strong>Leader election</strong> for each stateful service (<code>trading-state</code>, <code>exchange</code>, <code>exposure-reservation</code>) and for the market-maker cluster coordinator — via Curator's <code>LeaderLatch</code>. Only the leader accepts mutating HTTP / RSocket writes; the <code>LeaderGuardFilter</code> rejects writes to standbys with <strong>503</strong>.
+- <strong>Service discovery</strong>. Each leader publishes its address as an ephemeral znode under <code>/mm/endpoints/&lt;service&gt;</code>, watched via <code>CuratorCache</code>. Clients (e.g. the external publisher's <code>sendToExchangeLeader</code>) resolve the current leader on every call so failover is invisible.
+- <strong>Symbol-shard assignments</strong>. The MM coordinator writes per-node assignment znodes under <code>/marketmaker/assignments/&lt;nodeId&gt;</code>; each <code>AssignmentListener</code> watches its own znode and reconciles symbols locally.</p>
+<h2 id="spring-boot"><a href="https://spring.io/projects/spring-boot">Spring Boot</a></h2>
+<p>Glue framework. Per-service profiles (<code>exchange</code>, <code>trading-state</code>, <code>exposure-reservation</code>, <code>market-maker-node</code>, <code>external-publisher</code>, <code>position-ui</code>) select which controllers and beans are loaded from the single shared image.</p>
+<h3 id="rsocket-tcp-port-7000"><a href="https://rsocket.io">RSocket (TCP, port 7000)</a></h3>
+<p>Used for inter-service messaging. Mostly request/response (<code>reservations</code>, <code>reservations.{symbol}.apply-fill</code>, <code>positions.{symbol}</code>) and one critical request-stream (<code>state.stream</code>, fed by <code>trading-state</code>'s multicast <code>Sinks.Many&lt;StateSnapshot&gt;</code>). Routed through <code>LeaderAwareRSocketClient</code> which evicts the cached requester on connection failure so callers heal after a leader change instead of looping on <code>ECONNREFUSED</code>.</p>
+<h3 id="stomp-over-sockjs-websocket">STOMP over SockJS WebSocket</h3>
+<p>Browser UI transport. The Position Display page (<code>static/index.html</code>, served by <code>trading-state</code>) subscribes via <code>/ws</code> and receives the same multicast <code>StateSnapshot</code> stream as the RSocket consumers.</p>
+<h2 id="kubernetes-k3s"><a href="https://k3s.io">Kubernetes (K3s)</a></h2>
+<p>Production deployment target — a 14-node K3s cluster (3 control planes, 11 workers, see <code>docs/installation.md</code>). Each app tier is a <code>StatefulSet</code> (or <code>Deployment</code> for the publisher) so pod identity is stable, Hazelcast member identity is stable, and PVC-backed durable state (postgres, ZK) survives pod churn. Air-gapped image distribution is bundled in <code>dist/images.tar</code> and imported with <code>k3s ctr images import</code>.</p>
+<h2 id="docker"><a href="https://www.docker.com">Docker</a></h2>
+<p>Same image (<code>market-maker:1.0.0</code>) runs every role; <code>Dockerfile.offline</code> is the production build used by the K3s bundle. <code>compose.yml</code> provides a local laptop equivalent of the K3s stack for the <code>LocalError*</code> integration tests.</p>
+<h2 id="java-21">Java 21</h2>
+<p>The system is implemented in Java 21 (<code>maven-compiler-plugin</code> release=21). Records used heavily for DTOs (<code>Position</code>, <code>Fill</code>, <code>Quote</code>, <code>StateSnapshot</code>, …); pattern-matching <code>switch</code> for side handling.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

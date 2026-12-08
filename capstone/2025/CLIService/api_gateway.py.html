@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>CLIService · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/CLIService from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="CLIService · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/CLIService from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">CLIService</a> / <span>api_gateway.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/CLIService</code>, commit <code>c6f555c31aaf</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">258 lines · 9.7 KB · <a href="api_gateway.py">View raw file</a></p>
+            <pre class="code-view"><code>from fastapi import FastAPI, HTTPException
+import httpx
+from models.current_usage import CurrentUsage
+from models.job_deployed import JobDeployed
+from models.resources import Resources
+from models.specs import Specs
+from models.workers_running_service import WorkersRunningService
+from typing import Dict, Optional, List
+import uvicorn
+from storage_classes.etcd_implementation import EtcdClient
+import json
+import argparse
+
+app = FastAPI(title=&quot;Container Management API&quot;)
+etcd_client = None
+
+def connect_to_etcd():
+    &quot;&quot;&quot;Connect to etcd server&quot;&quot;&quot;
+    global etcd_client
+    if not etcd_client:
+        etcd_client = EtcdClient()
+        etcd_client.connect(host=&quot;127.0.0.1&quot;, port=2379)
+    return etcd_client
+
+@app.post(&quot;/api/tasks/deploy&quot;)
+async def deploy_task(job: JobDeployed):
+    &quot;&quot;&quot;Deploy a new task to a worker node&quot;&quot;&quot;
+    try:
+        # Ensure we&#x27;re connected to etcd
+        if not etcd_client:
+            connect_to_etcd()
+            
+        # Run scheduler to determine which workers to deploy to
+        worker_names = run_scheduler(job)
+
+        for instance, worker_name in enumerate(worker_names):
+            key = job.job_id + &quot;-&quot; + worker_name + &quot;-&quot; + str(instance)
+            # Store task information in etcd
+            etcd_path = f&quot;/workers/{worker_name}/deploy-req/{key}&quot;
+            etcd_client.put(etcd_path, json.dumps(job))
+            
+            # Also store in system services
+            etcd_client.put(f&quot;/system_services/{job.job_id}&quot;, json.dumps(worker_names))
+
+        return {&quot;status&quot;: &quot;success&quot;, &quot;message&quot;: f&quot;Task {job.job_id} deployment initiated on {worker_names}&quot;}
+            
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post(&quot;/api/tasks/start/{task_name}&quot;)
+async def start_task(task_name: str):
+    &quot;&quot;&quot;Start a deployed task&quot;&quot;&quot;
+    try:
+        # Ensure we&#x27;re connected to etcd
+        if not etcd_client:
+            connect_to_etcd()
+
+        # Get task keys
+        task_keys = get_task_keys(task_name)
+
+        if not task_keys:
+            raise HTTPException(status_code=404, detail=f&quot;Task {task_name} not found on any worker&quot;)
+
+        # Fetch worker IPs
+        worker_ips = get_worker_ips()
+
+        # Send start command to all workers running this task
+        success_count = 0
+        for task_key in task_keys:
+            try:
+                worker_name = task_key.split(&#x27;-&#x27;)[1]  # Extract worker name from the key
+                if worker_name not in worker_ips:
+                    print(f&quot;Warning: No IP found for worker {worker_name}&quot;)
+                    continue
+
+                worker_ip = worker_ips[worker_name]
+                url = f&quot;http://{worker_ip}:8000/api/tasks/start/{task_name}&quot;  # Adjust port if needed
+
+                async with httpx.AsyncClient() as client:
+                    response = await client.post(url, json={&quot;task_key&quot;: task_key})  # Send task_key in the request body
+                    response.raise_for_status()
+
+                success_count += 1
+                print(f&quot;Start request sent successfully to {worker_name} for task {task_name}&quot;)
+
+                # Changes status in etcd to start_req
+                etcd_path = f&quot;/workers/{worker_name}/start_req/{task_name}&quot;
+
+            except httpx.HTTPStatusError as e:
+                print(f&quot;Error sending start request to {worker_name} for task {task_name}: {e}&quot;)
+            except Exception as e:
+                print(f&quot;Error processing task {task_name} for worker {worker_name}: {e}&quot;)
+
+        return {&quot;status&quot;: &quot;success&quot;, &quot;message&quot;: f&quot;Task {task_name} start initiated on {success_count}/{len(task_keys)} workers&quot;}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post(&quot;/api/tasks/stop/{task_name}&quot;)
+async def stop_task(task_name: str):
+    &quot;&quot;&quot;Stop a running task&quot;&quot;&quot;
+    try:
+        # Ensure we&#x27;re connected to etcd
+        if not etcd_client:
+            connect_to_etcd()
+            
+        # Get workers running this task
+        task_keys = get_task_keys(task_name)
+        
+        if not task_keys:
+            raise HTTPException(status_code=404, detail=f&quot;Task {task_name} not found on any worker&quot;)
+    
+         # Fetch worker IPs (assuming you have a worker_ips dictionary)
+        worker_ips = get_worker_ips()  # Implement this function to fetch worker IPs
+
+        # Send stop command to all workers running this task
+        success_count = 0
+        for task_key in task_keys:
+            try:
+                worker_name = task_key.split(&#x27;-&#x27;)[1]  # Extract worker name from the key
+                if worker_name not in worker_ips:
+                    print(f&quot;Warning: No IP found for worker {worker_name}&quot;)
+                    continue
+
+                worker_ip = worker_ips[worker_name]
+                url = f&quot;http://{worker_ip}:8000/api/tasks/stop/{task_name}&quot;  # Adjust port if needed
+
+                async with httpx.AsyncClient() as client:
+                    response = await client.post(url, json={&quot;task_key&quot;: task_key})  # Send task_key in the request body
+                    response.raise_for_status()  # Raise HTTPError for bad responses (4xx or 5xx)
+
+                success_count += 1
+                print(f&quot;Stop request sent successfully to {worker_name} for task {task_name}&quot;)
+
+                # Changes status in etcd to stop_req
+                etcd_path = f&quot;/workers/{worker_name}/stop_req/{task_name}&quot;
+
+            except httpx.HTTPStatusError as e:
+                print(f&quot;Error sending stop request to {worker_name} for task {task_name}: {e}&quot;)
+            except Exception as e:
+                print(f&quot;Error processing task {task_name} for worker {worker_name}: {e}&quot;)
+
+        return {&quot;status&quot;: &quot;success&quot;, &quot;message&quot;: f&quot;Task {task_name} stop initiated on {success_count}/{len(task_keys)} workers&quot;}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+def get_worker_ips() -&gt; Dict[str, str]:
+    &quot;&quot;&quot;
+    Helper function to fetch worker IPs from etcd.
+    Replace this with your actual implementation.
+    &quot;&quot;&quot;
+    worker_ips = {}
+    values = etcd_client.get_prefix(&quot;/workers&quot;)
+    for value, metadata in values:
+        worker_name = metadata.key.decode().split(&#x27;/&#x27;)[2]
+        worker_ip = value.decode()  # Assuming the value stored is the IP address
+        worker_ips[worker_name] = worker_ip
+    return worker_ips
+
+@app.get(&quot;/api/workers/{worker_name}/tasks&quot;)
+async def list_worker_tasks(worker_name: str):
+    &quot;&quot;&quot;List all tasks for a worker&quot;&quot;&quot;
+    try:
+        # Ensure we&#x27;re connected to etcd
+        if not etcd_client:
+            connect_to_etcd()
+            
+        tasks = etcd_client.get_prefix(f&quot;/workers/{worker_name}/tasks&quot;)
+        task_list = {}
+        
+        for value, key in tasks:
+            task_name = key.split(&#x27;/&#x27;)[-1]
+            if value:
+                task_list[task_name] = json.loads(value)
+                
+        return task_list
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get(&quot;/api/tasks/{task_name}/workers&quot;)
+async def get_task_workers(task_name: str):
+    &quot;&quot;&quot;Get all workers running a specific task&quot;&quot;&quot;
+    try:
+        # Ensure we&#x27;re connected to etcd
+        if not etcd_client:
+            connect_to_etcd()
+            
+        workers = get_workers_running_task(task_name)
+        
+        if not workers:
+            raise HTTPException(status_code=404, detail=f&quot;Task {task_name} not found on any worker&quot;)
+            
+        return WorkersRunningService(worker_list=workers).to_json_dict()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get(&quot;/api/workers&quot;)
+async def list_workers():
+    &quot;&quot;&quot;List all registered workers&quot;&quot;&quot;
+    try:
+        # Ensure we&#x27;re connected to etcd
+        if not etcd_client:
+            connect_to_etcd()
+            
+        values = etcd_client.get_prefix(&quot;/workers&quot;)
+        worker_names = list(set([val[1].split(&#x27;/&#x27;)[2] for val in values]))
+        
+        return {&quot;workers&quot;: worker_names}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+def get_task_keys(task_name: str) -&gt; List[str]:
+    &quot;&quot;&quot;Helper function to get all workers running a specific task&quot;&quot;&quot;
+    # Check system services first
+    workers = etcd_client.get(f&quot;/system_services/{task_name}&quot;)
+    if not workers:
+        return []
+        
+    return workers
+
+def run_scheduler(JobDeployed:JobDeployed) -&gt; List[str]:
+    &quot;&quot;&quot;Run the scheduler to determine which workers to deploy to&quot;&quot;&quot;
+    values = etcd_client.get_prefix(&quot;/workers&quot;)
+    worker_names = [metadata.key.decode().split(&#x27;/&#x27;)[2] for _, metadata in values]
+
+    workers = {}
+    for worker in worker_names:
+        total_specs_val = etcd_client.get(f&quot;/workers/{worker}/specs&quot;)[0].decode()
+        current_usage_val = etcd_client.get(f&quot;/workers/{worker}/current_usage&quot;)
+        total_specs = Specs.from_dict(json.loads(total_specs_val))
+        if not current_usage_val or not current_usage_val[0]:
+            usage_dict = {
+                &quot;current_usage&quot;: {
+                    &quot;cpu&quot;: 0, 
+                    &quot;ram&quot;: 0, 
+                    &quot;disk&quot;: 0
+                }
+            }
+        else:
+            usage_dict = json.loads(current_usage_val[0].decode())
+        current_usage = CurrentUsage.from_dict(usage_dict)
+
+        available_resources = Resources.from_two_specs(total_specs, current_usage)
+        workers[worker] = available_resources
+    return worker_names
+
+if __name__ == &quot;__main__&quot;:
+    # Add command line argument parsing
+    parser = argparse.ArgumentParser(description=&#x27;API Service for Kubernetes-like system&#x27;)
+    parser.add_argument(&#x27;--host&#x27;, type=str, default=&#x27;0.0.0.0&#x27;, help=&#x27;Host to bind the server to&#x27;)
+    parser.add_argument(&#x27;--port&#x27;, type=int, default=8000, help=&#x27;Port to bind the server to&#x27;)
+    
+    args = parser.parse_args()
+    
+    # Connect to etcd at startup
+    connect_to_etcd()
+    
+    # Start the server
+    uvicorn.run(app, host=args.host, port=args.port)</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

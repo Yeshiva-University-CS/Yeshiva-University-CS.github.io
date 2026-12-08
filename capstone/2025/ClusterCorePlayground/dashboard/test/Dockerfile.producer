@@ -1,0 +1,16 @@
+FROM python:3.9-slim
+
+WORKDIR /app
+
+# Copy producer script and requirements
+COPY put_rabbitMq.py .
+COPY requirements-producer.txt .
+
+# Create logs directory
+RUN mkdir -p logs
+
+# Install dependencies
+RUN pip install --no-cache-dir -r requirements-producer.txt
+
+# Run the producer script
+CMD ["python", "put_rabbitMq.py"]

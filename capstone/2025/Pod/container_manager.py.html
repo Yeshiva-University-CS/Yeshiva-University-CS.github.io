@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Pod · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/Pod from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="Pod · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/Pod from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">Pod</a> / <span>container_manager.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/Pod</code>, commit <code>45060e64d230</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">172 lines · 7.8 KB · <a href="container_manager.py">View raw file</a></p>
+            <pre class="code-view"><code>import asyncio
+import docker
+from docker.errors import ImageNotFound, APIError
+from logger import Logger
+
+class ContainerManager:
+    def __init__(self, network_name=&quot;bridge&quot;):
+        self.client = docker.from_env()
+        self.client.login(username=&quot;shulman33&quot;, password=&quot;REDACTED&quot;)
+        self.network_name = network_name
+        self.image_url = None
+        self.container_name = None
+        self.logger = Logger()
+        self.logger.info(f&quot;ContainerManager initialized with network: {network_name}&quot;)
+
+    async def check_container_exists(self, container_name):
+        try:
+            await asyncio.to_thread(self.client.containers.get, container_name)
+            self.logger.debug(f&quot;Container {container_name} exists&quot;)
+            return True
+        except docker.errors.NotFound:
+            self.logger.debug(f&quot;Container {container_name} does not exist&quot;)
+            return False
+
+    async def check_container_running(self, container_name):
+        try:
+            container = await asyncio.to_thread(self.client.containers.get, container_name)
+            is_running = container.status == &quot;running&quot;
+            self.logger.debug(f&quot;Container {container_name} running status: {is_running}&quot;)
+            return is_running
+        except docker.errors.NotFound:
+            self.logger.debug(f&quot;Container {container_name} not found when checking running status&quot;)
+            return False
+        except APIError as e:
+            self.logger.error(f&quot;API error when checking container {container_name} status: {e}&quot;)
+            return False
+        except Exception as e:
+            self.logger.error(f&quot;Unexpected error when checking container {container_name} status: {e}&quot;)
+            return False
+
+    async def check_container_stopped(self, container_name):
+        try:
+            container = await asyncio.to_thread(self.client.containers.get, container_name)
+            is_stopped = container.status == &quot;exited&quot;
+            self.logger.debug(f&quot;Container {container_name} stopped status: {is_stopped}&quot;)
+            return is_stopped
+        except docker.errors.NotFound:
+            self.logger.debug(f&quot;Container {container_name} not found when checking stopped status&quot;)
+            return False
+        except Exception as e:
+            self.logger.error(f&quot;Error checking container {container_name} stopped status: {e}&quot;)
+            return False
+
+    async def get_container(self, container_name):
+        try:
+            container = await asyncio.to_thread(self.client.containers.get, container_name)
+            self.logger.debug(f&quot;Retrieved container {container_name}&quot;)
+            return container
+        except docker.errors.NotFound:
+            self.logger.debug(f&quot;Container {container_name} not found&quot;)
+            return None
+        except Exception as e:
+            self.logger.error(f&quot;Error getting container {container_name}: {e}&quot;)
+            return None
+
+    async def create_container(self, image_url, container_name):
+        self.logger.info(f&quot;Creating container {container_name} from image {image_url}&quot;)
+        try:
+            container = await asyncio.to_thread(
+                self.client.containers.run,
+                image_url,
+                name=container_name,
+                detach=True,
+                auto_remove=False,
+                restart_policy={&quot;Name&quot;: &quot;always&quot;},
+                network=self.network_name,
+            )
+            self.image_url = image_url
+            self.container_name = container_name
+            self.logger.info(f&quot;Container {container_name} created successfully&quot;)
+            return container, None
+        except ImageNotFound:
+            error = f&quot;Image not found: {image_url}&quot;
+            self.logger.error(error)
+            return None, error
+        except Exception as e:
+            error = f&quot;Error creating container: {e}&quot;
+            self.logger.error(error)
+            return None, error
+
+    async def start_container(self, container_name):
+        self.logger.info(f&quot;Starting container {container_name}&quot;)
+        container = await self.get_container(container_name)
+        if container:
+            await asyncio.to_thread(container.start)
+            self.logger.info(f&quot;Container {container_name} started&quot;)
+            return True, None
+        self.logger.warning(f&quot;Cannot start container {container_name}: not found&quot;)
+        return False, &quot;Container not found&quot;
+
+    async def stop_container(self, container_name):
+        self.logger.info(f&quot;Stopping container {container_name}&quot;)
+        container = await self.get_container(container_name)
+        if container:
+            await asyncio.to_thread(container.stop)
+            self.logger.info(f&quot;Container {container_name} stopped&quot;)
+            return True, None
+        self.logger.warning(f&quot;Cannot stop container {container_name}: not found&quot;)
+        return False, &quot;Container not found&quot;
+
+    async def restart_container(self, container_name):
+        self.logger.info(f&quot;Restarting container {container_name}&quot;)
+        container = await self.get_container(container_name)
+        if container:
+            await asyncio.to_thread(container.restart)
+            self.logger.info(f&quot;Container {container_name} restarted&quot;)
+            return True, None
+        self.logger.warning(f&quot;Cannot restart container {container_name}: not found&quot;)
+        return False, &quot;Container not found&quot;
+
+    async def get_container_status(self, container_name):
+        self.logger.info(f&quot;Getting status of container {container_name}&quot;)
+        container = await self.get_container(container_name)
+        if container:
+            self.logger.debug(f&quot;Container {container_name} status: {container.status}&quot;)
+            return container.status, None
+        self.logger.warning(f&quot;Cannot get status of container {container_name}: not found&quot;)
+        return None, &quot;Container not found&quot;
+
+    async def get_container_metrics(self, container_name):
+        try:
+            container = await self.get_container(container_name)
+            if container is None:
+                self.logger.warning(f&quot;Cannot get metrics for container {container_name}: not found&quot;)
+                return None, &quot;Container not found&quot;
+
+            self.logger.debug(f&quot;Getting metrics for container {container_name}&quot;)
+            stats = await asyncio.to_thread(container.stats, stream=False)
+
+            # Calculate CPU usage percentage
+            cpu_delta = stats[&quot;cpu_stats&quot;][&quot;cpu_usage&quot;][&quot;total_usage&quot;] - stats[&quot;precpu_stats&quot;][&quot;cpu_usage&quot;][&quot;total_usage&quot;]
+            system_delta = stats[&quot;cpu_stats&quot;][&quot;system_cpu_usage&quot;] - stats[&quot;precpu_stats&quot;][&quot;system_cpu_usage&quot;]
+            num_cpus = stats[&quot;cpu_stats&quot;][&quot;online_cpus&quot;]
+
+            # Calculate CPU percentage (avoid division by zero)
+            cpu_percent = 0.0
+            if system_delta &gt; 0:
+                cpu_percent = (cpu_delta / system_delta) * num_cpus * 100.0
+
+            # Convert memory values from bytes to GB (1 GB = 1,073,741,824 bytes)
+            gb_conversion = 1_073_741_824
+            total_ram_gb = stats[&quot;memory_stats&quot;][&quot;limit&quot;] / gb_conversion
+            used_ram_gb = stats[&quot;memory_stats&quot;][&quot;usage&quot;] / gb_conversion
+
+            service_name = stats[&quot;name&quot;].split(&quot;-&quot;)[0]
+            if service_name.startswith(&quot;/&quot;):
+                service_name = service_name[1:]
+
+            # Create simplified metrics object with calculated values
+            metrics = {
+                &quot;service_name&quot;: service_name,
+                &quot;cpu_percent&quot;: round(cpu_percent, 2),  # Rounded to 2 decimal places
+                &quot;total_ram_gb&quot;: round(total_ram_gb, 2),
+                &quot;used_ram_gb&quot;: round(used_ram_gb, 2)
+            }
+            self.logger.info(f&quot;Retrieved metrics for container {container_name}&quot;)
+            self.logger.info(f&quot;Metrics: {metrics}&quot;)
+            return metrics, None
+        except Exception as e:
+            error = f&quot;Error getting container metrics: {e}&quot;
+            self.logger.error(error)
+            return None, error
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

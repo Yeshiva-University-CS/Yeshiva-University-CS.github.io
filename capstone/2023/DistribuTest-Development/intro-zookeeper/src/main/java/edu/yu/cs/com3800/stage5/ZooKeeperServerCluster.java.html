@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../../../../../index.html">intro-zookeeper</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">cs</a> / <a href="../index.html">com3800</a> / <a href="index.html">stage5</a> / <span>ZooKeeperServerCluster.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">181 lines · 6.1 KB · <a href="ZooKeeperServerCluster.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.cs.com3800.stage5;
+
+import edu.yu.cs.com3800.Vote;
+import edu.yu.cs.com3800.ZooKeeperPeerServer;
+import java.net.InetSocketAddress;
+import java.util.*;
+
+public class ZooKeeperServerCluster {
+
+	private ArrayList&lt;ZooKeeperPeerServerImpl&gt; servers;
+	private Map&lt;Long,InetSocketAddress&gt; idToPeerServer;
+	private long numServers;
+	private int numObservers;
+	private InetSocketAddress leader = null;
+	private List&lt;GatewayPeerServerImpl&gt; gatewayPeerServers;
+	private GatewayServer gatewayServer;
+	private int port;
+	private boolean running;
+
+	/**
+	 * Create a cluster of i-ZooKeeperServers and have them elect a leader
+	 * @param numServers - number of servers to start up
+	 * @param port - starting port of first server. port numbers increase by 10 for each subsequent server
+	 */
+	public ZooKeeperServerCluster(long numServers, int port, int numberObservers, int httpPort) {
+		if (numberObservers &lt; 0 || numServers &lt; 1) throw new IllegalArgumentException();
+		this.running = false;
+		this.numServers = numServers;
+		this.port = port;
+		this.servers = new ArrayList&lt;&gt;();
+		this.idToPeerServer = new HashMap&lt;&gt;();
+		this.numObservers = numberObservers;
+		this.gatewayPeerServers = new ArrayList&lt;&gt;(numObservers);
+
+		for (Long j = 0L; j &lt; numServers; j++, this.port+=10) {
+			InetSocketAddress address = new InetSocketAddress(this.port);
+			idToPeerServer.put(j, address);
+		}
+		int serversCreated = 0;
+
+		for (Map.Entry&lt;Long,InetSocketAddress&gt; entry: idToPeerServer.entrySet()) {
+			InetSocketAddress address = entry.getValue();
+			Long id = entry.getKey();
+			HashMap&lt;Long, InetSocketAddress&gt; map = new HashMap&lt;&gt;(idToPeerServer);
+			map.remove(id);
+
+			if (serversCreated &lt; numServers - numObservers) {
+				ZooKeeperPeerServerImpl server = new ZooKeeperPeerServerImpl(address.getPort(), 0L, id, map, numObservers);
+				this.servers.add(server);
+				serversCreated++;
+			}
+			else if (serversCreated == numServers - 1){
+				this.gatewayServer = new GatewayServer(httpPort, address.getPort(), 0L, id, map, numObservers);
+				GatewayPeerServerImpl gatewayPeerServer = gatewayServer.getGatewayPeerServer();
+				this.servers.add(gatewayPeerServer);
+				this.gatewayPeerServers.add(gatewayPeerServer);
+				serversCreated++;
+			}
+			else {
+				GatewayPeerServerImpl gatewayPeerServer = new GatewayPeerServerImpl(address.getPort(), 0L, id, map, numObservers);
+				this.servers.add(gatewayPeerServer);
+				this.gatewayPeerServers.add(gatewayPeerServer);
+				serversCreated++;
+			}
+		}
+
+		servers.forEach(server -&gt; gatewayPeerServers.forEach(g -&gt; server.addObserverID(g.getServerId())));
+
+		if (numObservers &gt; 0) System.out.println(&quot;Cluster Created with &quot; + numServers + &quot; servers (Number of non-Observers: &quot; + (numServers-numberObservers) + &quot;. Number of votes to reach quorum: &quot; + (((numServers-numberObservers)/2)+1) + &quot;)\n&quot;);
+	}
+
+	protected List&lt;ZooKeeperPeerServerImpl&gt; getServers() {
+		return this.servers;
+	}
+
+	protected List&lt;GatewayPeerServerImpl&gt; gatewayPeerServers() {
+		return this.gatewayPeerServers;
+	}
+
+	protected void addServerToCluster(ZooKeeperPeerServerImpl server) {
+		for(ZooKeeperPeerServerImpl s: servers) {
+			if(s != null) {
+				s.getPeers().put(server.getServerId(), server.getAddress());
+			}
+		}
+		servers.add(server);
+		numServers++;
+		if (server instanceof GatewayPeerServerImpl) {
+			gatewayPeerServers.add((GatewayPeerServerImpl) server);
+			numObservers++;
+		}
+		if (!server.isAlive()) server.start();
+	}
+
+	public int getClusterSize() {
+		return this.servers.size();
+	}
+
+	protected void startAndPrintLeaders() {
+		startCluster();
+		printLeaders();
+	}
+
+	protected void startCluster() {
+		if (this.running) return;
+		System.out.println(&quot;--- Starting Up ZooKeeperPeerServer Cluster ---&quot;);
+		for (ZooKeeperPeerServerImpl server: this.servers) {
+			if (!server.isAlive()) server.start();
+		}
+		this.running = true;
+		if (!this.gatewayServer.isAlive()) this.gatewayServer.start();
+
+		while(getLeader() == null) {
+			try{
+				Thread.sleep(250 * numServers);
+			} catch (Exception e) {}
+		}
+	}
+
+	protected void shutDownCluster() {
+		if (!this.running) return;
+		System.out.println(&quot;--- Shutting Down ZooKeeperPeerServer Cluster ---&quot;);
+		for (ZooKeeperPeerServerImpl server : this.servers) {
+			server.shutdown();
+		}
+		this.gatewayServer.shutdown();
+		this.running = false;
+	}
+
+	protected void printLeaders() {
+
+		try{ Thread.sleep(250 * numServers); } catch (Exception e) {}
+
+		System.out.println(&quot;\n---------  ZooKeeper Server Cluster and Leader Election Results  ---------\n&quot;);
+		ZooKeeperPeerServerImpl proposedLeader = null;
+		for (ZooKeeperPeerServerImpl server : this.servers) {
+			if (server != null) {
+				Vote leader = server.getCurrentLeader();
+				if (leader != null) {
+					if (server.getPeerState() == ZooKeeperPeerServer.ServerState.LEADING) {
+						if (server.getServerId() == leader.getProposedLeaderID()) {
+							proposedLeader = server;
+							this.leader = server.getAddress();
+						}
+					}
+					if (server.getPeerState() == ZooKeeperPeerServer.ServerState.FOLLOWING) {
+						if (proposedLeader != null &amp;&amp; proposedLeader.getServerId() != leader.getProposedLeaderID()) {
+							System.out.println(&quot;Proposed LeaderID: &quot; + proposedLeader.getServerId() + &quot; | Voted LeaderID: &quot; + leader.getProposedLeaderID());
+							System.out.println(&quot;Illegal Argument Exception: Split brain occurred during election.&quot;);
+						}
+					}
+					System.out.println(&quot;Server on port &quot; + server.getAddress().getPort() + &quot; whose ID is &quot; + String.format(&quot;%02d&quot;, server.getServerId()) + &quot; has the following ID as its leader: &quot; + String.format(&quot;%02d&quot;, leader.getProposedLeaderID()) + &quot; and its state is &quot; + server.getPeerState().name());
+				}
+			}
+		}
+		System.out.println(&quot;&quot;);
+	}
+
+	protected InetSocketAddress getLeaderAddress() {
+		for (ZooKeeperPeerServerImpl server: servers) {
+			if (server != null) {
+				if (server.getPeerState() == ZooKeeperPeerServer.ServerState.LEADING) {
+					return server.getAddress();
+				}
+			}
+		}
+		return null;
+	}
+
+	protected ZooKeeperPeerServerImpl getLeader() {
+		for (ZooKeeperPeerServerImpl server: servers) {
+			if (server != null) {
+				if (server.getPeerState() == ZooKeeperPeerServer.ServerState.LEADING) {
+					return server;
+				}
+			}
+		}
+		return null;
+	}
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

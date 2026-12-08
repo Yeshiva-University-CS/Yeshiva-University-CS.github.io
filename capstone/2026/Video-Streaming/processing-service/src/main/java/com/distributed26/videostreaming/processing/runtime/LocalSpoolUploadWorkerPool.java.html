@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">processing-service</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">processing</a> / <a href="index.html">runtime</a> / <span>LocalSpoolUploadWorkerPool.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">216 lines · 9.7 KB · <a href="LocalSpoolUploadWorkerPool.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.processing.runtime;
+
+import com.distributed26.videostreaming.processing.LocalSpoolUploadTask;
+import com.distributed26.videostreaming.processing.TranscodingProfile;
+import com.distributed26.videostreaming.shared.storage.ObjectStorageClient;
+import com.distributed26.videostreaming.shared.upload.RabbitMQDevLogPublisher;
+import com.distributed26.videostreaming.shared.upload.TranscodeTaskBus;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeSegmentState;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeTaskEvent;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+public final class LocalSpoolUploadWorkerPool {
+    private static final Logger LOGGER = LogManager.getLogger(LocalSpoolUploadWorkerPool.class);
+
+    private final TranscodingProfile[] profiles;
+    private final ProcessingRuntime runtime;
+    private final ProcessingStorageStateTracker storageStateTracker;
+
+    public LocalSpoolUploadWorkerPool(TranscodingProfile[] profiles, ProcessingRuntime runtime) {
+        this(profiles, runtime, null);
+    }
+
+    public LocalSpoolUploadWorkerPool(
+            TranscodingProfile[] profiles,
+            ProcessingRuntime runtime,
+            RabbitMQDevLogPublisher devLogPublisher
+    ) {
+        this.profiles = profiles;
+        this.runtime = runtime;
+        this.storageStateTracker = new ProcessingStorageStateTracker(
+                runtime.videoProcessingRepository(),
+                runtime.statusBus(),
+                devLogPublisher
+        );
+    }
+
+    public ExecutorService startUploadWorkers(
+            int uploadWorkerCount,
+            long uploadPollMillis,
+            long uploadClaimTimeoutMillis,
+            ObjectStorageClient storageClient
+    ) {
+        ExecutorService executor = Executors.newFixedThreadPool(
+                Math.max(1, uploadWorkerCount),
+                new ThreadFactory() {
+                    private int index = 0;
+
+                    @Override
+                    public synchronized Thread newThread(Runnable runnable) {
+                        Thread thread = new Thread(runnable, &quot;processing-uploader-&quot; + index);
+                        index += 1;
+                        return thread;
+                    }
+                }
+        );
+        for (int i = 0; i &lt; Math.max(1, uploadWorkerCount); i++) {
+            final int uploaderIndex = i;
+            executor.execute(() -&gt; runUploadLoop(
+                    &quot;processing-uploader-&quot; + uploaderIndex,
+                    uploadPollMillis,
+                    uploadClaimTimeoutMillis,
+                    storageClient
+            ));
+        }
+        LOGGER.info(&quot;Started {} local upload worker(s)&quot;, Math.max(1, uploadWorkerCount));
+        return executor;
+    }
+
+    private void runUploadLoop(
+            String uploaderId,
+            long uploadPollMillis,
+            long uploadClaimTimeoutMillis,
+            ObjectStorageClient storageClient
+    ) {
+        while (!Thread.currentThread().isInterrupted()) {
+            try {
+                if (runtime.processingUploadTaskRepository() == null) {
+                    return;
+                }
+                var task = runtime.processingUploadTaskRepository().claimNextReady(runtime.processorInstanceId(), uploadClaimTimeoutMillis);
+                if (task.isEmpty()) {
+                    Thread.sleep(Math.max(50L, uploadPollMillis));
+                    continue;
+                }
+                uploadSpoolTask(task.get(), storageClient);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (Exception e) {
+                LOGGER.error(&quot;Local upload worker {} failed in polling loop&quot;, uploaderId, e);
+                try {
+                    Thread.sleep(Math.max(250L, uploadPollMillis));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
+    }
+
+    /** Package-private for testability. */
+    void uploadSpoolTask(LocalSpoolUploadTask task, ObjectStorageClient storageClient) {
+        Path spoolPath = Path.of(task.spoolPath());
+        if (runtime.processingTaskClaimRepository() != null) {
+            runtime.processingTaskClaimRepository().claim(
+                    task.videoId(),
+                    task.profile(),
+                    task.segmentNumber(),
+                    &quot;UPLOADING&quot;,
+                    runtime.processorInstanceId(),
+                    runtime.claimStaleMillis()
+            );
+        }
+        try (AutoCloseable ignored = runtime.startUploadClaimHeartbeat(task.videoId(), task.profile(), task.segmentNumber())) {
+            if (runtime.isVideoFailed(task.videoId())) {
+                LOGGER.info(&quot;Dropping local upload task {} for failed videoId={}&quot;, task.id(), task.videoId());
+                discardUploadTask(task, spoolPath);
+                return;
+            }
+            if (safeFileExists(storageClient, task.outputKey())) {
+                LOGGER.info(&quot;Local upload task {} already present in object storage, cleaning up spool&quot;, task.id());
+                completeUploadTask(task, spoolPath);
+                return;
+            }
+            if (!Files.exists(spoolPath)) {
+                LOGGER.warn(&quot;Local spool file missing for upload task {} path={}, requeueing transcode&quot;, task.id(), spoolPath);
+                runtime.processingUploadTaskRepository().deleteById(task.id());
+                if (runtime.processingTaskClaimRepository() != null) {
+                    runtime.processingTaskClaimRepository().release(task.videoId(), task.profile(), task.segmentNumber());
+                }
+                runtime.publishTranscodeState(task.videoId(), task.profile(), task.segmentNumber(),
+                        TranscodeSegmentState.FAILED, profiles);
+                TranscodeTaskBus transcodeTaskBusRef = runtime.transcodeTaskBusRef();
+                if (transcodeTaskBusRef != null) {
+                    transcodeTaskBusRef.publish(new TranscodeTaskEvent(
+                            task.videoId(),
+                            task.chunkKey(),
+                            task.profile(),
+                            task.segmentNumber(),
+                            task.outputTsOffsetSeconds()
+                    ));
+                }
+                return;
+            }
+            if (runtime.isVideoFailed(task.videoId())) {
+                LOGGER.info(&quot;Dropping local upload task {} before upload for failed videoId={}&quot;, task.id(), task.videoId());
+                discardUploadTask(task, spoolPath);
+                return;
+            }
+            runtime.publishTranscodeState(task.videoId(), task.profile(), task.segmentNumber(),
+                    TranscodeSegmentState.UPLOADING, profiles);
+            try (InputStream is = Files.newInputStream(spoolPath)) {
+                storageClient.uploadFile(task.outputKey(), is, task.sizeBytes());
+            }
+            if (storageStateTracker.isVideoWaiting(task.videoId())) {
+                storageStateTracker.endStorageWait(task.videoId());
+            }
+            completeUploadTask(task, spoolPath);
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Failed local upload task {} videoId={} profile={} segment={} attempt={}&quot;,
+                    task.id(), task.videoId(), task.profile(), task.segmentNumber(), task.attemptCount(), e);
+            storageStateTracker.beginStorageWait(task.videoId(), e.getMessage());
+            runtime.processingUploadTaskRepository().markPending(task.id());
+            if (runtime.processingTaskClaimRepository() != null) {
+                runtime.processingTaskClaimRepository().release(task.videoId(), task.profile(), task.segmentNumber());
+            }
+        }
+    }
+
+    /**
+     * Best-effort existence check — returns {@code false} when MinIO is unreachable
+     * so the upload worker proceeds with the upload (idempotent write).
+     */
+    private boolean safeFileExists(ObjectStorageClient storageClient, String key) {
+        try {
+            return storageClient.fileExists(key);
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Unable to check object existence (key={}), proceeding with upload: {}&quot;,
+                    key, e.toString());
+            return false;
+        }
+    }
+
+    private void discardUploadTask(LocalSpoolUploadTask task, Path spoolPath) {
+        try {
+            Files.deleteIfExists(spoolPath);
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Failed to delete discarded spool file for upload task {} path={}&quot;, task.id(), spoolPath, e);
+        }
+        runtime.processingUploadTaskRepository().deleteById(task.id());
+        if (runtime.processingTaskClaimRepository() != null) {
+            runtime.processingTaskClaimRepository().release(task.videoId(), task.profile(), task.segmentNumber());
+        }
+    }
+
+    private void completeUploadTask(LocalSpoolUploadTask task, Path spoolPath) {
+        try {
+            Files.deleteIfExists(spoolPath);
+        } catch (Exception e) {
+            LOGGER.warn(&quot;Failed to delete local spool file after upload task {} path={}&quot;, task.id(), spoolPath, e);
+        }
+        runtime.processingUploadTaskRepository().deleteById(task.id());
+        if (runtime.processingTaskClaimRepository() != null) {
+            runtime.processingTaskClaimRepository().release(task.videoId(), task.profile(), task.segmentNumber());
+        }
+        runtime.publishTranscodeState(task.videoId(), task.profile(), task.segmentNumber(),
+                TranscodeSegmentState.DONE, profiles);
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

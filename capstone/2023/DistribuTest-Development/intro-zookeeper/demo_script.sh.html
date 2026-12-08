@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2023 archive</a> / <a href="../index.html">DistribuTest-Development</a> / <a href="index.html">intro-zookeeper</a> / <span>demo_script.sh</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">172 lines · 6.1 KB · <a href="demo_script.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/bin/bash
+
+echo $&#x27;\n&#x27;
+echo &quot;[&quot;$(date +&quot;%Y-%m-%d-%H-%M&quot;)&quot;]&quot; $&#x27;\n&#x27;
+echo &quot;= = = = = = = = = = = = = = = = = = = = = = = = = =&quot;
+echo &quot;= = = = = = Starting Stage5 Demo Script = = = = = =&quot;
+echo &quot;= = = = = = = = = = = = = = = = = = = = = = = = = =&quot;$&#x27;\n&#x27;
+
+##### Variables #######
+declare -i GOSSIP=3
+declare -i FAIL=$((10*GOSSIP))
+declare -i CLEAN_UP=$((2*FAIL))
+declare -i NUMBER_SERVERS=7
+declare -i HTTP_PORT=8888
+declare -a server_ids=(0 1 2 3 4 5 6 7)
+declare -a udp_ports=(8000 8010 8020 8030 8040 8050 8060 8070)
+declare -i gateway_id=7
+declare -i leader_udp_port=8070
+#######################
+
+
+#### ======================= ####
+#### (#1) Maven Compile/Test ####
+#### ======================= ####
+echo &quot;- - - - - - Compiling: (mvn compile) - - - - - -&quot;$&#x27;\n&#x27;
+mvn -Dstyle.color=never compile
+echo $&#x27;\n&#x27;
+
+echo &quot;= = = = = = = = = =&quot;
+echo &quot;Running Maven Tests&quot;
+echo &quot;= = = = = = = = = =&quot;
+echo $&#x27;\n&#x27;
+mvn -Dstyle.color=never test
+echo $&#x27;\n&#x27;
+echo &quot;= = = = = = = = = =&quot;
+echo &quot;Finished Mvn Tests&quot;
+echo &quot;= = = = = = = = = =&quot;
+echo $&#x27;\n&#x27;
+
+
+#### ================================================================================ ####
+#### (#2) Create a cluster of 7 nodes and one gateway, starting each in their own JVM ####
+#### ================================================================================ ####
+echo $&#x27;\n&#x27;
+echo &quot;= = = = = = = = = = = = = = = = = = = = =&quot;
+echo &quot;Creating ZookeeperCluster / GatewayServer&quot;
+echo &quot;= = = = = = = = = = = = = = = = = = = = =&quot;
+echo $&#x27;\n&#x27;
+
+echo &quot;Running:&quot; $&#x27;\n&#x27;
+for i in {0..7} ; do
+  java -cp ./target/classes:. edu.yu.cs.com3800.stage5.Demo $i
+done
+sleep 5
+echo &quot;Started All servers&quot;
+echo $&#x27;\n&#x27;
+
+
+#### =========================================================== ####
+#### (#3) Wait for results of first election, list Server States ####
+#### =========================================================== ####
+sleep 5
+while [ $(curl -s -w &#x27;%{http_code}&#x27; -o /dev/null http://localhost:$HTTP_PORT/get-states) -eq 400 ]
+do
+  sleep 3
+done
+LEADER_ID=$(curl -s http://localhost:$HTTP_PORT/leader)
+echo $&#x27;\n&#x27;&quot;Server STATES&quot;
+curl -s http://localhost:$HTTP_PORT/get-states
+echo $&#x27;\n&#x27;
+sleep 5
+
+
+#### ================================================================ ####
+#### (#4) Sending 9 Client Requests, waiting to receive all responses ####
+#### ================================================================ ####
+declare -i NUMBER_REQUESTS=9
+echo &quot;==================&quot;
+echo &quot;Sending $NUMBER_REQUESTS Requests&quot; $(date +&quot;%H:%M:%S&quot;)
+echo &quot;==================&quot;
+java -cp ./target/classes:. edu.yu.cs.com3800.stage5.Client &quot;$NUMBER_REQUESTS&quot; &quot;$HTTP_PORT&quot; &quot;-v&quot;
+echo $&#x27;\n&#x27;
+
+
+#### ================================================================ ####
+#### (#5) Kill -9 FOLLOWER JVM waiting FAIL time, list Server States  ####
+#### ================================================================ ####
+echo &quot;Killing FOLLOWER ZooKeeperPeerServer ID-1 on port 8010&quot; $(date +&quot;%H:%M:%S&quot;)
+pkill -9 -f &quot;ZookeeperRunner 8010 1&quot;
+sleep $FAIL
+sleep 10
+echo $&#x27;\n&#x27;&quot;Server STATES (FOLLOWER ZooKeeperPeerServer ID-1 on port 8010) should be dead&quot;
+curl -s http://localhost:$HTTP_PORT/get-states
+echo $&#x27;\n&#x27;
+
+
+#### =========================================================================== ####
+#### (#6) Kill -9 LEADER JVM wait 1 second, send 9 Client Requests in background ####
+#### =========================================================================== ####
+echo &quot;Killing LEADER ZooKeeperPeerServer ID-$LEADER_ID on port ${udp_ports[$LEADER_ID]}&quot; $(date +&quot;%H:%M:%S&quot;)
+pkill -9 -f &quot;ZookeeperRunner ${udp_ports[$LEADER_ID]} $LEADER_ID&quot; # Kill Leader
+sleep 1 # sleep 1 second / 1000 milliseconds
+# Send 9 Client Requests in background
+echo &quot;=====================================&quot;
+echo &quot;Sending $NUMBER_REQUESTS More Requests in Background&quot; $(date +&quot;%H:%M:%S&quot;)
+echo &quot;=====================================&quot;
+java -cp target/classes:. edu.yu.cs.com3800.stage5.Client &quot;$NUMBER_REQUESTS&quot; &quot;$HTTP_PORT&quot; &quot;-v&quot; &amp;
+echo $&#x27;\n&#x27;
+
+
+#### ========================================================================================= ####
+#### (#7) Wait for newly elected leader, print new Leader id, and wait for responses from (#6) ####
+#### ========================================================================================= ####
+sleep $FAIL
+sleep 10
+# Wait for newly elected Leader
+while [ $(curl -s -w &#x27;%{http_code}&#x27; -o /dev/null http://localhost:$HTTP_PORT/get-states) -eq 400 ]
+do
+  sleep 3
+done
+
+# Second Leader
+declare -i NEW_LEADER=$(curl -s http://localhost:$HTTP_PORT/leader)
+echo &quot;Newly Elected Leader: ZooKeeperPeerServer ID-$NEW_LEADER on port ${udp_ports[$NEW_LEADER]}&quot;
+echo &quot;Server STATES (Previous Leader ZooKeeperPeerServer ID-$LEADER_ID on port ${udp_ports[$LEADER_ID]} should be dead&quot;
+curl -s http://localhost:$HTTP_PORT/get-states
+echo $&#x27;\n&#x27;
+
+wait
+
+
+#### =========================================== ####
+#### (#8) Sending 1 Client Request in foreground ####
+#### =========================================== ####
+NUMBER_REQUESTS=1
+echo $&#x27;\n&#x27;
+echo &quot;=============================&quot;
+echo &quot;Sending 1 More Client Request&quot; $(date +&quot;%H:%M:%S&quot;)
+echo &quot;=============================&quot;
+java -cp target/classes:. edu.yu.cs.com3800.stage5.Client &quot;$NUMBER_REQUESTS&quot; &quot;$HTTP_PORT&quot; &quot;-v&quot;
+echo $&#x27;\n&#x27;
+
+
+#### ================================================================================= ####
+#### (#9) List paths to the files containing the Gossip Messages Received by each node ####
+#### ================================================================================= ####
+echo &quot;Paths to files containing gossip messages received by each server&quot;
+for i in {0..7} ; do
+    if pgrep -f &quot;ZookeeperRunner ${udp_ports[$i]} $i&quot; &gt; /dev/null; then
+      echo $(curl -s http://localhost:$((${udp_ports[$i]} + 1))/gossip-log-file)
+    fi
+done
+
+
+#### =================================== ####
+#### (#10) Shutdown all Server processes ####
+#### =================================== ####
+kill -9 `jps | grep &quot;ZookeeperRunner&quot; | cut -d &quot; &quot; -f 1`
+
+echo $&#x27;\n&#x27;
+echo &quot;= = = = = = = = = = = = = = = =&quot;
+echo &quot;Cleaning Class Files: mvn clean&quot; ### Maven Cleaning Up .class Files
+echo &quot;= = = = = = = = = = = = = = = =&quot;
+echo &quot; &quot;
+mvn -Dstyle.color=never clean
+
+echo &quot; &quot;
+echo &quot;= = = = = = = = = = = = = =&quot;
+echo &quot;Finished Stage5 Demo Script&quot;
+echo &quot;= = = = = = = = = = = = = =&quot; $&#x27;\n&#x27;
+date +&quot;%H:%M:%S&quot;
+echo &quot; &quot;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

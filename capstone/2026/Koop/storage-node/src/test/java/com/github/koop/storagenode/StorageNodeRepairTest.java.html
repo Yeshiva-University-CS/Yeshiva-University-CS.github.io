@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../index.html">storage-node</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">github</a> / <a href="../index.html">koop</a> / <a href="index.html">storagenode</a> / <span>StorageNodeRepairTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">338 lines · 13.5 KB · <a href="StorageNodeRepairTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.storagenode;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.InputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.awaitility.Awaitility.await;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.github.koop.common.erasure.ErasureCoder;
+import com.github.koop.common.messages.Message;
+import com.github.koop.common.metadata.ErasureRouting;
+import com.github.koop.common.metadata.ErasureSetConfiguration;
+import com.github.koop.common.metadata.MemoryFetcher;
+import com.github.koop.common.metadata.MetadataClient;
+import com.github.koop.common.metadata.PartitionSpreadConfiguration;
+import com.github.koop.common.pubsub.MemoryPubSub;
+import com.github.koop.common.pubsub.PubSubClient;
+import com.github.koop.storagenode.db.Database;
+import com.github.koop.storagenode.db.RocksDbStorageStrategy;
+
+import io.javalin.Javalin;
+
+class StorageNodeRepairTest {
+
+    private StorageNodeServerV2 server;
+    private HttpClient http;
+    private int port;
+    private Database db;
+    private RocksDbRepairQueue repairQueue;
+    private MetadataClient metadataClient;
+    private MemoryFetcher fetcher;
+    private PubSubClient pubSubClient;
+    private MemoryPubSub pubSub;
+    private Javalin ackServer;
+
+    @TempDir
+    Path tempDir;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        RocksDbStorageStrategy strategy = new RocksDbStorageStrategy(tempDir.toAbsolutePath().toString());
+        repairQueue = new RocksDbRepairQueue(strategy);
+        db = new Database(strategy);
+        fetcher = new MemoryFetcher();
+        metadataClient = new MetadataClient(fetcher);
+        pubSub = new MemoryPubSub();
+        pubSubClient = new PubSubClient(pubSub);
+        metadataClient.start();
+        pubSubClient.start();
+
+        var emptyEs = new ErasureSetConfiguration();
+        emptyEs.setErasureSets(List.of());
+        var emptyPs = new PartitionSpreadConfiguration();
+        emptyPs.setPartitionSpread(List.of());
+        fetcher.update(emptyEs);
+        fetcher.update(emptyPs);
+
+        ackServer = Javalin.create(config -&gt; {
+            config.startup.showJavalinBanner = false;
+            config.routes.post(&quot;/ack/{requestId}&quot;, ctx -&gt; ctx.status(200));
+        }).start(0);
+
+        http = HttpClient.newBuilder()
+                .executor(Executors.newVirtualThreadPerTaskExecutor())
+                .build();
+    }
+
+    private InetSocketAddress getDummySender() {
+        return new InetSocketAddress(&quot;127.0.0.1&quot;, ackServer.port());
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        if (server != null) server.stop();
+        if (db != null) db.close();
+        if (ackServer != null) ackServer.stop();
+        if (metadataClient != null) metadataClient.close();
+        if (pubSubClient != null) pubSubClient.close();
+        if (http != null) http.close();
+    }
+
+    @Test
+    void testNodeServesTrafficImmediatelyAfterStart() throws Exception {
+        server = new StorageNodeServerV2(0, &quot;127.0.0.1&quot;, db, tempDir, metadataClient, pubSubClient, repairQueue);
+        server.start();
+        port = server.port();
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/store/1/any-bucket/any-key&quot;))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; resp = http.send(getReq, HttpResponse.BodyHandlers.ofString());
+
+        assertNotEquals(503, resp.statusCode(), &quot;Node should not return 503 after start&quot;);
+    }
+
+    @Test
+    void testExistingFunctionalityPreservedWithRepair() throws Exception {
+        server = new StorageNodeServerV2(0, &quot;127.0.0.1&quot;, db, tempDir, metadataClient, pubSubClient, repairQueue);
+        server.start();
+        port = server.port();
+
+        int partition = 2;
+        String bucket = &quot;normal-bucket&quot;;
+        String key = &quot;normal-key&quot;;
+        String fullKey = bucket + &quot;/&quot; + key;
+        String reqId = &quot;req-normal&quot;;
+        String data = &quot;Normal Data&quot;;
+
+        HttpRequest putReq = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/store/&quot; + partition + &quot;/&quot; + fullKey + &quot;?requestId=&quot; + reqId))
+                .PUT(HttpRequest.BodyPublishers.ofString(data))
+                .build();
+        assertEquals(200, http.send(putReq, HttpResponse.BodyHandlers.ofString()).statusCode());
+
+        server.processSequencerMessage(partition,
+                new Message.FileCommitMessage(bucket, key, reqId, getDummySender(), 1024L), 50L);
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/store/&quot; + partition + &quot;/&quot; + fullKey))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; getResp = http.send(getReq, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, getResp.statusCode());
+        assertEquals(data, getResp.body());
+    }
+
+    @Test
+    void testCommitMissEnqueuesRepairWhenBlobAbsent() throws Exception {
+        server = new StorageNodeServerV2(0, &quot;127.0.0.1&quot;, db, tempDir, metadataClient, pubSubClient, repairQueue);
+        server.start();
+
+        server.processSequencerMessage(3,
+                new Message.FileCommitMessage(&quot;bucket&quot;, &quot;absent-key&quot;, &quot;req-absent&quot;, getDummySender(), 1024L), 200L);
+
+        assertEquals(1, server.repairPendingCount(),
+                &quot;A repair should be enqueued when the commit arrives before the blob&quot;);
+    }
+
+    @Test
+    void testNoRepairEnqueuedWhenBlobAlreadyMaterialized() throws Exception {
+        server = new StorageNodeServerV2(0, &quot;127.0.0.1&quot;, db, tempDir, metadataClient, pubSubClient, repairQueue);
+        server.start();
+        port = server.port();
+
+        String bucket = &quot;mat-bucket&quot;;
+        String key = &quot;mat-key&quot;;
+        String fullKey = bucket + &quot;/&quot; + key;
+        String reqId = &quot;req-mat&quot;;
+
+        HttpRequest putReq = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/store/4/&quot; + fullKey + &quot;?requestId=&quot; + reqId))
+                .PUT(HttpRequest.BodyPublishers.ofString(&quot;materialized&quot;))
+                .build();
+        assertEquals(200, http.send(putReq, HttpResponse.BodyHandlers.ofString()).statusCode());
+
+        server.processSequencerMessage(4,
+                new Message.FileCommitMessage(bucket, key, reqId, getDummySender(), 1024L), 300L);
+
+        assertEquals(0, server.repairPendingCount(),
+                &quot;No repair should be enqueued when the blob was already materialized at commit time&quot;);
+    }
+
+    @Test
+    void testGetOnMissingBlobReturns404WithoutEnqueueingRepair() throws Exception {
+        server = new StorageNodeServerV2(0, &quot;127.0.0.1&quot;, db, tempDir, metadataClient, pubSubClient, repairQueue);
+        server.start();
+        port = server.port();
+
+        server.processSequencerMessage(5,
+                new Message.FileCommitMessage(&quot;rb&quot;, &quot;ghost&quot;, &quot;req-ghost&quot;, getDummySender(), 1024L), 400L);
+
+        int repairCountAfterCommit = server.repairPendingCount();
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/store/5/rb/ghost&quot;))
+                .GET()
+                .build();
+        HttpResponse&lt;String&gt; resp = http.send(getReq, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(404, resp.statusCode());
+        assertEquals(repairCountAfterCommit, server.repairPendingCount(),
+                &quot;GET should not enqueue additional repair; only the commit path triggers repair&quot;);
+    }
+
+    @Test
+    void testDeleteMessageDoesNotEnqueueRepair() throws Exception {
+        server = new StorageNodeServerV2(0, &quot;127.0.0.1&quot;, db, tempDir, metadataClient, pubSubClient, repairQueue);
+        server.start();
+
+        server.processSequencerMessage(6,
+                new Message.DeleteMessage(&quot;del-bucket&quot;, &quot;del-key&quot;, &quot;req-del&quot;, getDummySender()), 10L);
+
+        assertEquals(0, server.repairPendingCount(),
+                &quot;Delete messages should not trigger repairs&quot;);
+    }
+
+    @Test
+    void testCreateBucketMessageDoesNotEnqueueRepair() throws Exception {
+        server = new StorageNodeServerV2(0, &quot;127.0.0.1&quot;, db, tempDir, metadataClient, pubSubClient, repairQueue);
+        server.start();
+
+        server.processSequencerMessage(7,
+                new Message.CreateBucketMessage(&quot;new-bucket&quot;, &quot;req-cb&quot;, getDummySender()), 20L);
+
+        assertEquals(0, server.repairPendingCount(),
+                &quot;CreateBucket messages should not trigger repairs&quot;);
+    }
+
+    @Test
+    void testNewerCommitMissOverridesOlderForSameKey() throws Exception {
+        server = new StorageNodeServerV2(0, &quot;127.0.0.1&quot;, db, tempDir, metadataClient, pubSubClient, repairQueue);
+        server.start();
+
+        server.processSequencerMessage(3,
+                new Message.FileCommitMessage(&quot;bucket&quot;, &quot;dup-key&quot;, &quot;req-dup1&quot;, getDummySender(), 1024L), 100L);
+        server.processSequencerMessage(3,
+                new Message.FileCommitMessage(&quot;bucket&quot;, &quot;dup-key&quot;, &quot;req-dup2&quot;, getDummySender(), 1024L), 200L);
+
+        assertEquals(1, server.repairPendingCount(),
+                &quot;Multiple commits for the same key should compact to 1 pending repair&quot;);
+    }
+
+    @Test
+    void testActualBlobRepair() throws Exception {
+        byte[] originalData = &quot;Testing actual blob repair with erasure coding across nodes.&quot;.getBytes(StandardCharsets.UTF_8);
+        int k = 2;
+        int n = 3;
+        ErasureCoder coder = new ErasureCoder();
+        InputStream[] shards;
+        try (var bais = new java.io.ByteArrayInputStream(originalData)) {
+            shards = coder.shard(bais, originalData.length, k, n);
+        }
+        byte[] shard0 = shards[0].readAllBytes();
+        byte[] shard1 = shards[1].readAllBytes();
+        byte[] shard2 = shards[2].readAllBytes();
+
+        Javalin peer1 = Javalin.create(config -&gt;{
+            config.startup.showJavalinBanner = false;
+            config.routes.get(&quot;/store/{partition}/&lt;blobKey&gt;&quot;, ctx -&gt; {
+                ctx.header(&quot;X-Koop-Type&quot;, &quot;BLOB&quot;);
+                ctx.result(shard1);
+            });
+        }).start(0);
+        Javalin peer2 = Javalin.create(config -&gt;{
+            config.startup.showJavalinBanner = false;
+            config.routes.get(&quot;/store/{partition}/&lt;blobKey&gt;&quot;, ctx -&gt; {
+                ctx.header(&quot;X-Koop-Type&quot;, &quot;BLOB&quot;);
+                ctx.result(shard2);
+            });
+        }).start(0);
+
+        try {
+            server = new StorageNodeServerV2(0, &quot;127.0.0.1&quot;, db, tempDir, metadataClient, pubSubClient, repairQueue);
+            server.start();
+            port = server.port();
+
+            var es = new ErasureSetConfiguration.ErasureSet();
+            es.setNumber(1);
+            es.setM(k);
+            es.setN(n);
+            var m0 = new ErasureSetConfiguration.Machine(); m0.setIp(&quot;127.0.0.1&quot;); m0.setPort(port);
+            var m1 = new ErasureSetConfiguration.Machine(); m1.setIp(&quot;127.0.0.1&quot;); m1.setPort(peer1.port());
+            var m2 = new ErasureSetConfiguration.Machine(); m2.setIp(&quot;127.0.0.1&quot;); m2.setPort(peer2.port());
+            es.setMachines(List.of(m0, m1, m2));
+            var esConfig = new ErasureSetConfiguration();
+            esConfig.setErasureSets(List.of(es));
+
+            var ps = new PartitionSpreadConfiguration.PartitionSpread();
+            ps.setErasureSet(1);
+            List&lt;Integer&gt; parts = new java.util.ArrayList&lt;&gt;();
+            for(int i = 0; i &lt; 1024; i++) parts.add(i);
+            ps.setPartitions(parts);
+            var psConfig = new PartitionSpreadConfiguration();
+            psConfig.setPartitionSpread(List.of(ps));
+
+            fetcher.update(esConfig);
+            fetcher.update(psConfig);
+
+            Thread.sleep(500);
+
+            String bucket = &quot;repair-bucket&quot;;
+            String key = &quot;repair-key-actual&quot;;
+            String fullKey = bucket + &quot;/&quot; + key;
+            String reqId = &quot;req-repair-actual&quot;;
+
+            ErasureRouting routing = new ErasureRouting(psConfig, esConfig);
+            int partition = routing.getPartition(fullKey).orElseThrow();
+
+            // Pass the originalData length as the logical size
+            server.processSequencerMessage(partition, new Message.FileCommitMessage(bucket, key, reqId, getDummySender(), originalData.length), 100L);
+
+            // Wait for repair queue to drain, then GET the recovered shard.
+            await()
+                    .atMost(Duration.ofSeconds(10))
+                    .pollInterval(Duration.ofMillis(100))
+                    .until(() -&gt; server.repairPendingCount() == 0);
+
+            HttpRequest getReq = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://localhost:&quot; + port + &quot;/store/&quot; + partition + &quot;/&quot; + fullKey))
+                    .GET()
+                    .build();
+
+            AtomicReference&lt;HttpResponse&lt;byte[]&gt;&gt; resRef = new AtomicReference&lt;&gt;();
+            await()
+                    .atMost(Duration.ofSeconds(5))
+                    .pollInterval(Duration.ofMillis(100))
+                    .until(() -&gt; {
+                        HttpResponse&lt;byte[]&gt; r = http.send(getReq, HttpResponse.BodyHandlers.ofByteArray());
+                        resRef.set(r);
+                        return r.statusCode() == 200;
+                    });
+            assertArrayEquals(shard0, resRef.get().body(), &quot;Recovered shard should match original shard0 data&quot;);
+
+        } finally {
+            peer1.stop();
+            peer2.stop();
+            coder.shutdown();
+        }
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

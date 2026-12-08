@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistriBox · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistriBox · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../index.html">DistriBox</a> / <a href="../../../../../../index.html">fds</a> / <a href="../../../../../index.html">src</a> / <a href="../../../../index.html">test</a> / <a href="../../../index.html">java</a> / <a href="../../index.html">com</a> / <a href="../index.html">distribox</a> / <a href="index.html">fds</a> / <span>SharedTests.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/yolshin/DistriBox" target="_blank" rel="noopener">yolshin/DistriBox</a>, commit <code>45ca88343c25</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">90 lines · 2.6 KB · <a href="SharedTests.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distribox.fds;
+
+import com.distribox.fds.controllers.ServersController;
+import com.distribox.fds.entities.File;
+import com.distribox.fds.entities.Server;
+import com.distribox.fds.entities.User;
+import com.distribox.fds.repos.FilesRepository;
+import com.distribox.fds.repos.ServersRepository;
+import com.distribox.fds.repos.UsersRepository;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.context.annotation.PropertySource;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.util.*;
+
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@PropertySource(&quot;classpath:application.properties&quot;)
+public class SharedTests {
+
+	private static final Logger log = LoggerFactory.getLogger(SharedTests.class);
+
+	@Autowired
+	public ServersRepository serversRepository;
+
+	@Autowired
+	public FilesRepository filesRepository;
+	@Autowired
+	public UsersRepository usersRepository;
+
+//	@Autowired
+//	public TestRestTemplate restTemplate;
+
+	@BeforeAll
+	public void setupDB() {
+		List&lt;File&gt; files;
+		List&lt;User&gt; users;
+		Server s1 = new Server(&quot;s1&quot;);
+		Server s2 = new Server(&quot;s2&quot;);
+		s1 = serversRepository.save(s1);
+		s2 = serversRepository.save(s2);
+		log.info(&quot;S1: &quot; + s1.toString());
+		users = new ArrayList&lt;&gt;();
+		users.add(new User(&quot;benE&quot;));
+		users.add(new User(&quot;mberk&quot;));
+		users.add(new User(&quot;yberner&quot;));
+		users.add(new User(&quot;yolshin&quot;));
+
+		users.forEach(usersRepository::save);
+
+		files = new ArrayList&lt;&gt;();
+		files.add(new File(&quot;benFile&quot;, &quot;benE&quot;));
+		File berkFile = new File(&quot;file1&quot;, &quot;mberk&quot;);
+		berkFile.addServer(s2);
+		files.add(berkFile);
+		files.add(new File(&quot;bernerFile&quot;, &quot;yberner&quot;));
+		files.add(new File(&quot;olFile&quot;, &quot;yolshin&quot;));
+		files.forEach(filesRepository::save);
+		final Server fs1 = s1;
+		files.forEach(f -&gt; f.addServer(fs1));
+
+		files.forEach(filesRepository::save);
+		serversRepository.save(fs1);
+		serversRepository.save(s2);
+	}
+
+	public List&lt;Server&gt; serverList() {
+		return serversRepository.findAll();
+	}
+
+
+
+	@AfterAll
+	public void cleanup() {
+		serversRepository.deleteAll();
+		filesRepository.deleteAll();
+		usersRepository.deleteAll();
+	}
+
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

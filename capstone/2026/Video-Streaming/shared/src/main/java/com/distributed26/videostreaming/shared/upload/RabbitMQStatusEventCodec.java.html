@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">shared</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">shared</a> / <a href="index.html">upload</a> / <span>RabbitMQStatusEventCodec.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">87 lines · 3.9 KB · <a href="RabbitMQStatusEventCodec.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.shared.upload;
+
+import com.distributed26.videostreaming.shared.upload.events.JobEvent;
+import com.distributed26.videostreaming.shared.upload.events.NodeStatusEvent;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeProgressEvent;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeSegmentState;
+import com.distributed26.videostreaming.shared.upload.events.UploadFailedEvent;
+import com.distributed26.videostreaming.shared.upload.events.UploadMetaEvent;
+import com.distributed26.videostreaming.shared.upload.events.UploadStorageStatusEvent;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.ArrayList;
+import java.util.List;
+
+final class RabbitMQStatusEventCodec {
+    private RabbitMQStatusEventCodec() {
+    }
+
+    static JobEvent toEvent(JsonNode node) {
+        String jobId = node.path(&quot;jobId&quot;).asText();
+        String type = node.path(&quot;type&quot;).asText();
+        if (&quot;node_status&quot;.equals(type)) {
+            List&lt;NodeStatusEvent.NodeInfo&gt; nodes = new ArrayList&lt;&gt;();
+            JsonNode nodesNode = node.path(&quot;nodes&quot;);
+            if (nodesNode.isArray()) {
+                for (JsonNode n : nodesNode) {
+                    String name = n.path(&quot;name&quot;).asText(&quot;unknown&quot;);
+                    String state = n.path(&quot;state&quot;).asText(&quot;inactive&quot;);
+                    boolean ready = n.path(&quot;ready&quot;).asBoolean(true);
+                    nodes.add(new NodeStatusEvent.NodeInfo(name, state, ready));
+                }
+            }
+            int queueDepth = node.path(&quot;queueDepth&quot;).asInt(0);
+            int activeCount = node.path(&quot;activeCount&quot;).asInt(0);
+            int totalCount = node.path(&quot;totalCount&quot;).asInt(0);
+            return new NodeStatusEvent(nodes, queueDepth, activeCount, totalCount);
+        }
+        if (&quot;failed&quot;.equals(type)) {
+            String reason = node.path(&quot;reason&quot;).asText(null);
+            String machineId = node.path(&quot;machineId&quot;).asText(null);
+            String containerId = node.path(&quot;containerId&quot;).asText(null);
+            return new UploadFailedEvent(jobId, reason, machineId, containerId);
+        }
+        if (&quot;meta&quot;.equals(type) &amp;&amp; node.has(&quot;totalSegments&quot;)) {
+            return new UploadMetaEvent(jobId, node.path(&quot;totalSegments&quot;).asInt());
+        }
+        if (&quot;storage_status&quot;.equals(type)) {
+            String state = node.path(&quot;state&quot;).asText(&quot;&quot;);
+            String reason = node.path(&quot;reason&quot;).asText(null);
+            return new UploadStorageStatusEvent(jobId, state, reason);
+        }
+        if (&quot;transcode_progress&quot;.equals(type)) {
+            String profile = node.path(&quot;profile&quot;).asText(&quot;&quot;);
+            int segmentNumber = node.path(&quot;segmentNumber&quot;).asInt(-1);
+            int doneSegments = node.path(&quot;doneSegments&quot;).asInt(0);
+            int totalSegments = node.path(&quot;totalSegments&quot;).asInt(0);
+            String stateRaw = node.path(&quot;state&quot;).asText(&quot;FAILED&quot;);
+            TranscodeSegmentState state;
+            try {
+                state = TranscodeSegmentState.valueOf(stateRaw.toUpperCase());
+            } catch (IllegalArgumentException e) {
+                state = TranscodeSegmentState.FAILED;
+            }
+            return new TranscodeProgressEvent(jobId, profile, segmentNumber, state, doneSegments, totalSegments);
+        }
+        String taskId = node.path(&quot;taskId&quot;).asText(&quot;task&quot;);
+        return new JobEvent(jobId, taskId);
+    }
+
+    static String describeEventType(JobEvent event) {
+        if (event instanceof NodeStatusEvent) {
+            return &quot;node_status&quot;;
+        }
+        if (event instanceof UploadFailedEvent failed) {
+            return failed.getType();
+        }
+        if (event instanceof UploadMetaEvent) {
+            return &quot;meta&quot;;
+        }
+        if (event instanceof UploadStorageStatusEvent) {
+            return &quot;storage_status&quot;;
+        }
+        if (event instanceof TranscodeProgressEvent) {
+            return &quot;transcode_progress&quot;;
+        }
+        return &quot;task&quot;;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

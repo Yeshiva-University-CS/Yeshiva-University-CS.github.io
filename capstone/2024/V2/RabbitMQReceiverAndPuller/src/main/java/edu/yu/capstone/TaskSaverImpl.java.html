@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V2 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V2 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../index.html">V2</a> / <a href="../../../../../../index.html">RabbitMQReceiverAndPuller</a> / <a href="../../../../../index.html">src</a> / <a href="../../../../index.html">main</a> / <a href="../../../index.html">java</a> / <a href="../../index.html">edu</a> / <a href="../index.html">yu</a> / <a href="index.html">capstone</a> / <span>TaskSaverImpl.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V2</code>, commit <code>c3b410466e9c</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">141 lines · 5.9 KB · <a href="TaskSaverImpl.java">View raw file</a></p>
+            <pre class="code-view"><code>/*
+ * TaskSaverImpl class provides implementations for saving TranscodingTask objects to a database.
+ */
+package edu.yu.capstone;
+
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.web.client.RestTemplate;
+import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.Connection;
+
+
+/**
+ * Provides implementations for saving TranscodingTask objects to a database.
+ */
+public class TaskSaverImpl implements TaskSaver{
+    Channel channel;
+    String QUEUE_NAME;
+
+    public void setUp(Connection connection)  throws Exception{
+//        String rabbitHost = System.getenv(&quot;RABBITMQ_HOST&quot;);
+//        String port = System.getenv(&quot;RABBITMQ_PORT&quot;);
+//        String username = System.getenv(&quot;RABBITMQ_USERNAME&quot;);
+//        String password = System.getenv(&quot;RABBITMQ_PASSWORD&quot;);
+        QUEUE_NAME = System.getenv(&quot;RABBITMQ_LOGGER_QUEUE_NAME&quot;);
+
+//        // RabbitMQ connection parameters
+//        ConnectionFactory factory = new ConnectionFactory();
+//        factory.setHost(rabbitHost);
+//        factory.setPort(Integer.parseInt(port));
+//        factory.setUsername(username);
+//        factory.setPassword(password);
+
+//        Connection connection = factory.newConnection();
+        channel = connection.createChannel();
+
+        // Declare the queue
+        channel.queueDeclare(QUEUE_NAME, false, false, false, null);
+    }
+
+    /**
+     * Saves the TranscodingTask to the database with the specified event type, event name, and message.
+     *
+     * @param task The TranscodingTask to be saved
+     */
+    @Override
+    public void save(TranscodingTask task) {
+        String isDBSetup = System.getenv(&quot;IS_DB_SETUP&quot;);
+        boolean isDBSetupBool = Boolean.parseBoolean(isDBSetup);
+        if (!isDBSetupBool) {
+            System.out.println(&quot;Database is not setup. Defaulting to NoOpTaskSaver.&quot;);
+            return;
+        }
+        String host = System.getenv(&quot;MONGODB_HOST&quot;);
+        final String BASE_URL = &quot;http://&quot; + host + &quot;:8080&quot;; // Base URL of the API
+
+        RestTemplate restTemplate = new RestTemplate(); // Create a RestTemplate instance
+
+        // Configure MappingJackson2HttpMessageConverter for JSON conversion
+        restTemplate.getMessageConverters().add(new MappingJackson2HttpMessageConverter());
+
+        // Create headers
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        HttpEntity&lt;TranscodingTask&gt; request = new HttpEntity&lt;&gt;(task, headers);
+        // Make POST request to create a task
+        ResponseEntity&lt;TranscodingTask&gt; responseEntity = restTemplate.postForEntity(BASE_URL + &quot;/tasks&quot;, request, TranscodingTask.class);
+        TranscodingTask createdTask = responseEntity.getBody();
+
+
+        TaskJSONConversionUtility converter= new TaskJSONConverter();
+        String json= converter.taskToJSON(task);
+
+        // Publish the JSON message to the RabbitMQ queue
+        try {
+            channel.basicPublish(&quot;&quot;, QUEUE_NAME, null, json.getBytes());
+        }catch(Exception e){
+            e.printStackTrace();
+        }
+
+        System.out.println(&quot;Created Task: &quot; + createdTask);
+    }
+
+    public record TaskUpdateRequest(EventType eventType, EventName eventName, TaskStatus status, Integer requeueNum) {}
+
+    // They need an endpoint that supports this
+
+    /**
+     * Updates the metadata of a task in the database.
+     *
+     * @param taskId      The ID of the task being updated
+     * @param eventType   The new event type of the task
+     * @param eventName   The new event name of the task
+     * @param status      The new status of the task (optional, can be null to skip updating)
+     * @param requeueNum  The new requeue number of the task (optional, can be null to skip updating)
+     */
+    @Override
+    public void updateTask(String taskId, EventType eventType, EventName eventName, TaskStatus status, Integer requeueNum) {
+        String isDBSetup = System.getenv(&quot;IS_DB_SETUP&quot;);
+        boolean isDBSetupBool = Boolean.parseBoolean(isDBSetup);
+        if (!isDBSetupBool) {
+            System.out.println(&quot;Database is not setup. Defaulting to NoOpTaskSaver.&quot;);
+            return;
+        }
+        String host = System.getenv(&quot;MONGODB_HOST&quot;);
+        final String BASE_URL = &quot;http://&quot; + host + &quot;:8080&quot;; // Base URL of the API
+
+        RestTemplate restTemplate = new RestTemplate(); // Create a RestTemplate instance
+
+        // Configure MappingJackson2HttpMessageConverter for JSON conversion
+        restTemplate.getMessageConverters().add(new MappingJackson2HttpMessageConverter());
+
+        // Create headers
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        // Create a DTO object representing the update request
+        TaskUpdateRequest updateRequest = new TaskUpdateRequest(eventType, eventName, status, requeueNum);
+
+        // Create the request entity with the update request object
+        HttpEntity&lt;TaskUpdateRequest&gt; request = new HttpEntity&lt;&gt;(updateRequest, headers);
+
+        // Make PUT request to update the task metadata
+        restTemplate.put(BASE_URL + &quot;/tasks/update/&quot; + taskId, request);
+
+        TaskUpdate taskUpdate = new TaskUpdate(taskId, eventType, eventName, status, requeueNum);
+        UpdateTaskJSONConverter converter = new UpdateTaskJSONConverter();
+        String json= converter.taskUpdateToJSON(taskUpdate);
+        try {
+            channel.basicPublish(&quot;&quot;, QUEUE_NAME, null, json.getBytes());
+        }catch(Exception e){
+            e.printStackTrace();
+        }
+        System.out.println(&quot;Updated Task Metadata: Task ID - &quot; + taskId + &quot;, New Event Type - &quot; + eventType +
+                &quot;, New Event Name - &quot; + eventName + &quot;, New Status - &quot; + status + &quot;, New Requeue Number - &quot; + requeueNum);
+    }
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

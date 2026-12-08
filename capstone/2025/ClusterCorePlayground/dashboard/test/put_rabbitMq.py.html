@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">ClusterCorePlayground</a> / <a href="../index.html">dashboard</a> / <a href="index.html">test</a> / <span>put_rabbitMq.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">143 lines · 4.7 KB · <a href="put_rabbitMq.py">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env python3
+
+import pika
+import time
+import os
+import json
+import logging
+import datetime
+from datetime import datetime
+
+# Set up logging
+logging.basicConfig(
+    level=logging.INFO,
+    format=&#x27;%(asctime)s - %(levelname)s - %(message)s&#x27;,
+    handlers=[
+        logging.FileHandler(&quot;logs/producer.log&quot;),
+        logging.StreamHandler()
+    ]
+)
+logger = logging.getLogger(__name__)
+
+class PutRabbitMq:
+    def __init__(self, host=&#x27;localhost&#x27;):
+        &quot;&quot;&quot;Initialize with RabbitMQ connection details&quot;&quot;&quot;
+        self.host = host
+        self.connection = None
+        self.channel = None
+        
+        # Service IDs to rotate through
+        self.service_ids = [&quot;api-service-node1-1&quot;, &quot;database-service-node1-1&quot;, &quot;web-service-node2-1&quot;]
+        
+        # Create logs directory
+        os.makedirs(&quot;logs&quot;, exist_ok=True)
+    
+    def connect(self):
+        &quot;&quot;&quot;Connect to RabbitMQ&quot;&quot;&quot;
+        # Connection parameters
+        connection_params = pika.ConnectionParameters(
+            host=self.host,
+            connection_attempts=10,
+            retry_delay=5
+        )
+        
+        logger.info(f&quot;Connecting to RabbitMQ at {self.host}...&quot;)
+        
+        try:
+            # Connect to RabbitMQ
+            self.connection = pika.BlockingConnection(connection_params)
+            self.channel = self.connection.channel()
+            return True
+        except Exception as e:
+            logger.error(f&quot;Failed to connect to RabbitMQ: {e}&quot;)
+            return False
+    
+    def setup_exchange(self):
+        &quot;&quot;&quot;Set up the headers exchange&quot;&quot;&quot;
+        if not self.channel:
+            if not self.connect():
+                return False
+        
+        # Declare the headers exchange
+        headers_exchange = &#x27;headers_exchange&#x27;
+        self.channel.exchange_declare(
+            exchange=headers_exchange,
+            exchange_type=&#x27;headers&#x27;
+        )
+        
+        logger.info(f&quot;Declared headers exchange: {headers_exchange}&quot;)
+        return True
+    
+    def run(self):
+        &quot;&quot;&quot;Run the RabbitMQ producer&quot;&quot;&quot;
+        if not self.setup_exchange():
+            logger.error(&quot;Failed to set up RabbitMQ exchange. Exiting.&quot;)
+            return
+        
+        # Counter for messages and rounds
+        counter = 0
+        round_number = 1
+        
+        headers_exchange = &#x27;headers_exchange&#x27;
+        logger.info(f&quot;Producer started. Publishing messages to headers exchange: {headers_exchange}&quot;)
+        
+        try:
+            while True:
+                # Rotate through service IDs
+                service_id = self.service_ids[counter % len(self.service_ids)]
+                counter += 1
+                
+                # Create timestamp and format it
+                timestamp = time.time()
+                formatted_time = datetime.now().strftime(&#x27;%Y-%m-%d %H:%M:%S&#x27;)
+                
+                # Create message with service ID and round number
+                message_text = f&quot;Message for {service_id}&quot;
+                message_log = f&quot;Sent: {message_text} at {formatted_time} with service_id={service_id}, round={round_number}&quot;
+                
+                # Set up headers
+                headers = {
+                    &#x27;service_id&#x27;: service_id,
+                    &#x27;round&#x27;: str(round_number)
+                }
+                
+                # Publish message to the headers exchange
+                self.channel.basic_publish(
+                    exchange=headers_exchange,
+                    routing_key=&#x27;&#x27;,  # Not used for headers exchanges
+                    body=message_log,
+                    properties=pika.BasicProperties(
+                        delivery_mode=2,  # make message persistent
+                        headers=headers
+                    )
+                )
+                
+                # Log the sent message
+                logger.info(f&quot;Sent: {message_text} at {formatted_time} with service_id={service_id}, round={round_number}&quot;)
+                
+                # If we&#x27;ve gone through all services, increment the round number
+                if counter % len(self.service_ids) == 0:
+                    round_number += 1
+                
+                # Wait 1 second before sending next message
+                time.sleep(1)
+                
+        except KeyboardInterrupt:
+            logger.info(&quot;Producer stopped by user&quot;)
+            if self.connection:
+                self.connection.close()
+        except Exception as e:
+            logger.error(f&quot;Error in producer: {e}&quot;)
+            if self.connection:
+                self.connection.close()
+
+if __name__ == &quot;__main__&quot;:
+    # Wait for RabbitMQ to be ready
+    time.sleep(5)
+    
+    # Set RabbitMQ host from environment variable if provided
+    rabbitmq_host = os.environ.get(&#x27;RABBITMQ_HOST&#x27;, &#x27;localhost&#x27;)
+    
+    # Start the RabbitMQ producer
+    producer = PutRabbitMq(host=rabbitmq_host)
+    producer.run()</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

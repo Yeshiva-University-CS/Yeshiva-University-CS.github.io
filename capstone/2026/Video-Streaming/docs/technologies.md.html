@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">docs</a> / <span>technologies.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="technologies.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="technologies">Technologies</h1>
+<p>This document lists the main tools and technologies used in the project, why each one was chosen, and which alternatives were considered but not selected.</p>
+<h2 id="core-language-and-runtime">Core Language And Runtime</h2>
+<h3 id="java-17">Java 17</h3>
+<h2 id="build-and-dependency-management">Build And Dependency Management</h2>
+<h3 id="maven">Maven</h3>
+<h2 id="http-service-framework">HTTP Service Framework</h2>
+<h3 id="javalin">Javalin</h3>
+<p>Chosen because:</p>
+<ul>
+<li>the project needs lightweight HTTP and WebSocket endpoints rather than a large enterprise framework</li>
+<li>Javalin keeps routing explicit and easy to follow</li>
+</ul>
+<p>Alternatives considered:</p>
+<ul>
+<li>Spring Boot</li>
+<li>raw Jetty/Servlet APIs</li>
+</ul>
+<p>Why they were not chosen:</p>
+<ul>
+<li>Spring Boot would have worked, but it adds more framework surface area than this project needs</li>
+<li>raw Servlet APIs would be more verbose and would slow down development without improving the architecture</li>
+</ul>
+<h2 id="messaging-and-asynchronous-coordination">Messaging And Asynchronous Coordination</h2>
+<h3 id="rabbitmq">RabbitMQ</h3>
+<p>Chosen because:</p>
+<ul>
+<li>the system needs asynchronous communication between upload, status, and processing paths</li>
+<li>RabbitMQ supports both event fan-out and work-queue patterns needed by the project</li>
+<li>it is easy to run locally and in Docker-based deployments</li>
+</ul>
+<p>Alternatives considered:</p>
+<ul>
+<li>Apache Kafka</li>
+</ul>
+<p>Why they were not chosen:</p>
+<ul>
+<li>Kafka is powerful but heavier than needed for this workload and local deployment model</li>
+</ul>
+<h2 id="object-storage">Object Storage</h2>
+<h3 id="minio">MinIO</h3>
+<p>Chosen because:</p>
+<ul>
+<li>the system needs durable storage for uploaded chunks, processed segments, and HLS artifacts</li>
+<li>MinIO is S3-compatible, which keeps the storage interface realistic and portable</li>
+<li>it is simple to run locally for development and demos</li>
+</ul>
+<p>Alternatives considered:</p>
+<ul>
+<li>AWS S3 directly</li>
+</ul>
+<p>Why they were not chosen:</p>
+<ul>
+<li>AWS S3 would work well in production-like environments, but MinIO is easier for local development and course demonstration</li>
+</ul>
+<h3 id="aws-sdk-for-java-v2">AWS SDK for Java v2</h3>
+<p>Chosen because:</p>
+<ul>
+<li>MinIO is S3-compatible, so the standard AWS S3 SDK (<code>software.amazon.awssdk:s3</code>) provides a well-tested client with no MinIO-specific libraries needed</li>
+<li>the SDK includes both <code>S3Client</code> for server-side operations and <code>S3Presigner</code> for generating presigned URLs without making network calls</li>
+<li>path-style access is natively supported, which is required for MinIO in Docker</li>
+<li>using the standard SDK means the storage layer can be retargeted to real AWS S3 with only a config change</li>
+</ul>
+<p>The <code>S3StorageClient</code> class in the <code>shared</code> module builds both an <code>S3Client</code> (pointed at the internal MinIO endpoint) and an <code>S3Presigner</code> (pointed at the public endpoint) from a single <code>StorageConfig</code>. All services consume the <code>ObjectStorageClient</code> interface, keeping the S3 dependency confined to one implementation class.</p>
+<h2 id="relational-database">Relational Database</h2>
+<h3 id="postgresql">PostgreSQL</h3>
+<p>Chosen because:</p>
+<ul>
+<li>the project needs durable structured state for upload status, video readiness, processing coordination, and recovery</li>
+<li>PostgreSQL supports transactions, row locking, and SQL semantics that are useful for distributed coordination</li>
+<li>it is reliable and familiar for local and containerized environments</li>
+</ul>
+<p>Alternatives considered:</p>
+<ul>
+<li>MySQL</li>
+<li>SQLite</li>
+<li>MongoDB</li>
+</ul>
+<p>Why they were not chosen:</p>
+<ul>
+<li>MySQL could support similar persistence needs, but PostgreSQL is a stronger fit for transaction-heavy coordination logic</li>
+<li>SQLite is not suitable as the shared coordination database for multi-node service replicas</li>
+<li>MongoDB is weaker for the row-locking and transactional coordination patterns used here</li>
+</ul>
+<h2 id="media-processing">Media Processing</h2>
+<h3 id="ffmpeg">FFmpeg</h3>
+<h2 id="containerization-and-deployment">Containerization And Deployment</h2>
+<h3 id="docker-and-docker-compose">Docker And Docker Compose</h3>
+<p>Chosen because:</p>
+<ul>
+<li>the system depends on several services that need reproducible local startup</li>
+<li>Docker Compose makes it easy to run Postgres, RabbitMQ, MinIO, and the application services together</li>
+<li>containerization reduces environment drift across machines</li>
+</ul>
+<h3 id="docker-swarm">Docker Swarm</h3>
+<p>Chosen because:</p>
+<ul>
+<li>the project needs a simple way to run multiple service replicas across nodes</li>
+<li>Docker Swarm is lighter-weight than Kubernetes and easier to integrate into the existing Docker-based workflow</li>
+<li>it is enough to demonstrate multi-node deployment and redundancy</li>
+</ul>
+<h3 id="kubernetes-and-helm">Kubernetes And Helm</h3>
+<p>Chosen because:</p>
+<ul>
+<li>the project needs a standard orchestration path for replicated services, stateful infrastructure, and declarative deployment</li>
+<li>Kubernetes provides native <code>Deployment</code>, <code>StatefulSet</code>, <code>Service</code>, <code>ConfigMap</code>, <code>Secret</code>, and health-probe primitives that match the system architecture well</li>
+<li>Helm keeps the multi-service deployment packaged as one chart with environment-specific values</li>
+</ul>
+<p>Why they were chosen in addition to Swarm:</p>
+<ul>
+<li>Swarm remains the simpler demo path, but Kubernetes better represents the operational model used by modern clustered deployments</li>
+<li>the RabbitMQ, Postgres, and MinIO dependencies map naturally onto Kubernetes stateful workloads</li>
+<li>Kubernetes service discovery and readiness handling make the replica model explicit and inspectable</li>
+</ul>
+<h2 id="logging-and-testing">Logging And Testing</h2>
+<h3 id="log4j-slf4j">Log4j / SLF4J</h3>
+<p>Chosen because:</p>
+<ul>
+<li>the system needs structured service logging across multiple Java modules</li>
+<li>these libraries are standard and integrate cleanly with Java services</li>
+</ul>
+<h3 id="junit">JUnit</h3>
+<p>Chosen because:</p>
+<ul>
+<li>it is the standard Java testing framework</li>
+<li>it integrates directly with Maven and the project’s module structure</li>
+</ul>
+<h2 id="summary">Summary</h2>
+<p>The technology choices favor:</p>
+<ul>
+<li>explainability over framework complexity</li>
+<li>local reproducibility over managed-service dependence</li>
+<li>durable shared infrastructure over ad hoc in-memory coordination</li>
+<li>tools that make distributed behavior visible and testable</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

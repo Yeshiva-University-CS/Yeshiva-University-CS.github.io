@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistriBox · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistriBox · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../index.html">DistriBox</a> / <a href="../../../../../../../index.html">fds</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">distribox</a> / <a href="../index.html">fds</a> / <a href="index.html">zookeeper</a> / <span>ZookeeperConfig.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/yolshin/DistriBox" target="_blank" rel="noopener">yolshin/DistriBox</a>, commit <code>45ca88343c25</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">148 lines · 5.0 KB · <a href="ZookeeperConfig.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distribox.fds.zookeeper;
+
+import org.apache.curator.framework.CuratorFramework;
+import org.apache.curator.framework.CuratorFrameworkFactory;
+import org.apache.curator.framework.recipes.leader.LeaderLatch;
+import org.apache.curator.framework.recipes.leader.Participant;
+import org.apache.curator.retry.ExponentialBackoffRetry;
+import org.apache.zookeeper.data.Stat;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+@Configuration
+public class ZookeeperConfig {
+
+    private CuratorFramework client;
+    public LeaderLatch leaderLatch;
+    @Value(&quot;${zookeeper.connectionString}&quot;)
+    private String connectionString;
+
+    @Value(&quot;${server.url}&quot;)
+    private String url;
+
+    public boolean isLeader() {
+        try {
+            String leaderId = leaderLatch.getLeader().getId();
+            return leaderId.equals(url);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+    public String leaderId() {
+        try {
+            return leaderLatch.getLeader().getId();
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    @Bean
+    public CuratorFramework curatorFramework() throws Exception {
+        System.out.println(&quot;Zookeeper connection string: &quot; + connectionString + &quot; port: &quot; + url);
+        client = CuratorFrameworkFactory.builder()
+                .connectString(connectionString)
+                .retryPolicy(new ExponentialBackoffRetry(Integer.MAX_VALUE, 3))
+                .build();
+        client.start();
+
+        // Create the LeaderLatch
+        //allows the FDS to participate in leader election
+        leaderLatch = new LeaderLatch(client, &quot;/my-group&quot;, url);
+        leaderLatch.start();
+        // Run the code in a loop
+        ExecutorService executorService = Executors.newSingleThreadExecutor();
+
+        executorService.submit(() -&gt; {
+            while (true) {
+                if (!leaderLatch.hasLeadership()) {
+                    System.out.println(&quot;I am NOT the leader on port &quot; + url);
+                } else {
+                    System.out.println(&quot;I AM the leader on port &quot; + url + &quot; and I do nothing YET&quot;);
+                    Stat stat = client.checkExists().forPath(&quot;/leader&quot;);
+                    if (stat == null) {
+                        client.create().forPath(&quot;/leader&quot;, url.getBytes());
+                    } else {
+                        client.setData().forPath(&quot;/leader&quot;, url.getBytes());
+                    }
+                }
+
+                // Sleep for some time before running again
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException e) {
+                    // Handle the exception
+                }
+            }
+        });
+
+// Shutdown the executor service when no longer needed
+        executorService.shutdown();
+
+        return client;
+    }
+
+    public void start() throws Exception {
+        // start the client
+        client.start();
+    }
+
+    public CuratorFramework getClient() {
+        return client;
+    }
+
+    public List&lt;Participant&gt; getParticipants() {
+        try {
+            return leaderLatch.getParticipants().stream().toList();
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    public void stop() {
+        // stop the client when you are done
+        client.close();
+    }
+
+    public static void main(String[] args) throws Exception {
+        CuratorFramework client = CuratorFrameworkFactory.builder()
+                .connectString(&quot;localhost:2181,localhost:2182,localhost:2183&quot;)
+                .retryPolicy(new ExponentialBackoffRetry(Integer.MAX_VALUE, 3))
+                .build();
+        client.start();
+        client.delete().forPath(&quot;/leader&quot;);
+        LeaderLatch leaderLatch = new LeaderLatch(client, &quot;/example/leader-latch&quot;, &quot;port&quot;);
+        leaderLatch.start();
+        // Run the code in a loop
+        ExecutorService executorService = Executors.newSingleThreadExecutor();
+
+        executorService.submit(() -&gt; {
+            while (true) {
+                if (!leaderLatch.hasLeadership()) {
+                    System.out.println(&quot;I am NOT the leader on port &quot;);
+                } else {
+                    System.out.println(&quot;I AM the leader on port &quot;+ &quot; and I do nothing YET&quot;);
+                    client.setData().forPath(&quot;/leader&quot;, &quot;port&quot;.getBytes());
+                }
+
+                // Sleep for some time before running again
+                try {
+                    Thread.sleep(10000);
+                } catch (InterruptedException e) {
+                    // Handle the exception
+                }
+            }
+        });
+
+// Shutdown the executor service when no longer needed
+        executorService.shutdown();
+//        System.out.println(&quot;PRINTING OUT ALL THE CHILDREN &quot; + client.getChildren().forPath(&quot;/&quot;));
+//
+//        zkClient.stop();
+    }
+}
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

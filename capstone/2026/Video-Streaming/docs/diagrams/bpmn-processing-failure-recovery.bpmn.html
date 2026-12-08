@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">Video-Streaming</a> / <a href="../index.html">docs</a> / <a href="index.html">diagrams</a> / <span>bpmn-processing-failure-recovery.bpmn</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">276 lines · 13.9 KB · <a href="bpmn-processing-failure-recovery.bpmn">View raw file</a></p>
+            <pre class="code-view"><code>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot; standalone=&quot;no&quot;?&gt;
+&lt;bpmn:definitions xmlns:bpmn=&quot;http://www.omg.org/spec/BPMN/20100524/MODEL&quot; xmlns:bpmndi=&quot;http://www.omg.org/spec/BPMN/20100524/DI&quot; xmlns:dc=&quot;http://www.omg.org/spec/DD/20100524/DC&quot; xmlns:di=&quot;http://www.omg.org/spec/DD/20100524/DI&quot; xmlns:open-bpmn=&quot;http://open-bpmn.org/XMLSchema&quot; xmlns:xsi=&quot;http://www.w3.org/2001/XMLSchema-instance&quot; id=&quot;Definitions_ProcessingRecovery&quot; targetNamespace=&quot;http://distributed26.com/bpmn&quot;&gt;
+  &lt;bpmn:process id=&quot;Process_ProcessingRecovery&quot; isExecutable=&quot;false&quot; name=&quot;Processing Failure and Recovery&quot; processType=&quot;Public&quot;&gt;
+    &lt;bpmn:documentation id=&quot;documentation_JzZ0Lg&quot;/&gt;
+    &lt;bpmn:extensionElements&gt;
+      &lt;open-bpmn:auto-align/&gt;
+    &lt;/bpmn:extensionElements&gt;
+    &lt;bpmn:startEvent id=&quot;Start_TaskArrives&quot; name=&quot;Transcode task available&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_urmsIw&quot;/&gt;
+      &lt;bpmn:outgoing&gt;PF_1&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:startEvent&gt;
+    &lt;bpmn:task id=&quot;Task_ClaimTask&quot; name=&quot;Claim task and persist state&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_0RU0yQ&quot;/&gt;
+      &lt;bpmn:incoming&gt;PF_1&lt;/bpmn:incoming&gt;
+      &lt;bpmn:outgoing&gt;PF_2&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:task&gt;
+    &lt;bpmn:task id=&quot;Task_TranscodeToSpool&quot; name=&quot;Transcode segment to local spool&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_IbKDTg&quot;/&gt;
+      &lt;bpmn:incoming&gt;PF_2&lt;/bpmn:incoming&gt;
+      &lt;bpmn:outgoing&gt;PF_3&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:task&gt;
+    &lt;bpmn:boundaryEvent attachedToRef=&quot;Task_TranscodeToSpool&quot; id=&quot;Boundary_TranscodeCrash&quot; name=&quot;Crash mid-transcode&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_y8CAYw&quot;/&gt;
+      &lt;bpmn:errorEventDefinition/&gt;
+      &lt;bpmn:outgoing&gt;PF_F1&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:boundaryEvent&gt;
+    &lt;bpmn:task id=&quot;Task_CreateUploadTask&quot; name=&quot;Create local upload task&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_s54WMA&quot;/&gt;
+      &lt;bpmn:incoming&gt;PF_3&lt;/bpmn:incoming&gt;
+      &lt;bpmn:outgoing&gt;PF_4&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:task&gt;
+    &lt;bpmn:task id=&quot;Task_UploadOutput&quot; name=&quot;Upload processed output to MinIO / S3&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_P8y7uQ&quot;/&gt;
+      &lt;bpmn:incoming&gt;PF_4&lt;/bpmn:incoming&gt;
+      &lt;bpmn:outgoing&gt;PF_5&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:task&gt;
+    &lt;bpmn:boundaryEvent attachedToRef=&quot;Task_UploadOutput&quot; id=&quot;Boundary_UploadCrash&quot; name=&quot;Crash mid-upload&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_FZAzHg&quot;/&gt;
+      &lt;bpmn:errorEventDefinition/&gt;
+      &lt;bpmn:outgoing&gt;PF_F2&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:boundaryEvent&gt;
+    &lt;bpmn:task id=&quot;Task_MarkDone&quot; name=&quot;Persist DONE state&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_JcucoA&quot;/&gt;
+      &lt;bpmn:incoming&gt;PF_5&lt;/bpmn:incoming&gt;
+      &lt;bpmn:outgoing&gt;PF_6&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:task&gt;
+    &lt;bpmn:endEvent id=&quot;End_Processed&quot; name=&quot;Segment completed&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_cQ1HGw&quot;/&gt;
+      &lt;bpmn:incoming&gt;PF_6&lt;/bpmn:incoming&gt;
+    &lt;/bpmn:endEvent&gt;
+    &lt;bpmn:task id=&quot;Task_Redeliver&quot; name=&quot;RabbitMQ redelivers task&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_wzQwxA&quot;/&gt;
+      &lt;bpmn:incoming&gt;PF_F1&lt;/bpmn:incoming&gt;
+      &lt;bpmn:outgoing&gt;PF_R1&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:task&gt;
+    &lt;bpmn:task id=&quot;Task_StartupRecovery&quot; name=&quot;Run startup recovery&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_EOS0hQ&quot;/&gt;
+      &lt;bpmn:incoming&gt;PF_F2&lt;/bpmn:incoming&gt;
+      &lt;bpmn:outgoing&gt;PF_R2&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:task&gt;
+    &lt;bpmn:task id=&quot;Task_ResetUploads&quot; name=&quot;Reset UPLOADING to PENDING&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_LDEWGA&quot;/&gt;
+      &lt;bpmn:incoming&gt;PF_R2&lt;/bpmn:incoming&gt;
+      &lt;bpmn:outgoing&gt;PF_R3&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:task&gt;
+    &lt;bpmn:task id=&quot;Task_ScanSpool&quot; name=&quot;Scan orphaned spool files&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_OQZhgg&quot;/&gt;
+      &lt;bpmn:incoming&gt;PF_R3&lt;/bpmn:incoming&gt;
+      &lt;bpmn:outgoing&gt;PF_R4&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:task&gt;
+    &lt;bpmn:task id=&quot;Task_RequeueMissing&quot; name=&quot;Requeue incomplete segments&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_wjrtRA&quot;/&gt;
+      &lt;bpmn:incoming&gt;PF_R4&lt;/bpmn:incoming&gt;
+      &lt;bpmn:outgoing&gt;PF_R5&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:task&gt;
+    &lt;bpmn:exclusiveGateway id=&quot;Gateway_RecoveredOutput&quot; name=&quot;Recovered output available?&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_25bjGg&quot;/&gt;
+      &lt;bpmn:incoming&gt;PF_R5&lt;/bpmn:incoming&gt;
+      &lt;bpmn:outgoing&gt;PF_R6&lt;/bpmn:outgoing&gt;
+      &lt;bpmn:outgoing&gt;PF_R7&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:exclusiveGateway&gt;
+    &lt;bpmn:task id=&quot;Task_ResumeUpload&quot; name=&quot;Resume upload worker flow&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_jzooeA&quot;/&gt;
+      &lt;bpmn:incoming&gt;PF_R6&lt;/bpmn:incoming&gt;
+      &lt;bpmn:outgoing&gt;PF_R8&lt;/bpmn:outgoing&gt;
+    &lt;/bpmn:task&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_1&quot; sourceRef=&quot;Start_TaskArrives&quot; targetRef=&quot;Task_ClaimTask&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_wdDAJA&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_2&quot; sourceRef=&quot;Task_ClaimTask&quot; targetRef=&quot;Task_TranscodeToSpool&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_paCvyA&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_3&quot; sourceRef=&quot;Task_TranscodeToSpool&quot; targetRef=&quot;Task_CreateUploadTask&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_Doee1w&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_4&quot; sourceRef=&quot;Task_CreateUploadTask&quot; targetRef=&quot;Task_UploadOutput&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_UiYevg&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_5&quot; sourceRef=&quot;Task_UploadOutput&quot; targetRef=&quot;Task_MarkDone&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_e9BoMw&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_6&quot; sourceRef=&quot;Task_MarkDone&quot; targetRef=&quot;End_Processed&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_pNRD9g&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_F1&quot; sourceRef=&quot;Boundary_TranscodeCrash&quot; targetRef=&quot;Task_Redeliver&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_WtR3FA&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_R1&quot; sourceRef=&quot;Task_Redeliver&quot; targetRef=&quot;Task_ClaimTask&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_It6xZA&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_F2&quot; sourceRef=&quot;Boundary_UploadCrash&quot; targetRef=&quot;Task_StartupRecovery&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_UFHgAA&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_R2&quot; sourceRef=&quot;Task_StartupRecovery&quot; targetRef=&quot;Task_ResetUploads&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_V1ZH8Q&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_R3&quot; sourceRef=&quot;Task_ResetUploads&quot; targetRef=&quot;Task_ScanSpool&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_xlW0Zw&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_R4&quot; sourceRef=&quot;Task_ScanSpool&quot; targetRef=&quot;Task_RequeueMissing&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_0dDk8g&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_R5&quot; sourceRef=&quot;Task_RequeueMissing&quot; targetRef=&quot;Gateway_RecoveredOutput&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_nFBXNg&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_R6&quot; name=&quot;yes&quot; sourceRef=&quot;Gateway_RecoveredOutput&quot; targetRef=&quot;Task_ResumeUpload&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_w4f5Kw&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_R7&quot; name=&quot;no&quot; sourceRef=&quot;Gateway_RecoveredOutput&quot; targetRef=&quot;Task_ClaimTask&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_YBcO4w&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+    &lt;bpmn:sequenceFlow id=&quot;PF_R8&quot; sourceRef=&quot;Task_ResumeUpload&quot; targetRef=&quot;Task_MarkDone&quot;&gt;
+      &lt;bpmn:documentation id=&quot;documentation_VLFhoA&quot;/&gt;
+    &lt;/bpmn:sequenceFlow&gt;
+  &lt;/bpmn:process&gt;
+  &lt;bpmndi:BPMNDiagram id=&quot;BPMNDiagram_ProcessingRecovery&quot;&gt;
+    &lt;bpmndi:BPMNPlane bpmnElement=&quot;Process_ProcessingRecovery&quot; id=&quot;BPMNPlane_ProcessingRecovery&quot;&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Start_TaskArrives&quot; id=&quot;Shape_Start_TaskArrives&quot;&gt;
+        &lt;dc:Bounds height=&quot;36&quot; width=&quot;36&quot; x=&quot;80&quot; y=&quot;162&quot;/&gt;
+        &lt;bpmndi:BPMNLabel id=&quot;BPMNLabel_VuPaTg&quot;&gt;
+          &lt;dc:Bounds height=&quot;20.0&quot; width=&quot;100.0&quot; x=&quot;48.0&quot; y=&quot;201.0&quot;/&gt;
+        &lt;/bpmndi:BPMNLabel&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Task_ClaimTask&quot; id=&quot;Shape_Task_ClaimTask&quot;&gt;
+        &lt;dc:Bounds height=&quot;80&quot; width=&quot;150&quot; x=&quot;160&quot; y=&quot;140&quot;/&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Task_TranscodeToSpool&quot; id=&quot;Shape_Task_TranscodeToSpool&quot;&gt;
+        &lt;dc:Bounds height=&quot;80&quot; width=&quot;170&quot; x=&quot;370&quot; y=&quot;140&quot;/&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Boundary_TranscodeCrash&quot; id=&quot;Shape_Boundary_TranscodeCrash&quot;&gt;
+        &lt;dc:Bounds height=&quot;36&quot; width=&quot;36&quot; x=&quot;522&quot; y=&quot;202&quot;/&gt;
+        &lt;bpmndi:BPMNLabel id=&quot;BPMNLabel_6azMpg&quot;&gt;
+          &lt;dc:Bounds height=&quot;20.0&quot; width=&quot;100.0&quot; x=&quot;490.0&quot; y=&quot;241.0&quot;/&gt;
+        &lt;/bpmndi:BPMNLabel&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Task_CreateUploadTask&quot; id=&quot;Shape_Task_CreateUploadTask&quot;&gt;
+        &lt;dc:Bounds height=&quot;80&quot; width=&quot;150&quot; x=&quot;590&quot; y=&quot;140&quot;/&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Task_UploadOutput&quot; id=&quot;Shape_Task_UploadOutput&quot;&gt;
+        &lt;dc:Bounds height=&quot;80&quot; width=&quot;190&quot; x=&quot;800&quot; y=&quot;140&quot;/&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Boundary_UploadCrash&quot; id=&quot;Shape_Boundary_UploadCrash&quot;&gt;
+        &lt;dc:Bounds height=&quot;36.0&quot; width=&quot;36.0&quot; x=&quot;957.0&quot; y=&quot;188.0&quot;/&gt;
+        &lt;bpmndi:BPMNLabel id=&quot;BPMNLabel_JHC0sw&quot;&gt;
+          &lt;dc:Bounds height=&quot;20.0&quot; width=&quot;100.0&quot; x=&quot;925.0&quot; y=&quot;227.0&quot;/&gt;
+        &lt;/bpmndi:BPMNLabel&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Task_MarkDone&quot; id=&quot;Shape_Task_MarkDone&quot;&gt;
+        &lt;dc:Bounds height=&quot;80&quot; width=&quot;140&quot; x=&quot;1040&quot; y=&quot;140&quot;/&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;End_Processed&quot; id=&quot;Shape_End_Processed&quot;&gt;
+        &lt;dc:Bounds height=&quot;36&quot; width=&quot;36&quot; x=&quot;1220&quot; y=&quot;162&quot;/&gt;
+        &lt;bpmndi:BPMNLabel id=&quot;BPMNLabel_hX0JHw&quot;&gt;
+          &lt;dc:Bounds height=&quot;20.0&quot; width=&quot;100.0&quot; x=&quot;1188.0&quot; y=&quot;201.0&quot;/&gt;
+        &lt;/bpmndi:BPMNLabel&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Task_Redeliver&quot; id=&quot;Shape_Task_Redeliver&quot;&gt;
+        &lt;dc:Bounds height=&quot;80&quot; width=&quot;170&quot; x=&quot;370&quot; y=&quot;300&quot;/&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Task_StartupRecovery&quot; id=&quot;Shape_Task_StartupRecovery&quot;&gt;
+        &lt;dc:Bounds height=&quot;80&quot; width=&quot;170&quot; x=&quot;800&quot; y=&quot;300&quot;/&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Task_ResetUploads&quot; id=&quot;Shape_Task_ResetUploads&quot;&gt;
+        &lt;dc:Bounds height=&quot;80&quot; width=&quot;170&quot; x=&quot;1030&quot; y=&quot;300&quot;/&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Task_ScanSpool&quot; id=&quot;Shape_Task_ScanSpool&quot;&gt;
+        &lt;dc:Bounds height=&quot;80&quot; width=&quot;170&quot; x=&quot;1260&quot; y=&quot;300&quot;/&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Task_RequeueMissing&quot; id=&quot;Shape_Task_RequeueMissing&quot;&gt;
+        &lt;dc:Bounds height=&quot;80&quot; width=&quot;170&quot; x=&quot;1490&quot; y=&quot;300&quot;/&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Gateway_RecoveredOutput&quot; id=&quot;Shape_Gateway_RecoveredOutput&quot; isMarkerVisible=&quot;true&quot;&gt;
+        &lt;dc:Bounds height=&quot;50&quot; width=&quot;50&quot; x=&quot;1715&quot; y=&quot;315&quot;/&gt;
+        &lt;bpmndi:BPMNLabel id=&quot;BPMNLabel_EX3oBA&quot;&gt;
+          &lt;dc:Bounds height=&quot;20.0&quot; width=&quot;100.0&quot; x=&quot;1690.0&quot; y=&quot;368.0&quot;/&gt;
+        &lt;/bpmndi:BPMNLabel&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNShape bpmnElement=&quot;Task_ResumeUpload&quot; id=&quot;Shape_Task_ResumeUpload&quot;&gt;
+        &lt;dc:Bounds height=&quot;80&quot; width=&quot;170&quot; x=&quot;1810&quot; y=&quot;300&quot;/&gt;
+      &lt;/bpmndi:BPMNShape&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_1&quot; id=&quot;Edge_PF_1&quot;&gt;
+        &lt;di:waypoint x=&quot;116.0&quot; y=&quot;180.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;160.0&quot; y=&quot;180.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_2&quot; id=&quot;Edge_PF_2&quot;&gt;
+        &lt;di:waypoint x=&quot;310.0&quot; y=&quot;180.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;370.0&quot; y=&quot;180.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_3&quot; id=&quot;Edge_PF_3&quot;&gt;
+        &lt;di:waypoint x=&quot;540.0&quot; y=&quot;180.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;590.0&quot; y=&quot;180.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_4&quot; id=&quot;Edge_PF_4&quot;&gt;
+        &lt;di:waypoint x=&quot;740.0&quot; y=&quot;180.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;800.0&quot; y=&quot;180.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_5&quot; id=&quot;Edge_PF_5&quot;&gt;
+        &lt;di:waypoint x=&quot;990.0&quot; y=&quot;180.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;1040.0&quot; y=&quot;180.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_6&quot; id=&quot;Edge_PF_6&quot;&gt;
+        &lt;di:waypoint x=&quot;1180.0&quot; y=&quot;180.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;1220.0&quot; y=&quot;180.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_F1&quot; id=&quot;Edge_PF_F1&quot;&gt;
+        &lt;di:waypoint x=&quot;540.0&quot; y=&quot;238.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;540.0&quot; y=&quot;269.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;455.0&quot; y=&quot;269.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;455.0&quot; y=&quot;300.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_R1&quot; id=&quot;Edge_PF_R1&quot;&gt;
+        &lt;di:waypoint x=&quot;455.0&quot; y=&quot;300.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;455.0&quot; y=&quot;260.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;235.0&quot; y=&quot;260.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;235.0&quot; y=&quot;220.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_F2&quot; id=&quot;Edge_PF_F2&quot;&gt;
+        &lt;di:waypoint x=&quot;957.0&quot; y=&quot;206.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;885.0&quot; y=&quot;206.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;885.0&quot; y=&quot;300.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_R2&quot; id=&quot;Edge_PF_R2&quot;&gt;
+        &lt;di:waypoint x=&quot;970.0&quot; y=&quot;340.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;1030.0&quot; y=&quot;340.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_R3&quot; id=&quot;Edge_PF_R3&quot;&gt;
+        &lt;di:waypoint x=&quot;1200.0&quot; y=&quot;340.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;1260.0&quot; y=&quot;340.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_R4&quot; id=&quot;Edge_PF_R4&quot;&gt;
+        &lt;di:waypoint x=&quot;1430.0&quot; y=&quot;340.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;1490.0&quot; y=&quot;340.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_R5&quot; id=&quot;Edge_PF_R5&quot;&gt;
+        &lt;di:waypoint x=&quot;1660.0&quot; y=&quot;340.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;1715.0&quot; y=&quot;340.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_R6&quot; id=&quot;Edge_PF_R6&quot;&gt;
+        &lt;di:waypoint x=&quot;1765.0&quot; y=&quot;340.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;1810.0&quot; y=&quot;340.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_R7&quot; id=&quot;Edge_PF_R7&quot;&gt;
+        &lt;di:waypoint x=&quot;1740.0&quot; y=&quot;315.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;1740.0&quot; y=&quot;100.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;235.0&quot; y=&quot;100.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;235.0&quot; y=&quot;140.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+      &lt;bpmndi:BPMNEdge bpmnElement=&quot;PF_R8&quot; id=&quot;Edge_PF_R8&quot;&gt;
+        &lt;di:waypoint x=&quot;1895.0&quot; y=&quot;300.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;1895.0&quot; y=&quot;260.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;1110.0&quot; y=&quot;260.0&quot;/&gt;
+        &lt;di:waypoint x=&quot;1110.0&quot; y=&quot;220.0&quot;/&gt;
+      &lt;/bpmndi:BPMNEdge&gt;
+    &lt;/bpmndi:BPMNPlane&gt;
+  &lt;/bpmndi:BPMNDiagram&gt;
+&lt;/bpmn:definitions&gt;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

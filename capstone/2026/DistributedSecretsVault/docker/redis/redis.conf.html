@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">DistributedSecretsVault</a> / <a href="../index.html">docker</a> / <a href="index.html">redis</a> / <span>redis.conf</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">189 lines · 7.6 KB · <a href="redis.conf">View raw file</a></p>
+            <pre class="code-view"><code># ============================================================================
+# Redis Configuration for Distributed Secrets Vault
+# ============================================================================
+# This Redis instance serves as the PRIMARY STORAGE for a single application node.
+# Each node runs its own isolated Redis instance storing its partition of data.
+
+
+# ============================================================================
+# NETWORK CONFIGURATION
+# ============================================================================
+
+# Bind to all network interfaces (required for Docker containers)
+# Since this is per-node storage, only the local application node should connect
+bind 0.0.0.0
+
+# Protected mode prevents external access when no password is set
+# Should remain &#x27;yes&#x27; to enforce authentication requirements
+protected-mode yes
+
+
+# ============================================================================
+# SECURITY &amp; AUTHENTICATION
+# ============================================================================
+
+# Redis password authentication
+# Password configured via command line: --requirepass ${REDIS_PASSWORD}
+# See docker-compose.yml for environment variable configuration
+# When using this file for Redis configuration, uncomment and set:
+# requirepass REDIS_PASSWORD
+
+# Disable dangerous commands that could cause catastrophic data loss
+# These commands delete all data and must be blocked in production
+# NEVER enable these for primary storage in production
+rename-command FLUSHDB &quot;&quot;
+rename-command FLUSHALL &quot;&quot;
+
+# CONFIG must NOT be disabled when using Redis images that bundle modules (RediSearch,
+# RedisBloom): those modules call CONFIG at load time and crash (SIGSEGV) if it is
+# disabled. Restrict CONFIG via ACLs in production if needed.
+# rename-command CONFIG &quot;&quot;
+
+# Additional commands to consider disabling for production:
+# rename-command KEYS &quot;&quot;      # Can cause performance issues on large datasets
+# rename-command DEBUG &quot;&quot;     # Debugging commands that could affect stability
+
+
+# ============================================================================
+# PERSISTENCE CONFIGURATION
+# ============================================================================
+# Redis is primary storage - persistence MUST be enabled and reliable.
+# Data loss in Redis means permanent data loss for this node&#x27;s partition.
+
+# Enable Append-Only File (AOF) persistence
+# Logs every write operation to ensure durability
+# Without this, all data is lost on restart
+appendonly yes
+
+# AOF fsync policy - determines when data is written to disk
+# - always: fsync after every write (safest, recommended for primary storage)
+# - everysec: fsync once per second (acceptable with ~1s potential data loss)
+# - no: let OS decide when to fsync (NOT recommended for primary storage)
+# Using &#x27;everysec&#x27; as a balance - consider &#x27;always&#x27; for maximum durability
+appendfsync everysec
+
+# Use RDB format for the AOF rewrite base to reduce file size
+# Combines fast loading of RDB with AOF durability
+aof-use-rdb-preamble yes
+
+# RDB snapshot configuration: save &lt;seconds&gt; &lt;changes&gt;
+# Multiple save points provide additional recovery options
+# These work alongside AOF persistence for defense in depth
+# 900 1 = after 15 min if at least 1 key changed; 300 10 = 5 min/10 keys; 60 10000 = 1 min/10000 keys
+save 900 1
+save 300 10
+save 60 10000
+
+# Directory where RDB snapshots and AOF files are stored
+# Use /data for Redis containers so the default user can write to the mounted volume.
+# Ensure this directory has sufficient space and proper permissions.
+dir /data
+
+# Load truncated AOF file at startup
+# If AOF is corrupted, try to load as much as possible
+# &#x27;yes&#x27; allows recovery from partial corruption (recommended)
+aof-load-truncated yes
+
+# Rewrite AOF file if size grows beyond threshold
+# Keeps AOF file manageable by removing redundant commands
+auto-aof-rewrite-percentage 100
+auto-aof-rewrite-min-size 64mb
+
+
+# ============================================================================
+# MEMORY MANAGEMENT
+# ============================================================================
+# For primary storage, prevent data loss by disabling automatic eviction.
+# Application must handle out-of-memory conditions explicitly.
+
+# Memory eviction policy when maxmemory limit is reached
+# - noeviction: Return errors when memory limit is reached (REQUIRED for primary storage)
+# - allkeys-lru: Evict least recently used keys (NEVER use for primary storage)
+# - volatile-lru: Evict LRU keys with an expiration set
+# - allkeys-random: Evict random keys (NEVER use for primary storage)
+# - volatile-random: Evict random keys with expiration set
+# - volatile-ttl: Evict keys with shortest TTL
+# MUST use &#x27;noeviction&#x27; to prevent automatic data loss
+maxmemory-policy noeviction
+
+# Maximum memory Redis can use
+# Set based on node capacity and expected data volume
+# Monitor usage and scale vertically/horizontally as needed
+# Set to ~70-80% of allocated container memory
+maxmemory 2gb
+
+
+# ============================================================================
+# PERFORMANCE TUNING
+# ============================================================================
+# Optimized for reliability and data integrity as primary storage
+
+# Maximum number of connected clients
+# For per-node storage, typically only the local application connects
+# Set conservatively to prevent resource exhaustion
+maxclients 50
+
+# Close connection after client is idle for N seconds (0 = disable)
+# Helps free up resources from inactive connections
+# Can be more aggressive for per-node storage
+timeout 300
+
+# Send TCP keepalive messages to detect dead peers
+# Recommended to enable to avoid accumulating dead connections
+tcp-keepalive 300
+
+# Number of databases (0-15 by default)
+# Plan database usage based on application architecture
+# Each database is isolated - choose appropriate database IDs for different data types
+# TODO db 1 can be used for primary data, db 2 can be used for intermediate operations
+databases 2
+
+
+# ============================================================================
+# SLOW LOG CONFIGURATION
+# ============================================================================
+
+# Log queries that take longer than this many microseconds
+# 10000 microseconds = 10 milliseconds
+# Helps identify performance bottlenecks
+slowlog-log-slower-than 10000
+
+# Maximum number of slow log entries to keep in memory
+# Older entries are discarded when limit is reached
+slowlog-max-len 128
+
+
+# ============================================================================
+# ADVANCED CONFIGURATION
+# ============================================================================
+
+# Use LZF compression for RDB snapshots
+# Trades CPU for disk space (no network benefit since no replication)
+# Recommended for efficient disk utilization
+rdbcompression yes
+
+# Enable RDB file checksum for corruption detection
+# Performance penalty is acceptable for data integrity
+rdbchecksum yes
+
+# Disable Transparent Huge Pages (THP) warning
+# THP can cause latency issues with Redis
+# Set this on the host system: echo never &gt; /sys/kernel/mm/transparent_hugepage/enabled
+
+# Enable active memory defragmentation (Redis 4.0+)
+# Helps reduce memory fragmentation over time
+# Important for long-running primary storage instances
+activedefrag yes
+
+# Lazy freeing for improved performance
+# Performs expensive deletions in a background thread
+# Safe to enable for primary storage
+lazyfree-lazy-eviction yes
+lazyfree-lazy-expire yes
+lazyfree-lazy-server-del yes
+replica-lazy-flush yes
+
+# Stop writes if RDB/AOF background save fails
+# CRITICAL: Prevents accepting writes when persistence is broken
+# Ensures data loss cannot occur silently
+stop-writes-on-bgsave-error yes
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

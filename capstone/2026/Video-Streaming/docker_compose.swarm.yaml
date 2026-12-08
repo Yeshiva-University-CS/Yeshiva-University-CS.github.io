@@ -1,0 +1,456 @@
+version: '3.8'
+services:
+  upload-service:
+    image: video-streaming-app:latest
+    environment:
+        PG_URL: ${PG_URL}
+        PG_USER: ${PG_USER}
+        PG_PASSWORD: ${PG_PASSWORD}
+        MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+        MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+        MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+        MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME}
+        MINIO_REGION: ${MINIO_REGION}
+        RABBITMQ_HOST: ${RABBITMQ_HOST}
+        RABBITMQ_PORT: ${RABBITMQ_PORT}
+        RABBITMQ_USER: ${RABBITMQ_USER}
+        RABBITMQ_PASS: ${RABBITMQ_PASS}
+        RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+        RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE}
+        RABBITMQ_STATUS_QUEUE: ${RABBITMQ_STATUS_QUEUE}
+        RABBITMQ_STATUS_BINDING: ${RABBITMQ_STATUS_BINDING}
+        RABBITMQ_TASK_QUEUE: ${RABBITMQ_TASK_QUEUE}
+        RABBITMQ_TASK_BINDING: ${RABBITMQ_TASK_BINDING}
+        SERVICE_MODE: upload
+        STATUS_PORT: ${STATUS_PORT}
+    command:
+      - /bin/sh
+      - -c
+      - |
+          python3 - <<'PY'
+          import socket, time
+          host = "rabbitmq"
+          port = 5672
+          deadline = time.time() + 120
+          while time.time() < deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print("rabbitmq ready")
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit("rabbitmq not reachable")
+          PY
+          python3 - <<'PY'
+          import socket, time
+          host = "postgres"
+          port = 5432
+          deadline = time.time() + 120
+          while time.time() < deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print("postgres ready")
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit("postgres not reachable")
+          PY
+          exec java -jar /app/upload-service.jar
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=2)\" || exit 1"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    ports:
+      - "8080:8080"
+    deploy:
+      replicas: 3
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+      update_config:
+        order: start-first
+      rollback_config:
+        order: start-first
+
+  status-service:
+    image: video-streaming-app:latest
+    environment:
+        PG_URL: ${PG_URL}
+        PG_USER: ${PG_USER}
+        PG_PASSWORD: ${PG_PASSWORD}
+        MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+        MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+        MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+        MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME}
+        MINIO_REGION: ${MINIO_REGION}
+        RABBITMQ_HOST: ${RABBITMQ_HOST}
+        RABBITMQ_PORT: ${RABBITMQ_PORT}
+        RABBITMQ_USER: ${RABBITMQ_USER}
+        RABBITMQ_PASS: ${RABBITMQ_PASS}
+        RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+        RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE}
+        RABBITMQ_STATUS_QUEUE: ${RABBITMQ_STATUS_QUEUE}
+        RABBITMQ_STATUS_BINDING: ${RABBITMQ_STATUS_BINDING}
+        RABBITMQ_TASK_QUEUE: ${RABBITMQ_TASK_QUEUE}
+        RABBITMQ_TASK_BINDING: ${RABBITMQ_TASK_BINDING}
+        SERVICE_MODE: status
+        STATUS_PORT: ${STATUS_PORT}
+    command:
+      - /bin/sh
+      - -c
+      - |
+          python3 - <<'PY'
+          import socket, time
+          host = "rabbitmq"
+          port = 5672
+          deadline = time.time() + 120
+          while time.time() < deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print("rabbitmq ready")
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit("rabbitmq not reachable")
+          PY
+          python3 - <<'PY'
+          import socket, time
+          host = "postgres"
+          port = 5432
+          deadline = time.time() + 120
+          while time.time() < deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print("postgres ready")
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit("postgres not reachable")
+          PY
+          exec java -jar /app/upload-service.jar
+    ports:
+      - "8081:8081"
+    deploy:
+      replicas: 3
+
+  streaming-service:
+    image: video-streaming-app:latest
+    environment:
+      PG_URL: ${PG_URL}
+      PG_USER: ${PG_USER}
+      PG_PASSWORD: ${PG_PASSWORD}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME}
+      MINIO_REGION: ${MINIO_REGION}
+      STREAMING_PORT: ${STREAMING_PORT}
+    command:
+      - /bin/sh
+      - -c
+      - |
+          python3 - <<'PY'
+          import socket, time
+          host = "postgres"
+          port = 5432
+          deadline = time.time() + 120
+          while time.time() < deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print("postgres ready")
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit("postgres not reachable")
+          PY
+          python3 - <<'PY'
+          import socket, time
+          host = "minio"
+          port = 9000
+          deadline = time.time() + 120
+          while time.time() < deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print("minio ready")
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit("minio not reachable")
+          PY
+          exec java -jar /app/streaming-service.jar
+    ports:
+      - "8083:8083"
+    deploy:
+      replicas: 3
+
+  processing-service:
+    image: video-streaming-app:latest
+    environment:
+      PG_URL: ${PG_URL}
+      PG_USER: ${PG_USER}
+      PG_PASSWORD: ${PG_PASSWORD}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME}
+      MINIO_REGION: ${MINIO_REGION}
+      RABBITMQ_HOST: ${RABBITMQ_HOST}
+      RABBITMQ_PORT: ${RABBITMQ_PORT}
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASS: ${RABBITMQ_PASS}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE}
+      RABBITMQ_STATUS_QUEUE: ${RABBITMQ_STATUS_QUEUE_PROCESSING}
+      RABBITMQ_STATUS_BINDING: ${RABBITMQ_STATUS_BINDING}
+      RABBITMQ_TASK_QUEUE: ${RABBITMQ_TASK_QUEUE}
+      RABBITMQ_TASK_BINDING: ${RABBITMQ_TASK_BINDING}
+      SERVICE_MODE: processing
+      PROCESSING_PORT: ${PROCESSING_PORT}
+      WORKER_POOL_SIZE: ${WORKER_POOL_SIZE}
+      PROCESSING_RECOVERY_RECONCILIATION_MILLIS: ${PROCESSING_RECOVERY_RECONCILIATION_MILLIS:-60000}
+      PROCESSING_RECOVERY_QUEUED_STALE_MILLIS: ${PROCESSING_RECOVERY_QUEUED_STALE_MILLIS:-300000}
+      THREADS_PER_WORKER: ${THREADS_PER_WORKER}
+    command:
+      - /bin/sh
+      - -c
+      - |
+          python3 - <<'PY'
+          import socket, time
+          host = "rabbitmq"
+          port = 5672
+          deadline = time.time() + 120
+          while time.time() < deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print("rabbitmq ready")
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit("rabbitmq not reachable")
+          PY
+          python3 - <<'PY'
+          import socket, time
+          host = "minio"
+          port = 9000
+          deadline = time.time() + 120
+          while time.time() < deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print("minio ready")
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit("minio not reachable")
+          PY
+          exec java -jar /app/processing-service.jar
+    ports:
+      - "8082:8082"
+    deploy:
+      replicas: 3
+
+  # ── RabbitMQ 3-node cluster ───────────────────────────────
+  rabbitmq1:
+    image: rabbitmq:3-management
+    hostname: rabbitmq1
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS}
+      RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
+      RABBITMQ_NODENAME: rabbit@rabbitmq1
+    configs:
+      - source: rabbitmq_conf
+        target: /etc/rabbitmq/rabbitmq.conf
+      - source: rabbitmq_plugins
+        target: /etc/rabbitmq/enabled_plugins
+    volumes:
+      - rabbitmq1_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+
+  rabbitmq2:
+    image: rabbitmq:3-management
+    hostname: rabbitmq2
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS}
+      RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
+      RABBITMQ_NODENAME: rabbit@rabbitmq2
+    configs:
+      - source: rabbitmq_conf
+        target: /etc/rabbitmq/rabbitmq.conf
+      - source: rabbitmq_plugins
+        target: /etc/rabbitmq/enabled_plugins
+    volumes:
+      - rabbitmq2_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+
+  rabbitmq3:
+    image: rabbitmq:3-management
+    hostname: rabbitmq3
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS}
+      RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE}
+      RABBITMQ_NODENAME: rabbit@rabbitmq3
+    configs:
+      - source: rabbitmq_conf
+        target: /etc/rabbitmq/rabbitmq.conf
+      - source: rabbitmq_plugins
+        target: /etc/rabbitmq/enabled_plugins
+    volumes:
+      - rabbitmq3_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+
+  # HAProxy load-balancer — keeps DNS name "rabbitmq" so
+  # RABBITMQ_HOST=rabbitmq works without any app code changes.
+  rabbitmq:
+    image: haproxy:2.8-alpine
+    configs:
+      - source: haproxy_cfg
+        target: /usr/local/etc/haproxy/haproxy.cfg
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+
+  minio:
+    image: quay.io/minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    deploy:
+      replicas: 1
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${PG_USER}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: ${PG_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./upload-service/docs/db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    ports:
+      - "5432:5432"
+    deploy:
+      replicas: 1
+
+  node-watcher:
+    image: video-streaming-app:latest
+    environment:
+      PG_USER: ${PG_USER}
+      PG_PASSWORD: ${PG_PASSWORD}
+      PG_DB: ${PG_DB}
+      PG_URL: ${PG_URL}
+      RABBITMQ_HOST: ${RABBITMQ_HOST}
+      RABBITMQ_PORT: ${RABBITMQ_PORT}
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASS: ${RABBITMQ_PASS}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE}
+      WATCH_CONTAINER_NAME_PREFIX: ${WATCH_CONTAINER_NAME_PREFIX}
+      FAILURE_REASON: ${FAILURE_REASON}
+      UPDATE_DB_STATUS: ${UPDATE_DB_STATUS}
+      PYTHONUNBUFFERED: ${PYTHONUNBUFFERED}
+      DEBUG_EVENTS: ${DEBUG_EVENTS}
+      DEDUP_WINDOW_SECONDS: ${DEDUP_WINDOW_SECONDS}
+    command:
+      - /bin/sh
+      - -c
+      - |
+          python3 - <<'PY'
+          import socket, time
+          host = "rabbitmq"
+          port = int("${RABBITMQ_PORT}")
+          deadline = time.time() + 120
+          while time.time() < deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print("rabbitmq ready")
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit("rabbitmq not reachable")
+          PY
+          python3 /app/node-watcher/watcher.py
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    deploy:
+      mode: global
+
+configs:
+  rabbitmq_conf:
+    file: ./rabbitmq/rabbitmq.conf
+  rabbitmq_plugins:
+    file: ./rabbitmq/enabled_plugins
+  haproxy_cfg:
+    file: ./rabbitmq/haproxy.cfg
+
+volumes:
+  rabbitmq1_data:
+  rabbitmq2_data:
+  rabbitmq3_data:
+  minio_data:
+  postgres_data:
+
+networks:
+  default:
+    external: true
+    name: video_default

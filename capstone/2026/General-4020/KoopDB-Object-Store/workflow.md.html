@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+    <script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs"; mermaid.initialize({ startOnLoad: true, securityLevel: "strict" });</script>
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">KoopDB-Object-Store</a> / <span>workflow.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="workflow.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="workflow-diagrams">Workflow Diagrams</h1>
+<p>This document displays the <strong>planned target-state</strong> workflow diagrams for each supported use case in the Koop distributed object store. Koop exposes an S3-compatible API; all operations flow through the <strong>Query Processor (QP)</strong> gateway before being fanned out to <strong>Storage Nodes (SN)</strong> via erasure-coded shards.</p>
+<blockquote>
+<p><strong>Related documents:</strong>
+- <a href="scope.md.html">Scope</a> — supported use cases and error cases
+- <a href="architecture.md.html">Architecture Overview</a> — system component overview and redundancy model</p>
+<p><strong>Erasure configuration shown in the diagrams:</strong> The sequence diagrams below depict the
+larger deployment configuration of <code>n = 9</code> total shards (<code>m = 6</code> data + <code>k = 3</code>
+parity, <code>write_quorum = 7</code>), which is what the <a href="../../Koop/k8s-9/index.html"><code>k8s-9/</code></a> deployment and the
+<a href="../../Koop/docker-compose.k8s.yml.html"><code>docker-compose.k8s*.yml</code></a> files seed. The default local
+<a href="../../Koop/docker-compose.yml.html"><code>docker-compose.yml</code></a> (used by the system-tests E2E suite via
+<a href="../../Koop/system-tests/src/test/java/koop/DockerComposeS3E2EIT.java.html"><code>DockerComposeS3E2EIT</code></a>)
+and the smaller <a href="../../Koop/k8s/index.html"><code>k8s/</code></a> deployment run <code>n = 6, m = 4, k = 2, write_quorum = 5</code>
+over 6 storage nodes; the flow is identical, only the numbers change. Where this document
+writes <code>≥ m</code> it means "at least the data-shard count" (reads need <code>m</code> shards to reconstruct);
+where it writes <code>≥ write_quorum</code> it means the shard upload / commit ACK threshold from
+<code>erasure_set_configurations</code> in Etcd. For the 9-node diagrams that is <code>m = 6</code> and
+<code>write_quorum = 7</code>.</p>
+</blockquote>
+<hr>
+<h2 id="table-of-contents">Table of Contents</h2>
+<ol>
+<li><a href="#system-component-overview">System Component Overview</a></li>
+<li><a href="#1-put-object">PUT Object</a></li>
+<li><a href="#2-get-object">GET Object</a></li>
+<li><a href="#3-delete-object">DELETE Object</a></li>
+<li><a href="#4-create-bucket">Create Bucket</a></li>
+<li><a href="#5-delete-bucket">Delete Bucket</a></li>
+<li><a href="#6-head-bucket-bucket-exists">Head Bucket (Bucket Exists)</a></li>
+<li><a href="#7-list-objects-in-bucket">List Objects in Bucket</a></li>
+<li><a href="#8-multipart-upload--create">Multipart Upload — Create</a></li>
+<li><a href="#9-multipart-upload--upload-part">Multipart Upload — Upload Part</a></li>
+<li><a href="#10-multipart-upload--complete">Multipart Upload — Complete</a></li>
+<li><a href="#11-multipart-upload--abort">Multipart Upload — Abort</a></li>
+<li><a href="#12-storage-node-repair-flow">Storage Node Repair Flow</a></li>
+<li><a href="#13-gossip-based-garbage-collection">Gossip-Based Garbage Collection</a></li>
+<li><a href="#14-node-discovery--health-probing">Node Discovery / Health Probing</a></li>
+</ol>
+<hr>
+<h2 id="system-component-overview">System Component Overview</h2>
+<p>The following diagram shows the high-level components involved in every workflow. Each request enters through the S3-compatible HTTP gateway (<a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/gateway/Main.java.html"><code>Main.java</code></a>), is processed by the <a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/processor/StorageWorker.java.html"><code>StorageWorker</code></a>, and is fanned out to the storage nodes in the target erasure set. Kafka (pub/sub) provides per-partition sequencing for write/delete and multipart commit ordering — commit messages are published to a partition-keyed topic so that all storage nodes in the erasure set apply mutations for a given partition in the same order. Redis (or an in-memory <a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/processor/cache/MemoryCacheClient.java.html"><code>MemoryCacheClient</code></a> in dev/test) is used by the Query Processor for multipart upload session tracking. Storage nodes persist shard bytes as files on disk and maintain operation metadata in RocksDB through <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/StorageNodeServerV2.java.html"><code>StorageNodeServerV2</code></a>, <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/StorageNodeV2.java.html"><code>StorageNodeV2</code></a>, and <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/db/Database.java.html"><code>Database</code></a>.</p>
+<p><img alt="System Container Overview" src="../../Koop/docs/diagrams/Containers.svg.html"></p>
+<hr>
+<h2 id="1-put-object">1. PUT Object</h2>
+<p><strong>Route:</strong> <code>PUT /{bucket}/{key}</code></p>
+<p>The QP erasure-encodes the object into <code>n</code> shards (9 in the configuration shown) and streams them concurrently to all storage nodes via HTTP. After <code>write_quorum</code> shard upload ACKs are received, the QP publishes an ordered PUT commit through Kafka. Storage nodes apply the sequenced commit by atomically writing OpLog + Metadata updates in RocksDB. The client is acknowledged only after <code>write_quorum</code> commit ACKs are received.</p>
+<pre class="mermaid">sequenceDiagram
+    participant C as S3 Client
+    participant QP as Query Processor
+    participant Kafka as Kafka / PubSub (Sequencer)
+    participant SN as Storage Nodes (×9)
+    participant RDB as RocksDB (each SN)
+
+    C-&gt;&gt;QP: PUT /{bucket}/{key} [data]
+    QP-&gt;&gt;QP: Erasure-encode → 9 shards
+
+    par Stream shards concurrently
+        QP-&gt;&gt;SN: PUT /store/{partition}/{key}?id=X [shard i]
+    and
+        SN--&gt;&gt;QP: 200 shard received
+    end
+
+    Note over QP: Wait for write_quorum (≥ 7)
+
+    QP-&gt;&gt;Kafka: Publish ordered PUT commit
+    Kafka-&gt;&gt;SN: Deliver sequenced PUT
+
+    par Apply commit on nodes
+        SN-&gt;&gt;RDB: Atomic write OpLog + Metadata
+    and
+        RDB--&gt;&gt;SN: OK
+    and
+        SN--&gt;&gt;QP: 200 ACK
+    end
+
+    Note over QP: Wait for write_quorum (≥ 7)
+    QP--&gt;&gt;C: 200 OK
+</pre>
+<h3 id="error-cases">Error Cases</h3>
+<pre class="mermaid">flowchart TD
+    A[PUT request received] --&gt; B{Content-Length &gt; 0?}
+    B -- No --&gt; Z1[400 Bad Request]
+    B -- Yes --&gt; C[Erasure-encode + stream shards concurrently]
+    C --&gt; D{≥ write_quorum shard ACKs received?}
+    D -- No --&gt; Z2[500 Internal Error to client]
+    D -- Yes --&gt; K[200 OK to client]
+</pre>
+<hr>
+<h2 id="2-get-object">2. GET Object</h2>
+<p><strong>Route:</strong> <code>GET /{bucket}/{key}</code></p>
+<p>The QP queries all <code>n</code> storage nodes for their shard. At least <code>m</code> shards (the erasure-coding data-shard count) must be available to reconstruct the object. The QP streams the reconstructed data back to the client.</p>
+<p>See <a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/processor/StorageWorker.java.html"><code>StorageWorker.get()</code></a> and <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/StorageNodeV2.java.html"><code>StorageNodeV2.retrieve()</code></a>.</p>
+<pre class="mermaid">sequenceDiagram
+    participant C as S3 Client
+    participant QP as Query Processor
+    participant SN as Storage Nodes (×n, here n=9)
+    participant Disk as Disk (each SN)
+
+    C-&gt;&gt;QP: GET /{bucket}/{key}
+    QP-&gt;&gt;QP: Hash key → erasure set + partition
+    par Request shards concurrently
+        QP-&gt;&gt;SN: GET /store/{partition}/{bucket}/{key}
+        SN-&gt;&gt;Disk: Read shard via &quot;current&quot; version pointer
+        Disk--&gt;&gt;SN: shard bytes
+        SN--&gt;&gt;QP: 200 + shard bytes
+    end
+    Note over QP: Collect available shards
+    alt ≥ m shards available (here ≥6)
+        QP-&gt;&gt;QP: Erasure-decode → reconstruct object
+        QP--&gt;&gt;C: 200 OK [object data stream]
+    else &lt; m shards available
+        QP--&gt;&gt;C: 500 Internal Error (too many nodes lost)
+    end
+</pre>
+<h3 id="conflicting-versions">Conflicting Versions</h3>
+<p>When nodes report different versions of the same key (e.g. a write is mid-commit), the QP picks the <strong>maximum reported version</strong> across responders and tries to reconstruct from the shards at that version. If fewer than <code>m</code> shards are present at the max version, it falls back to an older version via <code>reconstructFromOlderVersion</code> rather than failing. A latest-version tombstone short-circuits to <code>404 NoSuchKey</code>; only an outright reconstruction failure surfaces as <code>500 InternalError</code>.</p>
+<pre class="mermaid">flowchart TD
+    A[Collect shard metadata responses] --&gt; B{Any shards responded?}
+    B -- No --&gt; N[404 NoSuchKey]
+    B -- Yes --&gt; C[Pick maxVersion across responders]
+    C --&gt; T{Is maxVersion a tombstone?}
+    T -- Yes --&gt; N
+    T -- No --&gt; Q{≥ m shards at maxVersion?}
+    Q -- Yes --&gt; D[Reconstruct at maxVersion → return]
+    Q -- No --&gt; F[reconstructFromOlderVersion: try the next-lower version that has ≥ m shards]
+    F --&gt; R{Reconstruction succeeded?}
+    R -- Yes --&gt; D
+    R -- No --&gt; X[500 InternalError]
+</pre>
+<hr>
+<h2 id="3-delete-object">3. DELETE Object</h2>
+<p><strong>Route:</strong> <code>DELETE /{bucket}/{key}</code></p>
+<p>DELETE is sequenced through Kafka to guarantee per-partition ordering with PUT. Storage nodes apply a tombstone commit in RocksDB (OpLog + Metadata) and acknowledge once durable. Physical shard cleanup is <strong>decoupled</strong> from the client ACK path: the commit handler enqueues the obsolete shard paths into the <code>pending_deletes</code> RocksDB column family, and the <code>BlobDeletionWorker</code> drains that queue asynchronously to remove shard files from disk. This keeps client latency bounded by the metadata commit and lets gossip-based garbage collection batch the actual disk work. See <a href="#13-gossip-based-garbage-collection">§13 Gossip-Based Garbage Collection</a>.</p>
+<pre class="mermaid">sequenceDiagram
+    participant C as S3 Client
+    participant QP as Query Processor
+    participant Kafka as Kafka / PubSub (Sequencer)
+    participant SN as Storage Nodes (×n, n=9)
+    participant RDB as RocksDB (each SN)
+
+    C-&gt;&gt;QP: DELETE /{bucket}/{key}
+    QP-&gt;&gt;Kafka: Publish ordered DELETE commit message
+    Kafka-&gt;&gt;SN: Deliver sequenced DELETE for this partition
+
+    par Apply tombstone commit
+        SN-&gt;&gt;RDB: Atomic write tombstone in Metadata + OpLog
+    and
+        RDB--&gt;&gt;SN: OK
+    and
+        SN--&gt;&gt;QP: 200 ACK
+    end
+
+    Note over QP: Wait for write_quorum (≥ 7)
+    QP--&gt;&gt;C: 204 No Content
+
+    Note over SN: Asynchronous cleanup: Tombstone marks intent;
+    Note over SN: BlobDeletionWorker drains pending_deletes
+    Note over SN: column family.
+</pre>
+<hr>
+<h2 id="4-create-bucket">4. Create Bucket</h2>
+<p><strong>Route:</strong> <code>PUT /{bucket}</code></p>
+<p>Bucket creation is sequenced through Kafka/pub/sub. Storage nodes store the bucket record in their RocksDB bucket table (via <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/db/Database.java.html"><code>Database.createBucket()</code></a> and <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/StorageNodeV2.java.html"><code>StorageNodeV2.createBucket()</code></a>). A write quorum must acknowledge before the client is notified.</p>
+<pre class="mermaid">sequenceDiagram
+    participant C as S3 Client
+    participant QP as Query Processor
+    participant Kafka as Kafka / PubSub (Sequencer)
+    participant SN as Storage Nodes (×n, here n=9)
+    participant RDB as RocksDB (each SN)
+
+    C-&gt;&gt;QP: PUT /{bucket}
+    QP-&gt;&gt;QP: Check if bucket already exists
+    alt Bucket already exists
+        QP--&gt;&gt;C: 409 Conflict (S3 BucketAlreadyExists)
+    else Bucket does not exist
+        QP-&gt;&gt;Kafka: Publish CreateBucketMessage
+        Kafka-&gt;&gt;SN: Deliver ordered operation to all nodes
+        SN-&gt;&gt;RDB: Atomic write → Bucket table + OpLog entry
+        SN--&gt;&gt;QP: ACK
+        Note over QP: Wait for write_quorum commit ACKs (here ≥7)
+        QP--&gt;&gt;C: 200 OK
+    end
+</pre>
+<hr>
+<h2 id="5-delete-bucket">5. Delete Bucket</h2>
+<p><strong>Route:</strong> <code>DELETE /{bucket}</code></p>
+<p>Bucket deletion publishes a <code>DeleteBucketMessage</code> via pub/sub. Storage nodes write a tombstone to the RocksDB bucket table (via <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/db/Database.java.html"><code>Database.deleteBucket()</code></a>). The bucket record is logically deleted; any remaining objects in the bucket are not immediately purged.</p>
+<pre class="mermaid">sequenceDiagram
+    participant C as S3 Client
+    participant QP as Query Processor
+    participant Kafka as Kafka / PubSub (Sequencer)
+    participant SN as Storage Nodes (×n, here n=9)
+    participant RDB as RocksDB (each SN)
+
+    C-&gt;&gt;QP: DELETE /{bucket}
+    QP-&gt;&gt;Kafka: Publish DeleteBucketMessage
+    Kafka-&gt;&gt;SN: Deliver ordered operation to all nodes
+    SN-&gt;&gt;RDB: Write tombstone → Bucket table + OpLog entry
+    SN--&gt;&gt;QP: ACK
+    QP--&gt;&gt;C: 204 No Content
+</pre>
+<hr>
+<h2 id="6-head-bucket-bucket-exists">6. Head Bucket (Bucket Exists)</h2>
+<p><strong>Route:</strong> <code>HEAD /{bucket}</code></p>
+<p>A lightweight existence check. The QP queries the bucket table on storage nodes and returns 200 if the bucket exists, 404 if not.</p>
+<pre class="mermaid">sequenceDiagram
+    participant C as S3 Client
+    participant QP as Query Processor
+    participant SN as Storage Nodes (×n, here n=9)
+    participant RDB as RocksDB (each SN)
+
+    C-&gt;&gt;QP: HEAD /{bucket}
+    QP-&gt;&gt;SN: Check bucket in bucket table
+    SN-&gt;&gt;RDB: Lookup bucket key
+    RDB--&gt;&gt;SN: Found / Not Found
+    SN--&gt;&gt;QP: Result
+    alt Bucket exists
+        QP--&gt;&gt;C: 200 OK
+    else Bucket not found
+        QP--&gt;&gt;C: 404 Not Found
+    end
+</pre>
+<hr>
+<h2 id="7-list-objects-in-bucket">7. List Objects in Bucket</h2>
+<p><strong>Route:</strong> <code>GET /{bucket}?prefix=...&amp;max-keys=...</code></p>
+<p>The QP fans out per partition, but for each partition it queries one healthy storage node at a time and uses the <strong>first successful response</strong> (<a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/processor/StorageWorker.java.html"><code>StorageWorker.fetchListFromAnyNode</code></a>). No per-item quorum check is performed; because every mutation is Kafka-sequenced and each storage node converges on the same per-partition log, a caught-up node gives the same answer. The eventual-consistency window during a divergence is therefore bounded by Kafka consumer lag rather than reconciled per-item across replicas. Objects in the same bucket may be spread across different erasure sets (based on partitioning), so every owning partition is contacted.</p>
+<p>See <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/db/Database.java.html"><code>Database.listItemsInBucket()</code></a> and <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/StorageNodeV2.java.html"><code>StorageNodeV2.listItemsInBucket()</code></a>.</p>
+<pre class="mermaid">sequenceDiagram
+    participant C as S3 Client
+    participant QP as Query Processor
+    participant SN as Storage Nodes (×n, here n=9)
+    participant RDB as RocksDB (each SN)
+
+    C-&gt;&gt;QP: GET /{bucket}?prefix=animals/
+    loop For each partition owning the bucket
+        QP-&gt;&gt;SN: Try the next healthy node (skip DOWN nodes)
+        SN-&gt;&gt;RDB: Range scan metadata table (sorted by key)
+        RDB--&gt;&gt;SN: Metadata entries
+        SN--&gt;&gt;QP: ObjectSummary records (or error → try next node)
+    end
+    QP-&gt;&gt;QP: Merge per-partition results
+    QP--&gt;&gt;C: 200 OK [XML ListBucketResult]
+</pre>
+<hr>
+<h2 id="8-multipart-upload-create">8. Multipart Upload — Create</h2>
+<p><strong>Route:</strong> <code>POST /{bucket}/{key}?uploads</code></p>
+<p>Initiates a multipart upload session. The QP generates a unique <code>uploadId</code> and stores the session state in the cache (Redis in production, in-memory for dev/test). No data is written to storage nodes at this stage.</p>
+<p>See <a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/processor/MultipartUploadManager.java.html"><code>MultipartUploadManager.initiateMultipartUpload()</code></a>.</p>
+<pre class="mermaid">sequenceDiagram
+    participant C as S3 Client
+    participant QP as Query Processor
+    participant Cache as Cache (Redis / MemoryCache)
+
+    C-&gt;&gt;QP: POST /{bucket}/{key}?uploads
+    QP-&gt;&gt;QP: Generate uploadId = UUID
+    QP-&gt;&gt;Cache: Store session → mpu:session:{uploadId} (status=ACTIVE)
+    QP--&gt;&gt;C: 200 OK [XML InitiateMultipartUploadResult with uploadId]
+</pre>
+<hr>
+<h2 id="9-multipart-upload-upload-part">9. Multipart Upload — Upload Part</h2>
+<p><strong>Route:</strong> <code>PUT /{bucket}/{key}?partNumber=N&amp;uploadId=X</code></p>
+<p>Each part is stored as an independent erasure-coded object on the storage nodes using a derived key. The cache is updated only <strong>after</strong> the storage nodes confirm the shard write, ensuring the client is not ACKed until the part is durably stored. The part's byte size is also cached for use during completion.</p>
+<p>See <a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/processor/MultipartUploadManager.java.html"><code>MultipartUploadManager.uploadPart()</code></a>.</p>
+<pre class="mermaid">sequenceDiagram
+    participant C as S3 Client
+    participant QP as Query Processor
+    participant Cache as Cache (Redis)
+    participant SW as Storage Worker
+    participant SN as Storage Nodes
+
+    C-&gt;&gt;QP: PUT /{bucket}/{key}?partNumber=N&amp;uploadId=X
+
+    QP-&gt;&gt;Cache: Check mpu:session:{uploadId} is ACTIVE
+    alt Session missing/aborted
+        QP--&gt;&gt;C: 404/409 Error
+    end
+
+    Note over QP,Cache: 1. Atomically reserve part number
+    QP-&gt;&gt;Cache: setAddIfAbsent(mpu:parts:{uploadId}, partNumber)
+
+    alt Part already reserved
+        QP--&gt;&gt;C: 409 Conflict
+    else Reservation Success
+
+        QP-&gt;&gt;SW: put(partStorageKey, length, data)
+
+        Note over SW,SN: SW handles erasure-coding, concurrent&lt;br/&gt;streaming, and distributed commit.
+        SW-&gt;&gt;SN: Stream erasure-coded shards
+        SN--&gt;&gt;SW: Quorum ACKs received
+
+        alt Storage Failure
+            SW--&gt;&gt;QP: False / Exception
+            QP-&gt;&gt;Cache: setRemove(mpu:parts:{uploadId}, partNumber)
+            QP--&gt;&gt;C: 500/503 Storage Failure
+        else Storage Success
+            SW--&gt;&gt;QP: True
+
+            Note over QP,Cache: 2. Verify session wasn't aborted during I/O
+            QP-&gt;&gt;Cache: Check session still ACTIVE
+
+            alt Session aborted during upload
+                QP-&gt;&gt;SW: delete(partStorageKey)
+                SW-&gt;&gt;SN: Delete orphaned shards
+                QP-&gt;&gt;Cache: setRemove(mpu:parts:{uploadId}, partNumber)
+                QP--&gt;&gt;C: 409 Conflict
+            else Session Still Active
+                Note over QP,Cache: 3. Finalize part metadata
+                QP-&gt;&gt;Cache: Store part size (mpu:partsize:{uploadId}:{N})
+                QP--&gt;&gt;C: 200 OK
+            end
+        end
+    end
+</pre>
+<hr>
+<h2 id="10-multipart-upload-complete">10. Multipart Upload — Complete</h2>
+<p><strong>Route:</strong> <code>POST /{bucket}/{key}?uploadId=X</code></p>
+<p>The QP verifies all declared parts are present in the cache and that cached sizes are valid, then transitions the session to <code>COMPLETING</code> and publishes a <a href="../../Koop/common-lib/src/main/java/com/github/koop/common/messages/Message.java.html"><code>MultipartCommitMessage</code></a> via pub/sub to the partition-keyed topic. The message carries the ordered list of part numbers. <strong>Parts are not concatenated or re-uploaded</strong> — they remain as individual erasure-coded shards in storage; reconstruction happens on read. The cache session and part metadata are cleaned up after successful publish.</p>
+<p>See <a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/processor/MultipartUploadManager.java.html"><code>MultipartUploadManager.completeMultipartUpload()</code></a>.</p>
+<pre class="mermaid">sequenceDiagram
+    participant C as S3 Client
+    participant QP as Query Processor
+    participant Cache as Cache (Redis / MemoryCache)
+    participant SW as StorageWorker
+    participant Kafka as Kafka / PubSub
+
+    C-&gt;&gt;QP: POST /{bucket}/{key}?uploadId=X [XML part list]
+    QP-&gt;&gt;Cache: Verify session exists + status=ACTIVE
+    QP-&gt;&gt;Cache: Verify all declared part numbers in mpu:parts:{uploadId}
+    alt Missing parts
+        QP--&gt;&gt;C: 409 Conflict (missing parts)
+    end
+    QP-&gt;&gt;Cache: Verify cached size exists for each part
+    alt Missing part size
+        QP--&gt;&gt;C: 409 Conflict (missing cached size)
+    end
+    QP-&gt;&gt;Cache: Mark session status=COMPLETING
+    QP-&gt;&gt;SW: sendMessage(bucket, key, MultipartCommitMessage{partNumbers})
+    SW-&gt;&gt;Kafka: Publish MultipartCommitMessage to partition-keyed topic
+    alt Publish failed
+        QP-&gt;&gt;Cache: Restore session status=ACTIVE
+        QP--&gt;&gt;C: 500 Internal Error
+    end
+    Kafka--&gt;&gt;SW: ACK
+    QP-&gt;&gt;Cache: Delete mpu:session:{uploadId} + mpu:parts:{uploadId}
+    QP-&gt;&gt;Cache: Delete part size entries for each part
+    QP--&gt;&gt;C: 200 OK [XML CompleteMultipartUploadResult]
+
+    Note over Kafka: Storage nodes consume MultipartCommitMessage\nand record multipart metadata in RocksDB (StorageNodeV2)
+</pre>
+<hr>
+<h2 id="11-multipart-upload-abort">11. Multipart Upload — Abort</h2>
+<p><strong>Route:</strong> <code>DELETE /{bucket}/{key}?uploadId=X</code></p>
+<p>The session is marked as <code>ABORTING</code>. The client is ACKed immediately (<code>204 No Content</code>), and part-shard deletion continues asynchronously in the background (best-effort per part). Cache state is cleaned up once abort processing finishes.</p>
+<pre class="mermaid">sequenceDiagram
+    participant C as S3 Client
+    participant QP as Query Processor
+    participant Cache as Cache (Redis / MemoryCache)
+    participant SW as StorageWorker
+    participant SN as Storage Nodes (×n, here n=9)
+
+    C-&gt;&gt;QP: DELETE /{bucket}/{key}?uploadId=X
+    QP-&gt;&gt;Cache: Check mpu:session:{uploadId} exists
+    alt Session not found
+        QP--&gt;&gt;C: 204 No Content (graceful no-op)
+    end
+    QP-&gt;&gt;Cache: Mark mpu:session:{uploadId} status=ABORTING
+    QP--&gt;&gt;C: 204 No Content
+    QP-&gt;&gt;Cache: Read mpu:parts:{uploadId}
+    loop For each uploaded part (asynchronous, best-effort)
+        QP-&gt;&gt;SW: delete(requestId, bucket, partStorageKey)
+        SW-&gt;&gt;SN: DELETE /store/{partition}/{bucket}/{key}
+        SN--&gt;&gt;SW: ACK (errors ignored, cleanup continues)
+        QP-&gt;&gt;Cache: Delete part size entry for this part
+    end
+    QP-&gt;&gt;Cache: Remove mpu:session:{uploadId} + mpu:parts:{uploadId}
+    Note over QP: Background cleanup job completes independently
+</pre>
+<hr>
+<h2 id="12-storage-node-repair-flow">12. Storage Node Repair Flow</h2>
+<p>When a storage node comes back online after missing operations, it detects the gap by comparing the sequence number it last processed against the sequence number of the next incoming operation. It enters repair mode, broadcasts to peer nodes for the missed operations, and replays them — skipping any keys that have already been updated since the node came back online.</p>
+<pre class="mermaid">flowchart TD
+    A[Storage Node receives operation with seq N] --&gt; B{N == last_seq + 1?}
+    B -- Yes --&gt; C[Process operation normally]
+    B -- No --&gt; D[Enter Repair Mode]
+    D --&gt; E[Continue processing new operations\nTrack keys modified since coming back online]
+    D --&gt; F[Broadcast to peer nodes:\nRequest ops from last_seq+1 to N-1]
+    F --&gt; G[Peer nodes respond with missed operations]
+    G --&gt; H{For each missed operation:\nDoes key conflict with post-recovery ops?}
+    H -- Yes --&gt; I[Skip repair op for this key\nPost-recovery version takes precedence]
+    H -- No --&gt; J[Apply missed operation to RocksDB\nOpLog + Metadata]
+    J --&gt; K[Increment last known sequence number]
+    I --&gt; K
+    K --&gt; L{All missed ops replayed?}
+    L -- No --&gt; H
+    L -- Yes --&gt; M[Exit Repair Mode]
+</pre>
+<hr>
+<h2 id="13-gossip-based-garbage-collection">13. Gossip-Based Garbage Collection</h2>
+<p>Storage nodes periodically gossip their current sequence number (and the lowest sequence number of any active GET in flight). Any shard data associated with a sequence number below the global minimum is safe to physically delete from disk.</p>
+<pre class="mermaid">sequenceDiagram
+    participant SN1 as Storage Node 1
+    participant SN2 as Storage Node 2
+    participant SN3 as Storage Node 3…9
+    participant Disk as Disk (each SN)
+
+    loop Periodic gossip interval
+        SN1-&gt;&gt;SN2: Gossip min(my_seq, lowest_active_GET_seq)
+        SN1-&gt;&gt;SN3: Gossip min(my_seq, lowest_active_GET_seq)
+        SN2-&gt;&gt;SN1: Gossip min(my_seq, lowest_active_GET_seq)
+        SN2-&gt;&gt;SN3: Gossip min(my_seq, lowest_active_GET_seq)
+    end
+
+    Note over SN1,SN3: Each node computes global_min = min of all received values
+
+    SN1-&gt;&gt;Disk: Physically delete shards with seq &lt; global_min
+    SN2-&gt;&gt;Disk: Physically delete shards with seq &lt; global_min
+    SN3-&gt;&gt;Disk: Physically delete shards with seq &lt; global_min
+    Note over SN1,Disk: Shards at seq ≥ global_min are retained\n(may be needed by in-flight GETs)
+</pre>
+<hr>
+<h2 id="14-node-discovery-health-probing">14. Node Discovery / Health Probing</h2>
+<p>Each Query Processor maintains a local <a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/processor/NodeHealthTracker.java.html"><code>NodeHealthTracker</code></a> that classifies every known storage node as <code>HEALTHY</code>, <code>SUSPECT</code>, or <code>DOWN</code>. A background <a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/processor/NodeHealthProbe.java.html"><code>NodeHealthProbe</code></a> refreshes the cache every 5 s by issuing <code>GET /health</code> to every machine in the current <code>ErasureSetConfiguration</code>. Data-path operations (<code>put</code>, <code>fetchShards</code>, <code>bucketExists</code>, <code>fetchListFromAnyNode</code> in <a href="../../Koop/query-processor/src/main/java/com/github/koop/queryprocessor/processor/StorageWorker.java.html"><code>StorageWorker</code></a>) consult the tracker to skip nodes known to be down — avoiding the full per-request HTTP timeout (today: a 10 s connect timeout on the data-path <code>HttpClient</code>) for each dead peer — while keeping the quorum denominator unchanged.</p>
+<p>Exclusion semantics: DOWN nodes are skipped unconditionally, but the tracker is advisory only — it never reduces quorum requirements. If too few healthy nodes remain to make progress (e.g. fewer than <code>m</code> for reads or fewer than <code>writeQuorum</code> for writes), the operation fails fast rather than contacting nodes the tracker has written off. A DOWN-marked node returns to service only when the background probe re-detects it, or when a later data-path request to it succeeds — any successful response immediately promotes it back to HEALTHY (opportunistic recovery).</p>
+<pre class="mermaid">flowchart LR
+    subgraph QP[Query Processor]
+        Probe[NodeHealthProbe&lt;br/&gt;scheduled tick · 5s]
+        Tracker[(NodeHealthTracker&lt;br/&gt;HEALTHY → SUSPECT → DOWN)]
+        Worker[StorageWorker&lt;br/&gt;put / get / bucketExists / list]
+        Probe -- recordSuccess /&lt;br/&gt;recordFailure --&gt; Tracker
+        Worker -- getHealthyNodes /&lt;br/&gt;isHealthy --&gt; Tracker
+        Worker -- recordSuccess /&lt;br/&gt;recordFailure on data-path&lt;br/&gt;outcomes --&gt; Tracker
+    end
+
+    SN1[Storage Node 1&lt;br/&gt;GET /health → 200]
+    SN2[Storage Node 2&lt;br/&gt;connection refused]
+    SN3[Storage Node 3…N]
+
+    Probe -- HTTP GET /health&lt;br/&gt;2s timeout --&gt; SN1
+    Probe -- HTTP GET /health&lt;br/&gt;2s timeout --&gt; SN2
+    Probe -- HTTP GET /health&lt;br/&gt;2s timeout --&gt; SN3
+
+    Worker -- shard / bucket /&lt;br/&gt;list HTTP calls&lt;br/&gt;(healthy nodes only) --&gt; SN1
+    Worker -- skipped while DOWN&lt;br/&gt;(no fallback —&lt;br/&gt;fail fast if quorum lost) --&gt; SN2
+    Worker --&gt; SN3
+</pre>
+<p>State transitions:</p>
+<table>
+<thead>
+<tr>
+<th>From → To</th>
+<th>Trigger</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HEALTHY</code> → <code>SUSPECT</code></td>
+<td>1 consecutive probe or data-path failure</td>
+</tr>
+<tr>
+<td><code>SUSPECT</code> → <code>DOWN</code></td>
+<td>1 additional failure (default threshold = 2)</td>
+</tr>
+<tr>
+<td><code>SUSPECT</code> / <code>DOWN</code> → <code>HEALTHY</code></td>
+<td>Any successful probe or data-path response</td>
+</tr>
+</tbody>
+</table>
+<p>The QP <code>/health</code> endpoint surfaces the live counts (<code>API Gateway is healthy! / Storage Nodes: H healthy, S suspect, D down</code>) for monitoring.</p>
+<hr>
+<h2 id="rocksdb-table-reference">RocksDB Table Reference</h2>
+<p>The <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/db/Database.java.html"><code>Database</code></a> facade is backed by <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/db/RocksDbStorageStrategy.java.html"><code>RocksDbStorageStrategy</code></a>, which declares <strong>seven</strong> RocksDB column families. The first three are written atomically on every PUT/DELETE/bucket operation; the remaining four support repair, GC, and asynchronous blob deletion.</p>
+<table>
+<thead>
+<tr>
+<th>Column family</th>
+<th>Key</th>
+<th>Value</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong><code>op_log</code></strong></td>
+<td>Sequence Number</td>
+<td><code>(key, operation)</code></td>
+<td>Ordered per-partition log of all mutations; enables repair</td>
+</tr>
+<tr>
+<td><strong><code>metadata</code></strong></td>
+<td>Object Key</td>
+<td><code>(partition, seq, location)</code></td>
+<td>Latest shard location per object key; supports regular, multipart, and tombstone versions</td>
+</tr>
+<tr>
+<td><strong><code>buckets</code></strong></td>
+<td>Bucket Name</td>
+<td><code>(partition, seq, deleted)</code></td>
+<td>Bucket existence and tombstone tracking</td>
+</tr>
+<tr>
+<td><strong><code>uncommitted_writes</code></strong></td>
+<td>Request ID</td>
+<td>Per-shard staging entry</td>
+<td>Tracks shards that have arrived from the QP but whose Kafka commit has not yet been observed</td>
+</tr>
+<tr>
+<td><strong><code>repair_queue</code></strong></td>
+<td>Sequence Number</td>
+<td>Pending repair task</td>
+<td>Persistent queue consumed by <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/RepairWorkerPool.java.html"><code>RepairWorkerPool</code></a> to catch up after a node restart</td>
+</tr>
+<tr>
+<td><strong><code>pending_deletes</code></strong></td>
+<td>Blob Key</td>
+<td>Tombstone marker</td>
+<td>Obsolete shard paths enqueued on DELETE / GC; drained asynchronously by <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/gc/BlobDeletionWorker.java.html"><code>BlobDeletionWorker</code></a></td>
+</tr>
+<tr>
+<td><strong><code>gc_cursors</code></strong></td>
+<td>Partition</td>
+<td>Last-scanned seqNum</td>
+<td>Persistent cursor used by <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/gc/GarbageCollectorWorker.java.html"><code>GarbageCollectorWorker</code></a> so each GC pass examines only new oplog entries</td>
+</tr>
+</tbody>
+</table>
+<p>The actual shard bytes are <strong>not</strong> stored in RocksDB — they are written as files on the filesystem under <code>${STORAGE_DIR}</code> via <code>java.nio.channels.FileChannel</code>. The RocksDB instance itself lives at <code>${STORAGE_DIR}/rocksdb</code>.</p>
+<p>See <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/db/Database.java.html"><code>Database.putItem()</code></a>, <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/db/Database.java.html"><code>Database.deleteItem()</code></a>, and <a href="../../Koop/storage-node/src/main/java/com/github/koop/storagenode/db/Database.java.html"><code>Database.createBucket()</code></a> for the atomic write implementations.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

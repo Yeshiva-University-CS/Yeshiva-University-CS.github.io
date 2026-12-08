@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">DistributedSecretsVault</a> / <a href="../../../../../../../../index.html">src</a> / <a href="../../../../../../../index.html">main</a> / <a href="../../../../../../index.html">java</a> / <a href="../../../../../index.html">edu</a> / <a href="../../../../index.html">yu</a> / <a href="../../../index.html">capstone</a> / <a href="../../index.html">DistributedSecretsVault</a> / <a href="../index.html">service</a> / <a href="index.html">communication</a> / <span>CommitDispatcher.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">101 lines · 4.8 KB · <a href="CommitDispatcher.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.DistributedSecretsVault.service.communication;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.CommitMessage;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.DeleteCommitRequest;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.PostCommitRequest;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.PutCommitRequest;
+import edu.yu.capstone.DistributedSecretsVault.dto.internal.RepairCommitRequest;
+import edu.yu.capstone.DistributedSecretsVault.exceptions.InternalOperationConflictException;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.ActionType;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.DeleteCommitHandler;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.PostCommitHandler;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.PutCommitHandler;
+import edu.yu.capstone.DistributedSecretsVault.service.internal.RepairCommitHandler;
+
+/**
+ * Routes incoming {@link CommitMessage}s from Kafka to the appropriate
+ * commit handler based on the {@link ActionType}.
+ * &lt;p&gt;
+ * Each commit handler finalizes the buffered prepare action for one
+ * operation type (POST, PUT, DELETE, REPAIR). If no matching buffered
+ * action exists (e.g. it was already evicted or committed by a different
+ * message), the resulting {@link InternalOperationConflictException} is
+ * caught and logged rather than propagated.
+ *
+ * @see CommitListener
+ * @see CommitPublisher
+ */
+@Service
+public class CommitDispatcher {
+    private static final Logger log = LoggerFactory.getLogger(CommitDispatcher.class);
+
+    private final DeleteCommitHandler deleteCommitHandler;
+    private final PostCommitHandler postCommitHandler;
+    private final PutCommitHandler putCommitHandler;
+    private final RepairCommitHandler repairCommitHandler;
+
+    /**
+     * Constructs the dispatcher with all commit handler implementations.
+     */
+    public CommitDispatcher(DeleteCommitHandler deleteCommitHandler,
+            PostCommitHandler postCommitHandler,
+            PutCommitHandler putCommitHandler,
+            RepairCommitHandler repairCommitHandler) {
+        this.deleteCommitHandler = deleteCommitHandler;
+        this.postCommitHandler = postCommitHandler;
+        this.putCommitHandler = putCommitHandler;
+        this.repairCommitHandler = repairCommitHandler;
+    }
+
+    /**
+     * Dispatches a commit message to the correct handler based on action type.
+     * &lt;p&gt;
+     * Stale or conflicting commits (where the buffered prepare was already
+     * evicted or superseded) are silently ignored.
+     *
+     * @param message the Kafka commit message
+     * @throws IllegalArgumentException if the message or any required field is null
+     */
+    public void dispatch(CommitMessage message) {
+        validate(message);
+        try {
+            if (message.getActionType() == ActionType.DELETE) {
+                deleteCommitHandler.handle(new DeleteCommitRequest(message.getOperationId(), message.getSecretKey()));
+            } else if (message.getActionType() == ActionType.POST) {
+                postCommitHandler.handle(new PostCommitRequest(message.getOperationId(), message.getSecretKey()));
+            } else if (message.getActionType() == ActionType.PUT) {
+                putCommitHandler.handle(new PutCommitRequest(message.getOperationId(), message.getSecretKey()));
+            } else if (message.getActionType() == ActionType.REPAIR) {
+                repairCommitHandler.handle(new RepairCommitRequest(message.getOperationId(), message.getSecretKey()));
+            } else {
+                log.warn(&quot;Ignoring unsupported commit action type: operationId={}, actionType={}&quot;,
+                        message.getOperationId(), message.getActionType());
+            }
+        } catch (InternalOperationConflictException e) {
+            log.warn(&quot;Ignoring stale or conflicting Kafka commit: operationId={}, key={}, actionType={}, reason={}&quot;,
+                    message.getOperationId(), message.getSecretKey(), message.getActionType(), e.getMessage());
+        }
+    }
+
+    /**
+     * Validates that all required fields of a commit message are present.
+     */
+    private void validate(CommitMessage message) {
+        if (message == null) {
+            throw new IllegalArgumentException(&quot;Commit message is required&quot;);
+        }
+        if (message.getOperationId() == null) {
+            throw new IllegalArgumentException(&quot;Operation ID is required&quot;);
+        }
+        if (message.getSecretKey() == null) {
+            throw new IllegalArgumentException(&quot;Secret key is required&quot;);
+        }
+        if (message.getActionType() == null) {
+            throw new IllegalArgumentException(&quot;Action type is required&quot;);
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

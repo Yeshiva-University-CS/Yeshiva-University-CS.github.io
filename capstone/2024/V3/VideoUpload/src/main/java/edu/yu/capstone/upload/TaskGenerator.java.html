@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V3 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V3 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../index.html">V3</a> / <a href="../../../../../../../index.html">VideoUpload</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">capstone</a> / <a href="index.html">upload</a> / <span>TaskGenerator.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V3</code>, commit <code>0c206260bc18</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">198 lines · 7.3 KB · <a href="TaskGenerator.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.upload;
+
+
+
+import edu.yu.capstone.upload.RabbitMQProducer;
+import edu.yu.capstone.v2metadata.Task;
+import edu.yu.capstone.v2metadata.TaskStatus;
+import edu.yu.capstone.v2metadata.TranscodingTask;
+import edu.yu.capstone.videoCalculations.PartitionCalculator;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.*;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static java.lang.Thread.sleep;
+
+public class TaskGenerator implements Runnable {
+    private final PartitionCalculator srcCalculator;
+    PartitionCalculator calculator;
+    private final String jobId;
+    private final String srcBkt;
+    private final String tgtBkt;
+    private final String resolution;
+    private final BlockingQueue&lt;String&gt; queue;
+    private final int segmentSize; //in seconds
+    private final int partitionSize = 25; //in megabytes
+    private final String filePath;
+    private String taskId;
+    private int lastSeg;
+    private int partition;
+    private RabbitMQProducer producer;
+    private boolean firstTime = true;
+    Set&lt;String&gt; partitions;
+    private int delay;
+
+    public TaskGenerator(PartitionCalculator calculator, String jobId, String taskId, String srcBkt, String tgtBkt, String resolution, BlockingQueue&lt;String&gt; queue,Set&lt;String&gt; partitionSet, String filePath) {
+//        this.producer = new RabbitMQProducer(&quot;video-upload&quot;);
+        this.producer = new RabbitMQProducer(System.getenv(&quot;RABBITMQ_QUEUE_NAME&quot;));
+        this.srcCalculator = calculator;
+        segmentSize = Integer.parseInt(System.getenv(&quot;SEGMENT_DURATION&quot;));
+        this.calculator = new PartitionCalculator(resToBitrate(resolution), srcCalculator.getVideoDuration(), segmentSize,partitionSize);
+        System.out.println(&quot;{\nRESOLUTION: &quot; + resolution + &quot;\n&quot; + this.calculator);
+        this.srcBkt = srcBkt;
+        this.tgtBkt = tgtBkt;
+        this.resolution = resolution;
+        this.queue = queue;
+        this.jobId = jobId;
+        this.filePath = filePath;
+        this.taskId = taskId;
+        lastSeg = this.calculator.segmentsPerPartition();
+        this.partition = 0;
+        this.partitions = partitionSet;
+        delay = Integer.parseInt(System.getenv(&quot;TASK_DELAY&quot;));
+
+    }
+
+    @Override
+    public void run() {
+        System.out.println(Thread.currentThread() + &quot;started&quot;);
+        try {
+            // Wait until the correct number of segments are available
+            while (true) {
+                String seg = queue.poll(30, TimeUnit.SECONDS);
+                if(seg == null) {
+                    break;
+                }else if(seg.startsWith(&quot;LAST_SEGMENT&quot;)) {
+
+                    generateTask(true, Integer.parseInt(seg.split(&quot; &quot;)[1]));
+                    System.out.println(&quot;&quot;);
+                    break;
+                }else if(areAllSegmentsAvailable(seg)){
+                    generateTask(false,calculator.numberOfSegments());
+                }
+//                else if(arePartitionsAvailable()) {
+//                    if (areAllSegmentsAvailable(seg)){
+//                        generateTask();
+//                    }
+//                }
+            }
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        System.out.println(Thread.currentThread() + &quot;finished&quot;);
+    }
+
+    private boolean arePartitionsAvailable(){
+        int pnum = srcCalculator.getPartitionBySegment(lastSeg)-1;
+        return partitions.contains(&quot;Partition&quot; + pnum);
+    }
+
+    private boolean areAllSegmentsAvailable(String seg) {
+        String segmentName = String.format(&quot;segment_%03d&quot;, lastSeg);
+        if(segmentName.equals(seg)){
+            lastSeg+= calculator.segmentsPerPartition();
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    public void generateTask(boolean incomplete, int incompleteSeg) {
+            try {
+                sleep(delay);
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+
+        File directory = new File(filePath);
+        String partitionName = removeExtension(removeExtension(directory.getName()));
+        int currentSeg = partition*calculator.segmentsPerPartition()-1;
+        if(currentSeg &lt; 0)
+            currentSeg = 0;
+        Map&lt;String, String&gt; segmentsToPartition = new HashMap&lt;&gt;();
+        Set&lt;String&gt; sourcePartitions = new HashSet&lt;&gt;();
+        int segments = calculator.numberOfSegments();
+        if(incomplete){
+            System.out.println(&quot;incomplete segment number&quot; + incompleteSeg);
+            segments = incompleteSeg-2;
+        }
+        for (int k = 0; k &lt; calculator.segmentsPerPartition(); k++) {
+
+            if(currentSeg &gt; srcCalculator.numberOfSegments())
+                break;
+            String segName = String.format(&quot;segment_%03d&quot;, currentSeg);
+//            System.out.println(segName + &quot; in for loop&quot;);
+//            File videoSeg = new File(directory, segName + &quot;.mp4&quot;);
+//            if(!videoSeg.exists()){
+//                lastSeg = k;
+//                break;
+//            }
+            if(k &gt;= incompleteSeg &amp;&amp; incomplete){
+                break;
+            }
+            try {
+//            if(currentSeg == 0) {
+                segmentsToPartition.put(segName, partitionName + &quot;-Partition&quot; + (srcCalculator.getPartitionBySegment(currentSeg + 1) - 1));
+                sourcePartitions.add(&quot;Partition&quot; + (srcCalculator.getPartitionBySegment(currentSeg + 1) - 1));
+//            }
+            } catch (IllegalArgumentException e){
+                break;
+            }
+//            else {
+//                segmentsToPartition.put(segName, partitionName + &quot;-Partition&quot; + (srcCalculator.getPartitionBySegment(currentSeg) - 1));
+//                sourcePartitions.add(&quot;Partition&quot; + (srcCalculator.getPartitionBySegment(currentSeg) - 1));
+//            }
+            currentSeg++;
+        }
+        String tgtKey = partitionName + &quot;-&quot; + resolution + &quot;-Partition&quot; + partition;
+        while(!partitions.containsAll(sourcePartitions) ){
+            System.out.println(&quot;partitions contents:&quot;);
+            printSet(partitions);
+            System.out.println(&quot;source contents:&quot;);
+            printSet(sourcePartitions);
+            try {
+                Thread.sleep(5000);
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+        }
+        TranscodingTask task = new Task(jobId, UUID.randomUUID().toString(), segmentsToPartition, srcBkt, tgtBkt, resolution, tgtKey, TaskStatus.PENDING, 0);
+//        System.out.println(&quot;sent Task with tgtKey &quot; + tgtKey);
+        partition++;
+        System.out.println(task.toString());
+        // publish task
+        try {
+            producer.publish(task);
+        } catch (IOException | TimeoutException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private String removeExtension(String filename) {
+        return filename.replaceFirst(&quot;[.][^.]+$&quot;, &quot;&quot;);
+    }
+
+    private void printSet(Set&lt;String&gt; set){
+        for (String s : set){
+            System.out.println(s);
+        }
+    }
+
+    private int resToBitrate(String res){
+        switch (res){
+            case &quot;480p&quot;:
+                return 1000;
+            case &quot;720p&quot;:
+                return 2500;
+            case &quot;1080p&quot;:
+                return 5000;
+        }
+        return -1;
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

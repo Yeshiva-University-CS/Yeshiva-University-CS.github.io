@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">velocitytrading</a> / <a href="../index.html">errorcases</a> / <a href="index.html">cluster</a> / <span>ClusterError6ReservationServiceCrashTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">535 lines · 22.3 KB · <a href="ClusterError6ReservationServiceCrashTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.errorcases.cluster;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.yu.velocitytrading.model.*;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.http.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import static org.junit.jupiter.api.Assertions.fail;
+
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Error case 6 k3s variant: no reservation grant means no quote replacement. */
+@EnabledIfSystemProperty(named = &quot;cluster.k8s.it&quot;, matches = &quot;true&quot;)
+class ClusterError6ReservationServiceCrashTest {
+
+    private static final String TAG = &quot;ERR6-k8s&quot;;
+
+    @BeforeAll
+    static void waitForStack() throws Exception {
+        waitForStack(TAG);
+        driveTrafficUntilEverySymbolHasFill(Duration.ofMinutes(3));
+    }
+
+    @AfterAll
+    static void restoreAfterClass() throws Exception {
+        restoreServices(TAG);
+    }
+
+    @AfterEach
+    void restoreServices() throws Exception {
+        restoreServices(TAG);
+    }
+
+    @Test
+    void reservationCrashPreventsQuoteUpdateUntilRestart() throws Exception {
+        String symbol = &quot;AAPL&quot;;
+        Quote oldQuote = awaitQuote(symbol, Duration.ofSeconds(30));
+        UUID oldQuoteId = oldQuote.quoteId();
+
+        kill(&quot;exposure-reservation&quot;);
+        awaitCondition(Duration.ofSeconds(30),
+                () -&gt; !healthy(
+                        EXPOSURE_RES_PORT),
+                &quot;exposure-reservation did not become unhealthy after scale-down&quot;);
+        assertTrue(submitSyntheticFill(symbol),
+                &quot;trading-state did not accept the synthetic fill&quot;
+                        + (lastSyntheticFillFailure.isEmpty() ? &quot;&quot; : &quot; — last response: &quot; + lastSyntheticFillFailure));
+
+        for (int i = 0; i &lt; 8; i++) {
+            Thread.sleep(1000);
+            assertEquals(oldQuoteId, currentExchangeQuoteId(symbol),
+                    &quot;market maker published a quote without a granted reservation&quot;);
+        }
+
+        long waitForTtl = Math.max(0L, oldQuote.expiresAt() + 1_000L - System.currentTimeMillis());
+        Thread.sleep(waitForTtl);
+        assertTrue(System.currentTimeMillis() &gt;= oldQuote.expiresAt(),
+                &quot;old quote TTL should have elapsed while exposure-reservation was down&quot;);
+        assertEquals(oldQuoteId, currentExchangeQuoteId(symbol),
+                &quot;old quote should remain the only exchange quote until reservation service recovers&quot;);
+
+        start(&quot;exposure-reservation&quot;);
+        awaitCondition(Duration.ofMinutes(3), () -&gt; {
+            submitSyntheticFill(symbol);
+            UUID after = currentExchangeQuoteId(symbol);
+            return after != null &amp;&amp; !after.equals(oldQuoteId);
+        }, &quot;quoteId did not rotate after exposure-reservation came back&quot;);
+    }
+
+
+    static final SortedMap&lt;Integer, String&gt; MM_PORT_TO_POD;
+    static {
+        SortedMap&lt;Integer, String&gt; m = new TreeMap&lt;&gt;();
+        m.put(30081, &quot;mm-0&quot;);
+        m.put(30082, &quot;mm-1&quot;);
+        m.put(30083, &quot;mm-2&quot;);
+        m.put(30084, &quot;mm-3&quot;);
+        m.put(30085, &quot;mm-4&quot;);
+        m.put(30086, &quot;mm-5&quot;);
+        m.put(30087, &quot;mm-6&quot;);
+        MM_PORT_TO_POD = Collections.unmodifiableSortedMap(m);
+    }
+
+    static final Set&lt;String&gt; SEED_SYMBOLS = Collections.unmodifiableSet(
+            new TreeSet&lt;&gt;(List.of(&quot;AAPL&quot;, &quot;MSFT&quot;, &quot;GOOG&quot;, &quot;TSLA&quot;, &quot;NVDA&quot;, &quot;AMZN&quot;, &quot;META&quot;)));
+
+    static final int TRADING_STATE_PORT = 30180;
+    static final int EXCHANGE_PORT = 30181;
+    static final int EXPOSURE_RES_PORT = 30182;
+    static final int PUBLISHER_PORT = 30183;
+
+    private static final String TARGET_MM_POD = &quot;mm-6&quot;;
+    private static final int TARGET_MM_PORT = 30087;
+    private static final int TARGET_MM_REPLICAS = 6;
+    private static final int FULL_MM_REPLICAS = 7;
+    private static final int HA_REPLICAS = 3;
+
+    private static final String HOST = System.getProperty(&quot;cluster.k8s.host&quot;, &quot;localhost&quot;);
+    private static final String NS = System.getProperty(&quot;cluster.k8s.namespace&quot;, &quot;market-maker&quot;);
+    private static final String KUBECTL = System.getProperty(&quot;kubectl&quot;, &quot;kubectl&quot;);
+    private static final String KUBECTL_SSH = System.getProperty(&quot;kubectl.ssh&quot;,
+            &quot;ssh sack@192.168.8.11&quot;);
+    private static final String KUBECTL_REMOTE = System.getProperty(&quot;kubectl.remote&quot;,
+            &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl&quot;);
+
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    static void waitForStack(String tag) throws Exception {
+        System.out.println(&quot;[&quot; + tag + &quot;] host=&quot; + HOST + &quot; namespace=&quot; + NS);
+        awaitHealthy(tag, &quot;trading-state&quot;, TRADING_STATE_PORT, &quot;/health&quot;, Duration.ofMinutes(5));
+        awaitHealthy(tag, &quot;exposure-reservation&quot;, EXPOSURE_RES_PORT, &quot;/health&quot;, Duration.ofMinutes(5));
+        awaitHealthy(tag, &quot;exchange&quot;, EXCHANGE_PORT, &quot;/health&quot;, Duration.ofMinutes(5));
+        awaitHealthy(tag, &quot;external-publisher&quot;, PUBLISHER_PORT, &quot;/health&quot;, Duration.ofMinutes(5));
+        for (Map.Entry&lt;Integer, String&gt; mm : MM_PORT_TO_POD.entrySet()) {
+            awaitHealthy(tag, mm.getValue(), mm.getKey(), &quot;/marketmaker/status&quot;, Duration.ofMinutes(5));
+        }
+        awaitCondition(Duration.ofMinutes(8), ClusterError6ReservationServiceCrashTest::allNodesConverged,
+                &quot;cluster did not converge within 8 minutes&quot;);
+        System.out.println(&quot;[&quot; + tag + &quot;] full stack up.&quot;);
+    }
+
+    static void restoreServices(String tag) throws Exception {
+        scaleWorkload(&quot;sts/exposure-reservation&quot;, HA_REPLICAS);
+        awaitHealthy(tag, &quot;exposure-reservation&quot;, EXPOSURE_RES_PORT, &quot;/health&quot;, Duration.ofMinutes(5));
+        scaleWorkload(&quot;sts/exchange&quot;, HA_REPLICAS);
+        awaitHealthy(tag, &quot;exchange&quot;, EXCHANGE_PORT, &quot;/health&quot;, Duration.ofMinutes(5));
+        scaleMmStatefulSet(FULL_MM_REPLICAS);
+        awaitHealthy(tag, TARGET_MM_POD, TARGET_MM_PORT, &quot;/marketmaker/status&quot;, Duration.ofMinutes(5));
+        awaitCondition(Duration.ofMinutes(5), ClusterError6ReservationServiceCrashTest::allNodesConverged,
+                &quot;cluster did not reconverge after restoring services&quot;);
+    }
+
+    static void driveTrafficUntilEverySymbolHasFill(Duration timeout) throws Exception {
+        Set&lt;UUID&gt; bootstrapIds = new HashSet&lt;&gt;(seedQuotes(new ArrayList&lt;&gt;(SEED_SYMBOLS)));
+        if (bootstrapIds.isEmpty()) fail(&quot;seed-quotes returned no bootstrap ids&quot;);
+
+        Set&lt;String&gt; symbolsWithFills = new TreeSet&lt;&gt;();
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            submitOrders(new ArrayList&lt;&gt;(SEED_SYMBOLS), 25);
+            for (Fill fill : getAllFills()) {
+                if (SEED_SYMBOLS.contains(fill.symbol())) {
+                    symbolsWithFills.add(fill.symbol());
+                }
+            }
+            if (symbolsWithFills.equals(SEED_SYMBOLS)) return;
+            Thread.sleep(1500);
+        }
+        throw new AssertionError(&quot;baseline traffic did not produce fills for every symbol within &quot;
+                + timeout + &quot;; got=&quot; + symbolsWithFills);
+    }
+
+    static int crashVictimPort() {
+        return TARGET_MM_PORT;
+    }
+
+    static String crashVictimPod() {
+        return TARGET_MM_POD;
+    }
+
+    static String prepareCrashVictimSymbol() throws Exception {
+        ensureTargetIsWorker();
+        String symbol = awaitTargetSymbol();
+        if (symbol == null) {
+            throw new AssertionError(TARGET_MM_POD + &quot; owns no symbols after convergence&quot;);
+        }
+        return symbol;
+    }
+
+    static void kill(String service) throws Exception {
+        switch (service) {
+            case TARGET_MM_POD -&gt; scaleMmStatefulSet(TARGET_MM_REPLICAS);
+            case &quot;exposure-reservation&quot; -&gt; scaleWorkload(&quot;sts/exposure-reservation&quot;, 0);
+            case &quot;exchange&quot; -&gt; scaleWorkload(&quot;sts/exchange&quot;, 0);
+            default -&gt; throw new IllegalArgumentException(&quot;unsupported k8s kill target: &quot; + service);
+        }
+    }
+
+    static void stop(String service) throws Exception {
+        kill(service);
+    }
+
+    static void start(String service) throws Exception {
+        switch (service) {
+            case TARGET_MM_POD -&gt; scaleMmStatefulSet(FULL_MM_REPLICAS);
+            case &quot;exposure-reservation&quot; -&gt; scaleWorkload(&quot;sts/exposure-reservation&quot;, HA_REPLICAS);
+            case &quot;exchange&quot; -&gt; scaleWorkload(&quot;sts/exchange&quot;, HA_REPLICAS);
+            default -&gt; throw new IllegalArgumentException(&quot;unsupported k8s start target: &quot; + service);
+        }
+    }
+
+    static boolean allNodesConverged() {
+        int responding = 0;
+        Set&lt;String&gt; leaders = new HashSet&lt;&gt;();
+        for (int port : MM_PORT_TO_POD.keySet()) {
+            JsonNode status = clusterStatusOrNull(port);
+            if (status == null) return false;
+            responding++;
+            String leaderId = status.path(&quot;leaderId&quot;).asText(null);
+            if (leaderId == null) return false;
+            leaders.add(leaderId);
+            if (status.path(&quot;members&quot;).size() != MM_PORT_TO_POD.size()) return false;
+        }
+        return responding == MM_PORT_TO_POD.size() &amp;&amp; leaders.size() == 1;
+    }
+
+    static boolean survivorsConverged(int excludedPort, int expectedMembers) {
+        int responding = 0;
+        Set&lt;String&gt; leaders = new HashSet&lt;&gt;();
+        for (int port : MM_PORT_TO_POD.keySet()) {
+            if (port == excludedPort) continue;
+            JsonNode status = clusterStatusOrNull(port);
+            if (status == null) return false;
+            responding++;
+            String leaderId = status.path(&quot;leaderId&quot;).asText(null);
+            if (leaderId == null) return false;
+            leaders.add(leaderId);
+            if (status.path(&quot;members&quot;).size() != expectedMembers) return false;
+        }
+        return responding == expectedMembers &amp;&amp; leaders.size() == 1;
+    }
+
+    static JsonNode mmStatusOrNull(int port) {
+        return jsonOrNull(port, &quot;/marketmaker/status&quot;);
+    }
+
+    static UUID awaitQuoteId(String symbol, Duration timeout) {
+        return awaitQuote(symbol, timeout).quoteId();
+    }
+
+    static Quote awaitQuote(String symbol, Duration timeout) {
+        Quote[] out = new Quote[1];
+        awaitCondition(timeout, () -&gt; {
+            out[0] = currentExchangeQuote(symbol);
+            return out[0] != null;
+        }, &quot;quote did not appear for symbol &quot; + symbol + &quot; within &quot; + timeout);
+        return out[0];
+    }
+
+    static UUID currentExchangeQuoteId(String symbol) {
+        Quote quote = currentExchangeQuote(symbol);
+        return quote == null ? null : quote.quoteId();
+    }
+
+    static Quote currentExchangeQuote(String symbol) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(uri(EXCHANGE_PORT, &quot;/quotes/&quot; + symbol))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readValue(resp.body(), Quote.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static ExposureState awaitExposure(Duration timeout) {
+        ExposureState[] out = new ExposureState[1];
+        awaitCondition(timeout, () -&gt; {
+            out[0] = currentExposure();
+            return out[0] != null;
+        }, &quot;exposure did not become reachable within &quot; + timeout);
+        return out[0];
+    }
+
+    static boolean healthy(int port) {
+        return healthy(port, &quot;/health&quot;);
+    }
+
+    static int submitOrders(List&lt;String&gt; symbols, int count) throws Exception {
+        String body = JSON.writeValueAsString(symbols);
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(uri(PUBLISHER_PORT, &quot;/publisher/submit-orders?count=&quot; + count))
+                .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                .timeout(Duration.ofSeconds(60))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            fail(&quot;submit-orders returned &quot; + resp.statusCode() + &quot;: &quot; + resp.body());
+        }
+        return Integer.parseInt(resp.body().trim());
+    }
+
+    /**
+     * Inject a Fill via the {@code trading-state} NodePort. The NodePort
+     * fans out across the 3 trading-state replicas and
+     * {@link edu.yu.velocitytrading.ha.LeaderGuardFilter} 503-rejects mutating
+     * writes on the two standbys, so a single-shot POST has only ~1/3 chance
+     * of landing on the leader. Retry past the standbys until one attempt is
+     * accepted or the 15s budget runs out; record the last observed
+     * status / body for the assertion side.
+     */
+    static boolean submitSyntheticFill(String symbol) {
+        lastSyntheticFillFailure = &quot;&quot;;
+        try {
+            Map&lt;String, Object&gt; body = Map.of(
+                    &quot;orderId&quot;, UUID.randomUUID().toString(),
+                    &quot;symbol&quot;, symbol,
+                    &quot;side&quot;, &quot;BUY&quot;,
+                    &quot;quantity&quot;, 1,
+                    &quot;price&quot;, 100.0,
+                    &quot;quoteId&quot;, UUID.randomUUID().toString(),
+                    &quot;createdAt&quot;, System.currentTimeMillis()
+            );
+            String payload = JSON.writeValueAsString(body);
+            Instant deadline = Instant.now().plus(Duration.ofSeconds(15));
+            int attempts = 0;
+            while (Instant.now().isBefore(deadline)) {
+                attempts++;
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(uri(TRADING_STATE_PORT, &quot;/state/fills&quot;))
+                        .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                        .timeout(Duration.ofSeconds(5))
+                        .POST(HttpRequest.BodyPublishers.ofString(payload))
+                        .build();
+                HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() == 200) return true;
+                lastSyntheticFillFailure = &quot;HTTP &quot; + resp.statusCode() + &quot; &quot; + resp.body()
+                        + &quot; (attempt &quot; + attempts + &quot;)&quot;;
+                Thread.sleep(150);
+            }
+            return false;
+        } catch (Exception e) {
+            lastSyntheticFillFailure = &quot;EXCEPTION &quot; + e;
+            return false;
+        }
+    }
+
+    private static volatile String lastSyntheticFillFailure = &quot;&quot;;
+
+    static ExposureState currentExposure() {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(uri(EXPOSURE_RES_PORT, &quot;/exposure&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readValue(resp.body(), ExposureState.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static void awaitCondition(Duration timeout, BooleanSupplier condition, String failureMessage) {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            if (condition.getAsBoolean()) return;
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        throw new AssertionError(failureMessage);
+    }
+
+    private static void ensureTargetIsWorker() throws Exception {
+        String leaderId = currentLeaderId();
+        if (leaderId == null || !TARGET_MM_POD.equals(leaderId)) return;
+
+        runKubectl(TimeUnit.SECONDS.toMillis(30),
+                &quot;delete&quot;, &quot;pod&quot;, TARGET_MM_POD, &quot;-n&quot;, NS, &quot;--wait=true&quot;);
+        awaitHealthy(&quot;cluster-support&quot;, TARGET_MM_POD, TARGET_MM_PORT,
+                &quot;/marketmaker/status&quot;, Duration.ofMinutes(5));
+        awaitCondition(Duration.ofMinutes(2), () -&gt; {
+            String current = currentLeaderId();
+            return current != null &amp;&amp; !TARGET_MM_POD.equals(current);
+        }, &quot;after deleting &quot; + TARGET_MM_POD + &quot;, the cluster did not elect a different leader&quot;);
+    }
+
+    private static String awaitTargetSymbol() {
+        Instant deadline = Instant.now().plus(Duration.ofMinutes(2));
+        while (Instant.now().isBefore(deadline)) {
+            JsonNode status = mmStatusOrNull(TARGET_MM_PORT);
+            JsonNode assigned = status == null ? null : status.path(&quot;assigned&quot;);
+            if (assigned != null &amp;&amp; assigned.isArray() &amp;&amp; !assigned.isEmpty()) {
+                return assigned.get(0).asText();
+            }
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static String currentLeaderId() {
+        for (int port : MM_PORT_TO_POD.keySet()) {
+            JsonNode status = clusterStatusOrNull(port);
+            if (status == null) continue;
+            String leaderId = status.path(&quot;leaderId&quot;).asText(null);
+            if (leaderId != null &amp;&amp; !leaderId.isBlank()) return leaderId;
+        }
+        return null;
+    }
+
+    private static JsonNode clusterStatusOrNull(int port) {
+        return jsonOrNull(port, &quot;/cluster/status&quot;);
+    }
+
+    private static JsonNode jsonOrNull(int port, String path) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(uri(port, path))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readTree(resp.body());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void awaitHealthy(String tag, String workload, int port,
+                                     String path, Duration timeout) throws Exception {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            if (healthy(port, path)) {
+                System.out.println(&quot;[&quot; + tag + &quot;] &quot; + workload + &quot; healthy on &quot; + HOST + &quot;:&quot; + port);
+                return;
+            }
+            Thread.sleep(2000);
+        }
+        throw new AssertionError(workload + &quot; not healthy within &quot; + timeout);
+    }
+
+    private static boolean healthy(int port, String path) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(uri(port, path))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            return HTTP.send(req, HttpResponse.BodyHandlers.ofString()).statusCode() == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static List&lt;UUID&gt; seedQuotes(List&lt;String&gt; symbols) throws Exception {
+        String body = JSON.writeValueAsString(symbols);
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(uri(PUBLISHER_PORT, &quot;/publisher/seed-quotes&quot;))
+                .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                .timeout(Duration.ofSeconds(30))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            fail(&quot;seed-quotes returned &quot; + resp.statusCode() + &quot;: &quot; + resp.body());
+        }
+        return JSON.readValue(resp.body(), new TypeReference&lt;List&lt;UUID&gt;&gt;() {});
+    }
+
+    private static List&lt;Fill&gt; getAllFills() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(uri(TRADING_STATE_PORT, &quot;/state/fills&quot;))
+                .timeout(Duration.ofSeconds(10))
+                .GET().build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            fail(&quot;GET /state/fills returned &quot; + resp.statusCode() + &quot;: &quot; + resp.body());
+        }
+        return JSON.readValue(resp.body(), new TypeReference&lt;List&lt;Fill&gt;&gt;() {});
+    }
+
+    private static URI uri(int port, String path) {
+        return URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + port + path);
+    }
+
+    private static void scaleMmStatefulSet(int replicas) throws Exception {
+        scaleWorkload(&quot;sts/mm&quot;, replicas);
+    }
+
+    private static void scaleWorkload(String workload, int replicas) throws Exception {
+        runKubectl(TimeUnit.MINUTES.toMillis(2),
+                &quot;scale&quot;, workload, &quot;-n&quot;, NS, &quot;--replicas=&quot; + replicas);
+    }
+
+    private static String runKubectl(long timeoutMs, String... args) throws Exception {
+        List&lt;String&gt; cmd = new ArrayList&lt;&gt;();
+        if (KUBECTL_SSH != null &amp;&amp; !KUBECTL_SSH.isBlank()) {
+            StringBuilder remote = new StringBuilder(KUBECTL_REMOTE);
+            for (String arg : args) remote.append(&#x27; &#x27;).append(shellQuote(arg));
+            for (String token : KUBECTL_SSH.split(&quot; +&quot;)) cmd.add(token);
+            cmd.add(remote.toString());
+        } else {
+            cmd.add(KUBECTL);
+            Collections.addAll(cmd, args);
+        }
+
+        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
+        Process p = pb.start();
+        StringBuilder output = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            String line;
+            while ((line = r.readLine()) != null) output.append(line).append(&#x27;\n&#x27;);
+        }
+        if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
+            p.destroyForcibly();
+            throw new AssertionError(&quot;timeout running kubectl &quot; + String.join(&quot; &quot;, args));
+        }
+        if (p.exitValue() != 0) {
+            throw new AssertionError(&quot;kubectl &quot; + String.join(&quot; &quot;, args)
+                    + &quot; failed (exit=&quot; + p.exitValue() + &quot;): &quot; + output);
+        }
+        return output.toString();
+    }
+
+    private static String shellQuote(String value) {
+        return &quot;&#x27;&quot; + value.replace(&quot;&#x27;&quot;, &quot;&#x27;\\&#x27;&#x27;&quot;) + &quot;&#x27;&quot;;
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>PodManager · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/PodManager from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="PodManager · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/PodManager from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">PodManager</a> / <a href="../index.html">app</a> / <a href="index.html">services</a> / <span>pod_factory.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/PodManager</code>, commit <code>4edc2db5e021</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">147 lines · 6.1 KB · <a href="pod_factory.py">View raw file</a></p>
+            <pre class="code-view"><code>import json
+import os
+import asyncio
+import docker
+from docker.errors import DockerException
+from app.models.pod import Pod
+from app.schema.deploy import Resources  
+from app.services.pod_service import PodService, get_pod_service
+from typing import Annotated
+from fastapi import Depends
+from app.services.pod_connection_manager import pod_connection_manager_instance
+from app.utils.logger import logger
+
+class PodFactory:
+
+    def __init__(
+        self,
+        connection_manager,
+        pod_service: Annotated[PodService, Depends(get_pod_service)],
+    ):
+        self.connection_manager = connection_manager
+        self.docker_client = docker.from_env()
+        self.pod_service = pod_service
+        self.docker_client.login(username=&quot;shulman33&quot;, password=&quot;REDACTED&quot;)
+
+    async def create_pod(self, unique_id: str, service_name: str, image_url: str, resources: Resources, number_of_replicas: int = 1):
+        &quot;&quot;&quot;Create a new pod as a Docker container on the host&quot;&quot;&quot;
+        pod_id = unique_id
+
+        deploy_number = unique_id.split(&quot;-&quot;)[-1]
+        pod_name = f&quot;{service_name}-{deploy_number}-{pod_id}-pod&quot;
+        client_container_name = f&quot;{service_name}-{deploy_number}-{pod_id}-client&quot;
+
+        pod_manager = self.docker_client.containers.get(&quot;pod-manager&quot;)
+        pod_manager_info = await asyncio.to_thread(
+            self.docker_client.api.inspect_container, pod_manager.id
+        )
+        pod_manager_ip = pod_manager_info[&quot;NetworkSettings&quot;][&quot;IPAddress&quot;]
+        logger.info(f&quot;Pod manager IP: {pod_manager_ip}&quot;)
+
+        logger.info(f&quot;Creating pod {pod_id} with name {pod_name}&quot;)
+
+        ws_server_port = 8000  
+        environment = {
+            &quot;POD_ID&quot;: pod_id,
+            &quot;POD_MANAGER_IP&quot;: &quot;pod-manager&quot;,
+            &quot;WS_SERVER_PORT&quot;: str(ws_server_port),
+            &quot;DOCKER_HOST&quot;: os.environ[&quot;DOCKER_HOST&quot;],
+            &quot;DOCKER_TLS_VERIFY&quot;: os.environ[&quot;DOCKER_TLS_VERIFY&quot;],
+            &quot;DOCKER_CERT_PATH&quot;: os.environ[&quot;DOCKER_CERT_PATH&quot;],
+            &quot;QUEUE_NAME&quot;: service_name,
+            &quot;CLIENT_CONTAINER_NAME&quot;: client_container_name,
+        }
+
+        volumes = {
+            &quot;/var/run/docker.sock&quot;: {&quot;bind&quot;: &quot;/var/run/docker.sock&quot;, &quot;mode&quot;: &quot;rw&quot;}
+        }
+
+        try:
+            default_network_name = pod_manager_info[&quot;NetworkSettings&quot;][
+                &quot;Networks&quot;
+            ].popitem()[0]
+            logger.info(f&quot;Using network: {default_network_name}&quot;)
+            environment[&quot;DOCKER_NETWORK&quot;] = default_network_name
+
+            pod = await asyncio.to_thread(
+                self.docker_client.containers.run,
+                image=&quot;shulman33/pod:unstable&quot;,
+                name=pod_name,
+                detach=True,
+                network=default_network_name,
+                # ports=port,
+                environment=environment,
+                volumes=volumes,
+                # auto_remove=True,
+                restart_policy={&quot;Name&quot;: &quot;always&quot;},
+                labels={
+                    &quot;managed-by&quot;: &quot;pod-manager&quot;,
+                    &quot;unique-id&quot;: unique_id,
+                    &quot;pod-id&quot;: pod_id,
+                },
+            )
+
+            logger.info(f&quot;Pod {pod_id} created with name {pod_name}&quot;)
+            # pod_info = await asyncio.to_thread(
+            #     self.docker_client.api.inspect_container, pod.id
+            # )
+            pod_ip = pod_name
+            pod_container_id = pod.id
+            # Debug the values before creating the Pod
+            logger.debug(f&quot;Pod creation values: id={pod_id}, name={pod_name}, container_id={pod_container_id}, ip={pod_ip}, client_container_name={client_container_name}, client_image_url={image_url}, client_container_name={client_container_name}&quot;)
+            self.pod_service.create_pod(
+                Pod(
+                    id=pod_id,
+                    name=pod_name,
+                    service_name=service_name,
+                    number_of_replicas=number_of_replicas,
+                    resources=resources.json(),
+                    container_id=pod_container_id,
+                    ip_address=pod_ip,
+                    status=&quot;deploy_requested&quot;,
+                    client_container_name=client_container_name,
+                    client_image_url=image_url,
+                )
+            )
+
+            message = {
+                &quot;type&quot;: &quot;deploy&quot;,
+                &quot;data&quot;: {
+                    &quot;image_url&quot;: image_url,
+                    &quot;resources&quot;: resources.dict(),
+                    &quot;client_container_name&quot;: client_container_name,
+                },
+            }
+
+            logger.info(f&quot;Waiting for pod {pod_id} to connect...&quot;)
+            await self.connection_manager.wait_for_connection(pod_id, timeout=10.0)
+
+            logger.info(f&quot;Sending message to pod {pod_id}: {message}&quot;)
+            await self.connection_manager.send_to_pod(pod_id, json.dumps(message))
+
+        except docker.errors.APIError as e:
+            if e.status_code == 409:
+                logger.warning(f&quot;Pod {pod_id} already exists&quot;)
+                # if container is stopped, restart it
+                self.docker_client.containers.get(pod_name).start()
+                logger.info(f&quot;Pod {pod_id} already exists, starting it&quot;)
+                self.pod_service.report_pod_status(pod_id=pod_id, status=&quot;deployed&quot;)
+            else:
+                logger.error(f&quot;Docker error creating pod {pod_id}  for {unique_id}: {e}&quot;)
+                self.pod_service.report_pod_status(
+                    pod_id=pod_id, status=&quot;deployment_failed&quot;
+                )
+        except DockerException as e:
+            logger.error(f&quot;Docker error creating pod {pod_id}  for {unique_id}: {e}&quot;)
+            self.pod_service.report_pod_status(pod_id=pod_id, status=&quot;deployment_failed&quot;)
+        except TimeoutError as e:
+            logger.error(f&quot;Timeout waiting for pod {pod_id} to connect: {e}&quot;)
+            self.pod_service.report_pod_status(pod_id=pod_id, status=&quot;deployment_failed&quot;)
+        except Exception as e:
+            logger.error(f&quot;Error creating pod {pod_id}: {e}&quot;)
+            self.pod_service.report_pod_status(
+                pod_id=pod_id, status=&quot;deployment_failed&quot;
+            )
+
+def get_pod_factory(pod_service: Annotated[PodService, Depends(PodService)]):
+    return PodFactory(pod_connection_manager_instance, pod_service)
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

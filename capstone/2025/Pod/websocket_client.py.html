@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Pod · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/Pod from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="Pod · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/Pod from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">Pod</a> / <span>websocket_client.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/Pod</code>, commit <code>45060e64d230</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">314 lines · 15.4 KB · <a href="websocket_client.py">View raw file</a></p>
+            <pre class="code-view"><code>import json
+import os
+import random
+import websockets
+from container_manager import ContainerManager
+from logger import Logger
+import asyncio
+
+class WebSocketClient:
+    def __init__(self, pod_id, pod_manager_ip=&quot;pod-manager&quot;, ws_server_port=&quot;8000&quot;, container_manager=None):
+        self.pod_id = pod_id
+        self.uri = f&quot;ws://{pod_manager_ip}:{ws_server_port}/ws/{pod_id}&quot;
+        self.container_manager = container_manager or ContainerManager()
+        self.client_container_name = None
+        self.image_url = None
+        self.metrics_task = None
+        self.logger = Logger()
+
+        # Reconnection settings
+        self.max_reconnect_attempts = 10
+        self.base_delay = 1  # Start with 1 second delay
+        self.max_delay = 60  # Maximum delay of 60 seconds
+        self.reconnecting = False
+        self.should_reconnect = True
+
+    async def _start_metrics_collection(self, websocket):
+        &quot;&quot;&quot;Continuously collect and send container metrics at regular intervals&quot;&quot;&quot;
+        try:
+            # Wait for initial setup/container deployment before starting metrics collection
+            await asyncio.sleep(5)
+
+            while True:
+                # Only collect metrics if we have a container running
+                if self.client_container_name:
+                    # Check if container is running before attempting to get metrics
+                    is_running = await self.container_manager.check_container_running(self.client_container_name)
+
+                    if is_running:
+                        metrics, error = await self.container_manager.get_container_metrics(self.client_container_name)
+                        if metrics:
+                            # Send metrics via websocket
+                            await self._send_metrics(websocket, metrics)
+                        else:
+                            self.logger.warning(f&quot;Failed to get metrics: {error}&quot;)
+                    else:
+                        self.logger.debug(f&quot;Container {self.client_container_name} is not running, skipping metrics collection&quot;)
+
+                # Wait before next collection (adjust interval as needed)
+                await asyncio.sleep(3)  # Collect metrics every 10 seconds
+        except asyncio.CancelledError:
+            # Task was cancelled, exit gracefully
+            self.logger.debug(&quot;Metrics collection task cancelled&quot;)
+            raise
+        except Exception as e:
+            self.logger.error(f&quot;Error in metrics collection: {e}&quot;)
+
+    async def _send_metrics(self, websocket, metrics):
+        &quot;&quot;&quot;Send container metrics via websocket&quot;&quot;&quot;
+        try:
+            message = {
+                &quot;type&quot;: &quot;metrics&quot;,
+                &quot;data&quot;: {
+                    &quot;container&quot;: self.client_container_name,
+                    &quot;timestamp&quot;: asyncio.get_event_loop().time(),
+                    &quot;metrics&quot;: metrics
+                }
+            }
+            self.logger.debug(f&quot;Sending metrics: {message}&quot;)
+            await websocket.send(json.dumps(message))
+        except Exception as e:
+            self.logger.error(f&quot;Error sending metrics: {e}&quot;)
+
+    async def run(self):
+        self.should_reconnect = True
+        reconnect_attempt = 0
+
+        while self.should_reconnect:
+            try:
+                self.logger.info(f&quot;Connecting to {self.uri}&quot;)
+                async with websockets.connect(self.uri) as websocket:
+                    self.logger.info(&quot;Connected to the websocket server.&quot;)
+                    # Reset reconnection counter on successful connection
+                    reconnect_attempt = 0
+                    self.reconnecting = False
+
+                    # Start metrics collection in the background
+                    self.metrics_task = asyncio.create_task(
+                        self._start_metrics_collection(websocket)
+                    )
+                    await self._handle_websocket_messages(websocket)
+
+            except (
+                websockets.exceptions.ConnectionClosedError,
+                websockets.exceptions.ConnectionClosedOK,
+            ) as e:
+                # Expected closure
+                self.logger.info(f&quot;Connection closed: {e}&quot;)
+                if not self.should_reconnect:
+                    break
+                await self._handle_reconnection(reconnect_attempt)
+                reconnect_attempt += 1
+
+            except Exception as e:
+                self.logger.error(f&quot;Websocket connection error: {e}&quot;)
+                if not self.should_reconnect:
+                    break
+                await self._handle_reconnection(reconnect_attempt)
+                reconnect_attempt += 1
+
+            finally:
+                # Clean up metrics task if it exists
+                if self.metrics_task:
+                    self.metrics_task.cancel()
+                    try:
+                        await self.metrics_task
+                    except asyncio.CancelledError:
+                        pass
+
+    async def _handle_reconnection(self, attempt):
+        if attempt &gt;= self.max_reconnect_attempts:
+            self.logger.warning(
+                f&quot;Maximum reconnection attempts ({self.max_reconnect_attempts}) reached. Giving up.&quot;
+            )
+            self.should_reconnect = False
+            return
+
+        # Exponential backoff with jitter
+        delay = min(self.base_delay * (2**attempt), self.max_delay)
+        # Add jitter to prevent thundering herd problem
+        jitter = random.uniform(0, 0.5 * delay)
+        total_delay = delay + jitter
+
+        self.reconnecting = True
+        self.logger.info(
+            f&quot;Attempting to reconnect in {total_delay:.2f} seconds (attempt {attempt + 1}/{self.max_reconnect_attempts})&quot;
+        )
+        await asyncio.sleep(total_delay)
+
+    def stop(self):
+        &quot;&quot;&quot;Stop reconnection attempts&quot;&quot;&quot;
+        self.should_reconnect = False
+        self.logger.info(&quot;Stopping WebSocket client reconnection attempts&quot;)
+
+    async def _handle_websocket_messages(self, websocket):
+        while True:
+            response = await websocket.recv()
+            data = json.loads(response)
+            self.logger.debug(f&quot;Received: {response}&quot;)
+
+            message_type = data.get(&quot;type&quot;)
+            handler = getattr(self, f&quot;_handle_{message_type}&quot;, None)
+
+            if handler:
+                await handler(data, websocket)
+            else:
+                self.logger.warning(f&quot;Unknown message type: {message_type}&quot;)
+                await self._send_error(websocket, f&quot;Unknown message type: {message_type}&quot;)
+
+    async def _handle_connect(self, data, websocket):
+        self.client_container_name = data[&quot;data&quot;].get(&quot;client_container_name&quot;)
+        self.image_url = data[&quot;data&quot;].get(&quot;image_url&quot;)
+        
+        # Set environment variable for client container name
+        if self.client_container_name:
+            os.environ[&quot;CLIENT_CONTAINER_NAME&quot;] = self.client_container_name
+            self.logger.info(f&quot;Connected to client container: {self.client_container_name}&quot;)
+            # await self._send_status_message(websocket, &quot;connected&quot;, &quot;Connected to client container&quot;)
+            # Try to start the container if it exists
+            if await self.container_manager.check_container_exists(self.client_container_name):
+                if await self.container_manager.check_container_running(self.client_container_name):
+                    self.logger.info(f&quot;Container {self.client_container_name} is already running&quot;)
+                    # await self._send_status_message(websocket, &quot;connected&quot;, &quot;Container is already running&quot;)
+                else:
+                    self.logger.info(f&quot;Container {self.client_container_name} exists but is stopped. Starting...&quot;)
+                    success, error = await self.container_manager.start_container(self.client_container_name)
+                    if success:
+                        # await self._send_status_message(websocket, &quot;connected&quot;, &quot;Container started successfully&quot;)
+                        self.logger.info(f&quot;Container {self.client_container_name} started successfully&quot;)
+                    else:
+                        self.logger.error(f&quot;Failed to start container: {error}&quot;)
+                        # await self._send_error(websocket, error)
+            else:
+                self.logger.info(f&quot;Container {self.client_container_name} does not exist. Creating...&quot;)
+                container, error = await self.container_manager.create_container(
+                    self.image_url, self.client_container_name
+                )
+                if container:
+                    self.logger.info(f&quot;Container {self.client_container_name} created successfully&quot;)
+                    # await self._send_status_message(websocket, &quot;connected&quot;, &quot;Container created successfully&quot;)
+                else:
+                    self.logger.error(f&quot;Failed to create container: {error}&quot;)
+                    # await self._send_error(websocket, error)
+        else:
+            self.logger.warning(&quot;Connect message received but no client container name provided&quot;)
+            # await self._send_error(websocket, &quot;Client container name not provided&quot;)
+
+    async def _handle_deploy(self, data, websocket):
+        self.image_url = data[&quot;data&quot;][&quot;image_url&quot;]
+        self.client_container_name = data[&quot;data&quot;][&quot;client_container_name&quot;]
+        resources = data[&quot;data&quot;][&quot;resources&quot;]
+        os.environ[&quot;CLIENT_CONTAINER_NAME&quot;] = self.client_container_name
+
+        self.logger.info(f&quot;Deploying image: {self.image_url} with resources: {resources}&quot;)
+
+        # Check if container exists
+        if await self.container_manager.check_container_exists(self.client_container_name):
+            if await self.container_manager.check_container_running(self.client_container_name):
+                self.logger.info(f&quot;Container {self.client_container_name} already running&quot;)
+                await self._send_status_message(websocket, &quot;created&quot;, &quot;The container is created&quot;)
+            else:
+                self.logger.info(f&quot;Container {self.client_container_name} exists but is stopped. Restarting...&quot;)
+                success, error = await self.container_manager.start_container(self.client_container_name)
+                if success:
+                    await self._send_status_message(websocket, &quot;created&quot;, &quot;The container is created&quot;)
+                else:
+                    self.logger.error(f&quot;Failed to start container: {error}&quot;)
+                    await self._send_error(websocket, error)
+        else:
+            # Create new container
+            self.logger.info(f&quot;Creating new container from image {self.image_url}&quot;)
+            container, error = await self.container_manager.create_container(
+                self.image_url, self.client_container_name
+            )
+            if container:
+                self.logger.info(f&quot;Container {self.client_container_name} created successfully&quot;)
+                await self._send_status_message(websocket, &quot;created&quot;, &quot;The container is created&quot;)
+            else:
+                self.logger.error(f&quot;Failed to create container: {error}&quot;)
+                await self._send_error(websocket, error)
+
+    async def _handle_stop(self, data, websocket):
+        self.logger.info(&quot;Stopping the container&quot;)
+        if self.client_container_name:
+            success, error = await self.container_manager.stop_container(self.client_container_name)
+            if success:
+                self.logger.info(f&quot;Container {self.client_container_name} stopped successfully&quot;)
+                await self._send_status_message(websocket, &quot;stopped&quot;, &quot;The container is stopped&quot;)
+            else:
+                self.logger.error(f&quot;Failed to stop container: {error}&quot;)
+                await self._send_error(websocket, error)
+        else:
+            self.logger.warning(&quot;Stop command received but no container name provided&quot;)
+            await self._send_error(websocket, &quot;Container name not provided&quot;)
+
+    async def _handle_run(self, data, websocket):
+        self.logger.info(&quot;Starting the container&quot;)
+        if self.client_container_name:
+            if await self.container_manager.check_container_exists(self.client_container_name):
+                success, error = await self.container_manager.start_container(self.client_container_name)
+                if success:
+                    self.logger.info(f&quot;Container {self.client_container_name} started successfully&quot;)
+                    await self._send_status_message(websocket, &quot;running&quot;, &quot;The container is running&quot;)
+                else:
+                    self.logger.error(f&quot;Failed to start container: {error}&quot;)
+                    await self._send_error(websocket, error)
+            elif self.image_url:
+                self.logger.info(f&quot;Container does not exist, creating new one from image {self.image_url}&quot;)
+                container, error = await self.container_manager.create_container(
+                    self.image_url, self.client_container_name
+                )
+                if container:
+                    self.logger.info(f&quot;Container {self.client_container_name} created successfully&quot;)
+                    await self._send_status_message(websocket, &quot;running&quot;, &quot;The container is running&quot;)
+                else:
+                    self.logger.error(f&quot;Failed to create container: {error}&quot;)
+                    await self._send_error(websocket, error)
+            else:
+                self.logger.warning(&quot;Run command received but no image URL provided&quot;)
+                await self._send_error(websocket, &quot;Image URL not provided&quot;)
+        else:
+            self.logger.warning(&quot;Run command received but no container name provided&quot;)
+            await self._send_error(websocket, &quot;Container name not provided&quot;)
+
+    async def _handle_restart(self, data, websocket):
+        self.logger.info(&quot;Restarting the container&quot;)
+        if self.client_container_name:
+            success, error = await self.container_manager.restart_container(self.client_container_name)
+            if success:
+                self.logger.info(f&quot;Container {self.client_container_name} restarted successfully&quot;)
+                await self._send_status_message(websocket, &quot;running&quot;, &quot;The container is running&quot;)
+            else:
+                self.logger.error(f&quot;Failed to restart container: {error}&quot;)
+                await self._send_error(websocket, error)
+        else:
+            self.logger.warning(&quot;Restart command received but no container name provided&quot;)
+            await self._send_error(websocket, &quot;Container name not provided&quot;)
+
+    async def _handle_status(self, data, websocket):
+        self.logger.info(&quot;Getting the status of the container&quot;)
+        if self.client_container_name:
+            status, error = await self.container_manager.get_container_status(self.client_container_name)
+            if status:
+                self.logger.info(f&quot;Container {self.client_container_name} status: {status}&quot;)
+                await self._send_status_message(websocket, status, None)
+            else:
+                self.logger.error(f&quot;Failed to get container status: {error}&quot;)
+                await self._send_error(websocket, error)
+        else:
+            self.logger.warning(&quot;Status command received but no container name provided&quot;)
+            await self._send_error(websocket, &quot;Container name not provided&quot;)
+
+    async def _send_status_message(self, websocket, status, message=None):
+        data = {&quot;status&quot;: status}
+        if message:
+            data[&quot;message&quot;] = message
+        await websocket.send(json.dumps({&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: data}))
+        self.logger.debug(f&quot;Sent status message: {status}&quot;)
+
+    async def _send_error(self, websocket, message):
+        await websocket.send(json.dumps({
+            &quot;type&quot;: &quot;status&quot;, 
+            &quot;data&quot;: {&quot;status&quot;: &quot;error&quot;, &quot;message&quot;: message}
+        }))
+        self.logger.error(f&quot;Sent error message: {message}&quot;)
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

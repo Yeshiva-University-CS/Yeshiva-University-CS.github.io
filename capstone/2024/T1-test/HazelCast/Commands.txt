@@ -1,0 +1,16 @@
+To start the HazelCast: hz start
+
+To add one more member to the cluster, open another terminal window and run the start command again.
+The members discover each other automatically and form a two-member cluster. You should see the following in the console:
+
+Members {size:2, ver:2} [
+    Member [127.0.0.1]:5701 - e40081de-056a-4ae5-8ffe-632caf8a6cf1 this
+    Member [127.0.0.1]:5702 - 93e82109-16bf-4b16-9c87-f4a6d0873080
+]
+
+To add to the map with a POST request: curl -X POST -H "Content-Type: application/json" -d '{"key": "myKey", "value": "myValue"}' http://localhost:5000/put
+
+To retrieve from the map with a request: curl http://localhost:5000/get/myKey
+
+For Java:
+mvn compile exec:java -Dexec.mainClass="edu.yu.cs.capstone.ClientServerMap"

@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>dashboard · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="dashboard · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/dashboard from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2025 archive</a> / <a href="../../../repo-files.html">dashboard</a> / <a href="../../index.html">src</a> / <a href="../index.html">components</a> / <a href="index.html">ecommerce</a> / <span>RecentOrders.tsx</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/dashboard</code>, commit <code>5cc9b9ade3e8</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">208 lines · 7.5 KB · <a href="RecentOrders.tsx">View raw file</a></p>
+            <pre class="code-view"><code>import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHeader,
+  TableRow,
+} from &quot;../ui/table&quot;;
+import Badge from &quot;../ui/badge/Badge&quot;;
+
+// Define the TypeScript interface for the table rows
+interface Product {
+  id: number; // Unique identifier for each product
+  name: string; // Product name
+  variants: string; // Number of variants (e.g., &quot;1 Variant&quot;, &quot;2 Variants&quot;)
+  category: string; // Category of the product
+  price: string; // Price of the product (as a string with currency symbol)
+  // status: string; // Status of the product
+  image: string; // URL or path to the product image
+  status: &quot;Delivered&quot; | &quot;Pending&quot; | &quot;Canceled&quot;; // Status of the product
+}
+
+// Define the table data using the interface
+const tableData: Product[] = [
+  {
+    id: 1,
+    name: &quot;MacBook Pro 13”&quot;,
+    variants: &quot;2 Variants&quot;,
+    category: &quot;Laptop&quot;,
+    price: &quot;$2399.00&quot;,
+    status: &quot;Delivered&quot;,
+    image: &quot;/images/product/product-01.jpg&quot;, // Replace with actual image URL
+  },
+  {
+    id: 2,
+    name: &quot;Apple Watch Ultra&quot;,
+    variants: &quot;1 Variant&quot;,
+    category: &quot;Watch&quot;,
+    price: &quot;$879.00&quot;,
+    status: &quot;Pending&quot;,
+    image: &quot;/images/product/product-02.jpg&quot;, // Replace with actual image URL
+  },
+  {
+    id: 3,
+    name: &quot;iPhone 15 Pro Max&quot;,
+    variants: &quot;2 Variants&quot;,
+    category: &quot;SmartPhone&quot;,
+    price: &quot;$1869.00&quot;,
+    status: &quot;Delivered&quot;,
+    image: &quot;/images/product/product-03.jpg&quot;, // Replace with actual image URL
+  },
+  {
+    id: 4,
+    name: &quot;iPad Pro 3rd Gen&quot;,
+    variants: &quot;2 Variants&quot;,
+    category: &quot;Electronics&quot;,
+    price: &quot;$1699.00&quot;,
+    status: &quot;Canceled&quot;,
+    image: &quot;/images/product/product-04.jpg&quot;, // Replace with actual image URL
+  },
+  {
+    id: 5,
+    name: &quot;AirPods Pro 2nd Gen&quot;,
+    variants: &quot;1 Variant&quot;,
+    category: &quot;Accessories&quot;,
+    price: &quot;$240.00&quot;,
+    status: &quot;Delivered&quot;,
+    image: &quot;/images/product/product-05.jpg&quot;, // Replace with actual image URL
+  },
+];
+
+export default function RecentOrders() {
+  return (
+    &lt;div className=&quot;overflow-hidden rounded-2xl border border-gray-200 bg-white px-4 pb-3 pt-4 dark:border-gray-800 dark:bg-white/[0.03] sm:px-6&quot;&gt;
+      &lt;div className=&quot;flex flex-col gap-2 mb-4 sm:flex-row sm:items-center sm:justify-between&quot;&gt;
+        &lt;div&gt;
+          &lt;h3 className=&quot;text-lg font-semibold text-gray-800 dark:text-white/90&quot;&gt;
+            Recent Orders
+          &lt;/h3&gt;
+        &lt;/div&gt;
+
+        &lt;div className=&quot;flex items-center gap-3&quot;&gt;
+          &lt;button className=&quot;inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-theme-sm font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50 hover:text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03] dark:hover:text-gray-200&quot;&gt;
+            &lt;svg
+              className=&quot;stroke-current fill-white dark:fill-gray-800&quot;
+              width=&quot;20&quot;
+              height=&quot;20&quot;
+              viewBox=&quot;0 0 20 20&quot;
+              fill=&quot;none&quot;
+              xmlns=&quot;http://www.w3.org/2000/svg&quot;
+            &gt;
+              &lt;path
+                d=&quot;M2.29004 5.90393H17.7067&quot;
+                stroke=&quot;&quot;
+                strokeWidth=&quot;1.5&quot;
+                strokeLinecap=&quot;round&quot;
+                strokeLinejoin=&quot;round&quot;
+              /&gt;
+              &lt;path
+                d=&quot;M17.7075 14.0961H2.29085&quot;
+                stroke=&quot;&quot;
+                strokeWidth=&quot;1.5&quot;
+                strokeLinecap=&quot;round&quot;
+                strokeLinejoin=&quot;round&quot;
+              /&gt;
+              &lt;path
+                d=&quot;M12.0826 3.33331C13.5024 3.33331 14.6534 4.48431 14.6534 5.90414C14.6534 7.32398 13.5024 8.47498 12.0826 8.47498C10.6627 8.47498 9.51172 7.32398 9.51172 5.90415C9.51172 4.48432 10.6627 3.33331 12.0826 3.33331Z&quot;
+                fill=&quot;&quot;
+                stroke=&quot;&quot;
+                strokeWidth=&quot;1.5&quot;
+              /&gt;
+              &lt;path
+                d=&quot;M7.91745 11.525C6.49762 11.525 5.34662 12.676 5.34662 14.0959C5.34661 15.5157 6.49762 16.6667 7.91745 16.6667C9.33728 16.6667 10.4883 15.5157 10.4883 14.0959C10.4883 12.676 9.33728 11.525 7.91745 11.525Z&quot;
+                fill=&quot;&quot;
+                stroke=&quot;&quot;
+                strokeWidth=&quot;1.5&quot;
+              /&gt;
+            &lt;/svg&gt;
+            Filter
+          &lt;/button&gt;
+          &lt;button className=&quot;inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-theme-sm font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50 hover:text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03] dark:hover:text-gray-200&quot;&gt;
+            See all
+          &lt;/button&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div className=&quot;max-w-full overflow-x-auto&quot;&gt;
+        &lt;Table&gt;
+          {/* Table Header */}
+          &lt;TableHeader className=&quot;border-gray-100 dark:border-gray-800 border-y&quot;&gt;
+            &lt;TableRow&gt;
+              &lt;TableCell
+                isHeader
+                className=&quot;py-3 font-medium text-gray-500 text-start text-theme-xs dark:text-gray-400&quot;
+              &gt;
+                Products
+              &lt;/TableCell&gt;
+              &lt;TableCell
+                isHeader
+                className=&quot;py-3 font-medium text-gray-500 text-start text-theme-xs dark:text-gray-400&quot;
+              &gt;
+                Category
+              &lt;/TableCell&gt;
+              &lt;TableCell
+                isHeader
+                className=&quot;py-3 font-medium text-gray-500 text-start text-theme-xs dark:text-gray-400&quot;
+              &gt;
+                Price
+              &lt;/TableCell&gt;
+              &lt;TableCell
+                isHeader
+                className=&quot;py-3 font-medium text-gray-500 text-start text-theme-xs dark:text-gray-400&quot;
+              &gt;
+                Status
+              &lt;/TableCell&gt;
+            &lt;/TableRow&gt;
+          &lt;/TableHeader&gt;
+
+          {/* Table Body */}
+
+          &lt;TableBody className=&quot;divide-y divide-gray-100 dark:divide-gray-800&quot;&gt;
+            {tableData.map((product) =&gt; (
+              &lt;TableRow key={product.id} className=&quot;&quot;&gt;
+                &lt;TableCell className=&quot;py-3&quot;&gt;
+                  &lt;div className=&quot;flex items-center gap-3&quot;&gt;
+                    &lt;div className=&quot;h-[50px] w-[50px] overflow-hidden rounded-md&quot;&gt;
+                      &lt;img
+                        src={product.image}
+                        className=&quot;h-[50px] w-[50px]&quot;
+                        alt={product.name}
+                      /&gt;
+                    &lt;/div&gt;
+                    &lt;div&gt;
+                      &lt;p className=&quot;font-medium text-gray-800 text-theme-sm dark:text-white/90&quot;&gt;
+                        {product.name}
+                      &lt;/p&gt;
+                      &lt;span className=&quot;text-gray-500 text-theme-xs dark:text-gray-400&quot;&gt;
+                        {product.variants}
+                      &lt;/span&gt;
+                    &lt;/div&gt;
+                  &lt;/div&gt;
+                &lt;/TableCell&gt;
+                &lt;TableCell className=&quot;py-3 text-gray-500 text-theme-sm dark:text-gray-400&quot;&gt;
+                  {product.price}
+                &lt;/TableCell&gt;
+                &lt;TableCell className=&quot;py-3 text-gray-500 text-theme-sm dark:text-gray-400&quot;&gt;
+                  {product.category}
+                &lt;/TableCell&gt;
+                &lt;TableCell className=&quot;py-3 text-gray-500 text-theme-sm dark:text-gray-400&quot;&gt;
+                  &lt;Badge
+                    size=&quot;sm&quot;
+                    color={
+                      product.status === &quot;Delivered&quot;
+                        ? &quot;success&quot;
+                        : product.status === &quot;Pending&quot;
+                        ? &quot;warning&quot;
+                        : &quot;error&quot;
+                    }
+                  &gt;
+                    {product.status}
+                  &lt;/Badge&gt;
+                &lt;/TableCell&gt;
+              &lt;/TableRow&gt;
+            ))}
+          &lt;/TableBody&gt;
+        &lt;/Table&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

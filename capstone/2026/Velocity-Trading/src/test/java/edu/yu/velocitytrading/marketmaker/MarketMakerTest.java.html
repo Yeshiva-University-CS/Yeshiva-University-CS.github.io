@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">marketmaker</a> / <span>MarketMakerTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">327 lines · 15.3 KB · <a href="MarketMakerTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.marketmaker;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.yu.velocitytrading.model.*;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+
+/**
+ * Integration test for the MarketMaker -&gt; ExposureReservation flow.
+ *
+ * &lt;p&gt;Prerequisites: {@code docker compose up --build -d} must be running.&lt;/p&gt;
+ */
+public class MarketMakerTest {
+
+    private static final String MARKET_MAKER_BASE = &quot;http://localhost:9080&quot;;
+    private static final String EXPOSURE_RESERVATION_BASE = &quot;http://localhost:9081&quot;;
+    private static final int DASHBOARD_PORT = 9099;
+    private static final int EXPECTED_FIRST_BID_USAGE = 12;
+    private static final int EXPECTED_FIRST_ASK_USAGE = 9;
+    private static final int EXPECTED_SECOND_BID_USAGE = 11;
+    private static final int EXPECTED_SECOND_ASK_USAGE = 11;
+    private static final int DEFAULT_QUOTE_QUANTITY = 10;
+    private static final double TARGET_SPREAD = 0.10;
+    private static final int DASHBOARD_FINAL_VIEW_MILLIS = 20_000;
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    public static void main(String[] args) throws Exception {
+        System.out.println(&quot;=== MarketMaker &lt;-&gt; ExposureReservation Integration Test ===\n&quot;);
+
+        TestDashboardServer dashboard = TestDashboardServer.start(DASHBOARD_PORT);
+        boolean success = false;
+        System.out.println(&quot;Dashboard: http://localhost:&quot; + DASHBOARD_PORT);
+        dashboard.mark(&quot;Startup&quot;, &quot;RUNNING&quot;, &quot;Test process started&quot;, null);
+
+        try {
+            // Step 0: Wait for services to be healthy
+            dashboard.mark(&quot;Step 0&quot;, &quot;RUNNING&quot;, &quot;Waiting for services to become healthy&quot;, null);
+            System.out.println(&quot;Waiting for services to be healthy...&quot;);
+            waitForHealth(EXPOSURE_RESERVATION_BASE + &quot;/health&quot;, &quot;exposure-reservation&quot;);
+            // market-maker has no /health endpoint; use TestPositionTracker liveness
+            waitForHealth(MARKET_MAKER_BASE + &quot;/test/position-tracker/received/NONE&quot;, &quot;market-maker&quot;);
+            dashboard.mark(&quot;Step 0&quot;, &quot;PASS&quot;, &quot;REDACTED&quot;, safeGetExposureState());
+            System.out.println(&quot;All services healthy.\n&quot;);
+
+            // Step 1: Verify initial exposure is zero
+            dashboard.mark(&quot;Step 1&quot;, &quot;RUNNING&quot;, &quot;Checking initial exposure state&quot;, null);
+            System.out.println(&quot;--- Step 1: Checking initial exposure state ---&quot;);
+            ExposureState initialState = getExposureState();
+            System.out.println(&quot;Initial exposure: &quot; + initialState);
+            assertEqual(0, initialState.bidUsage(), &quot;initial bidUsage&quot;);
+            assertEqual(0, initialState.askUsage(), &quot;initial askUsage&quot;);
+            assertEqual(0, initialState.activeReservations(), &quot;initial activeReservations&quot;);
+            dashboard.mark(&quot;Step 1&quot;, &quot;PASS&quot;, &quot;REDACTED&quot;, initialState);
+            System.out.println(&quot;PASS: Initial exposure is zero.\n&quot;);
+
+            // Step 2: Register symbol AAPL with the TestPositionTracker
+            dashboard.mark(&quot;Step 2&quot;, &quot;RUNNING&quot;, &quot;Registering symbol AAPL&quot;, initialState);
+            System.out.println(&quot;--- Step 2: Registering symbol AAPL ---&quot;);
+            int code = httpPut(MARKET_MAKER_BASE + &quot;/test/position-tracker/symbols/AAPL&quot;, null);
+            System.out.println(&quot;PUT /test/position-tracker/symbols/AAPL -&gt; &quot; + code);
+            assertHttpSuccess(code, &quot;Register symbol AAPL&quot;);
+            dashboard.mark(&quot;Step 2&quot;, &quot;PASS&quot;, &quot;REDACTED&quot;, safeGetExposureState());
+            System.out.println(&quot;PASS: Symbol AAPL registered.\n&quot;);
+
+            // Step 3: Submit a StateSnapshot
+            dashboard.mark(&quot;Step 3&quot;, &quot;RUNNING&quot;, &quot;Submitting first StateSnapshot&quot;, safeGetExposureState());
+            System.out.println(&quot;--- Step 3: Submitting StateSnapshot for AAPL ---&quot;);
+            Fill fill = new Fill(
+                    UUID.randomUUID(),
+                    &quot;AAPL&quot;,
+                    Side.BUY,
+                    5,
+                    150.00,
+                    UUID.randomUUID(),
+                    System.currentTimeMillis());
+            Position position = new Position(&quot;AAPL&quot;, 5, 1, fill.orderId());
+            StateSnapshot snapshot = new StateSnapshot(position, fill);
+            QuoteProjection firstProjection = projectQuote(null, fill);
+
+            String snapshotJson = MAPPER.writeValueAsString(snapshot);
+            System.out.println(&quot;Snapshot JSON: &quot; + snapshotJson);
+            code = httpPost(MARKET_MAKER_BASE + &quot;/test/position-tracker/snapshots&quot;, snapshotJson);
+            System.out.println(&quot;POST /test/position-tracker/snapshots -&gt; &quot; + code);
+            assertHttpSuccess(code, &quot;Submit snapshot&quot;);
+            dashboard.mark(
+                    &quot;Step 3&quot;,
+                    &quot;PASS&quot;,
+                    &quot;REDACTED&quot; + positionSummary(snapshot) + &quot;, &quot; + quoteSummary(firstProjection),
+                    safeGetExposureState());
+            System.out.println(&quot;PASS: Snapshot submitted.\n&quot;);
+
+            // Step 4: Wait for the async pipeline to process the snapshot
+            dashboard.mark(&quot;Step 4&quot;, &quot;RUNNING&quot;, &quot;Waiting for async processing&quot;, safeGetExposureState());
+            System.out.println(&quot;--- Step 4: Waiting for async processing ---&quot;);
+            Thread.sleep(5000);
+            dashboard.mark(&quot;Step 4&quot;, &quot;PASS&quot;, &quot;REDACTED&quot;, safeGetExposureState());
+
+            // Step 5: Verify exposure reservation was created
+            dashboard.mark(&quot;Step 5&quot;, &quot;RUNNING&quot;, &quot;Verifying exposure reservation&quot;, safeGetExposureState());
+            System.out.println(&quot;--- Step 5: Verifying exposure reservation ---&quot;);
+            ExposureState finalState = getExposureState();
+            System.out.println(&quot;Final exposure: &quot; + finalState);
+
+            if (finalState.bidUsage() &gt; 0 || finalState.askUsage() &gt; 0) {
+                System.out.println(&quot;PASS: Exposure reservation created! BidUsage=&quot; + finalState.bidUsage()
+                        + &quot;, AskUsage=&quot; + finalState.askUsage()
+                        + &quot;, ActiveReservations=&quot; + finalState.activeReservations());
+                assertEqual(EXPECTED_FIRST_BID_USAGE, finalState.bidUsage(), &quot;first reservation bidUsage&quot;);
+                assertEqual(EXPECTED_FIRST_ASK_USAGE, finalState.askUsage(), &quot;first reservation askUsage&quot;);
+                assertEqual(1, finalState.activeReservations(), &quot;first reservation activeReservations&quot;);
+                dashboard.mark(
+                        &quot;Step 5&quot;,
+                        &quot;PASS&quot;,
+                        &quot;REDACTED&quot;,
+                        finalState);
+            } else {
+                throw new AssertionError(&quot;FAIL: Expected non-zero exposure usage but got bidUsage=&quot;
+                        + finalState.bidUsage() + &quot;, askUsage=&quot; + finalState.askUsage());
+            }
+
+            // Step 6: Submit a second snapshot with a higher version to test quote update
+            dashboard.mark(&quot;Step 6&quot;, &quot;RUNNING&quot;, &quot;Submitting second snapshot&quot;, finalState);
+            System.out.println(&quot;\n--- Step 6: Submitting second snapshot (version 2) ---&quot;);
+            Fill fill2 = new Fill(
+                    UUID.randomUUID(),
+                    &quot;AAPL&quot;,
+                    Side.SELL,
+                    3,
+                    150.50,
+                    UUID.randomUUID(),
+                    System.currentTimeMillis());
+            Position position2 = new Position(&quot;AAPL&quot;, 2, 2, fill2.orderId());
+            StateSnapshot snapshot2 = new StateSnapshot(position2, fill2);
+            QuoteProjection secondProjection = projectQuote(firstProjection, fill2);
+
+            code = httpPost(MARKET_MAKER_BASE + &quot;/test/position-tracker/snapshots&quot;,
+                    MAPPER.writeValueAsString(snapshot2));
+            System.out.println(&quot;POST /test/position-tracker/snapshots -&gt; &quot; + code);
+            assertHttpSuccess(code, &quot;Submit second snapshot&quot;);
+            dashboard.mark(
+                    &quot;Step 6&quot;,
+                    &quot;RUNNING&quot;,
+                    &quot;Second snapshot submitted: &quot; + positionSummary(snapshot2) + &quot;, &quot; + quoteSummary(secondProjection),
+                    safeGetExposureState());
+
+            Thread.sleep(5000);
+
+            ExposureState afterSecond = getExposureState();
+            System.out.println(&quot;Exposure after second snapshot: &quot; + afterSecond);
+            if (afterSecond.activeReservations() &gt; 0) {
+                assertEqual(EXPECTED_SECOND_BID_USAGE, afterSecond.bidUsage(), &quot;second reservation bidUsage&quot;);
+                assertEqual(EXPECTED_SECOND_ASK_USAGE, afterSecond.askUsage(), &quot;second reservation askUsage&quot;);
+                assertEqual(1, afterSecond.activeReservations(), &quot;second reservation activeReservations&quot;);
+                System.out.println(&quot;PASS: Reservation updated after second snapshot.&quot;);
+                dashboard.mark(
+                        &quot;Step 6&quot;,
+                        &quot;PASS&quot;,
+                        &quot;REDACTED&quot;,
+                        afterSecond);
+            } else {
+                throw new AssertionError(&quot;FAIL: Expected active reservations after second snapshot.&quot;);
+            }
+
+            success = true;
+            dashboard.mark(&quot;Test Run&quot;, &quot;PASS&quot;, &quot;REDACTED&quot;, afterSecond);
+            System.out.println(&quot;\n=== ALL TESTS PASSED ===&quot;);
+        } catch (Throwable t) {
+            dashboard.mark(&quot;Test Run&quot;, &quot;FAIL&quot;, t.getClass().getSimpleName() + &quot;: &quot; + t.getMessage(), safeGetExposureState());
+            throw t;
+        } finally {
+            if (!success) {
+                System.out.println(&quot;Dashboard marked failure. See http://localhost:&quot; + DASHBOARD_PORT);
+            }
+            System.out.println(&quot;Keeping dashboard alive for &quot; + (DASHBOARD_FINAL_VIEW_MILLIS / 1000)
+                    + &quot; seconds before shutdown...&quot;);
+            Thread.sleep(DASHBOARD_FINAL_VIEW_MILLIS);
+            dashboard.stop();
+        }
+    }
+
+    // --- Helper methods ---
+
+    private static ExposureState getExposureState() throws Exception {
+        URL url = URI.create(EXPOSURE_RESERVATION_BASE + &quot;/exposure&quot;).toURL();
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod(&quot;GET&quot;);
+        conn.setRequestProperty(&quot;Accept&quot;, &quot;application/json&quot;);
+        int code = conn.getResponseCode();
+        if (code != 200) {
+            throw new RuntimeException(&quot;GET /exposure returned &quot; + code);
+        }
+        String body = new String(conn.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        conn.disconnect();
+        return MAPPER.readValue(body, ExposureState.class);
+    }
+
+    private static ExposureState safeGetExposureState() {
+        try {
+            return getExposureState();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static void waitForHealth(String url, String serviceName) throws Exception {
+        int maxRetries = 60;
+        for (int i = 1; i &lt;= maxRetries; i++) {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) URI.create(url).toURL().openConnection();
+                conn.setRequestMethod(&quot;GET&quot;);
+                conn.setConnectTimeout(2000);
+                conn.setReadTimeout(2000);
+                int code = conn.getResponseCode();
+                conn.disconnect();
+                if (code == 200) {
+                    System.out.println(&quot;  &quot; + serviceName + &quot; healthy (attempt &quot; + i + &quot;)&quot;);
+                    return;
+                }
+            } catch (IOException ignored) {
+                // Service not ready yet
+            }
+            System.out.println(&quot;  &quot; + serviceName + &quot; not ready, retrying (&quot; + i + &quot;/&quot; + maxRetries + &quot;)...&quot;);
+            Thread.sleep(3000);
+        }
+        throw new RuntimeException(serviceName + &quot; failed to become healthy after &quot; + maxRetries + &quot; retries&quot;);
+    }
+
+    private static int httpPut(String url, String jsonBody) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) URI.create(url).toURL().openConnection();
+        conn.setRequestMethod(&quot;PUT&quot;);
+        conn.setRequestProperty(&quot;Content-Type&quot;, &quot;application/json&quot;);
+        if (jsonBody != null) {
+            conn.setDoOutput(true);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        int code = conn.getResponseCode();
+        conn.disconnect();
+        return code;
+    }
+
+    private static int httpPost(String url, String jsonBody) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) URI.create(url).toURL().openConnection();
+        conn.setRequestMethod(&quot;POST&quot;);
+        conn.setRequestProperty(&quot;Content-Type&quot;, &quot;application/json&quot;);
+        if (jsonBody != null) {
+            conn.setDoOutput(true);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        int code = conn.getResponseCode();
+        conn.disconnect();
+        return code;
+    }
+
+    private static void assertEqual(int expected, int actual, String label) {
+        if (expected != actual) {
+            throw new AssertionError(label + &quot;: expected &quot; + expected + &quot; but got &quot; + actual);
+        }
+    }
+
+    private static void assertHttpSuccess(int code, String label) {
+        if (code &lt; 200 || code &gt;= 300) {
+            throw new AssertionError(label + &quot;: expected 2xx but got &quot; + code);
+        }
+    }
+
+    private static String positionSummary(StateSnapshot snapshot) {
+        Position p = snapshot.position();
+        Fill f = snapshot.fill();
+        return String.format(
+                &quot;position[symbol=%s qty=%d ver=%d side=%s fillQty=%d px=%.2f]&quot;,
+                p.symbol(),
+                p.netQuantity(),
+                p.version(),
+                f.side(),
+                f.quantity(),
+                f.price());
+    }
+
+    private static String quoteSummary(QuoteProjection quote) {
+        return String.format(
+                &quot;quote[symbol=%s bid=%.2fx%d ask=%.2fx%d]&quot;,
+                quote.symbol(),
+                quote.bidPrice(),
+                quote.bidQuantity(),
+                quote.askPrice(),
+                quote.askQuantity());
+    }
+
+    private static QuoteProjection projectQuote(QuoteProjection current, Fill lastFill) {
+        double referencePrice = current != null ? (current.bidPrice() + current.askPrice()) / 2.0 : lastFill.price();
+        double halfSpread = TARGET_SPREAD / 2.0;
+        int bidQuantity = current != null ? Math.max(0, current.bidQuantity()) : Math.max(1, DEFAULT_QUOTE_QUANTITY);
+        int askQuantity = current != null ? Math.max(0, current.askQuantity()) : Math.max(1, DEFAULT_QUOTE_QUANTITY);
+
+        if (lastFill.side() == Side.SELL) {
+            referencePrice += 0.01 * lastFill.quantity();
+            askQuantity += 2;
+            bidQuantity = Math.max(0, bidQuantity - 1);
+        } else if (lastFill.side() == Side.BUY) {
+            referencePrice -= 0.01 * lastFill.quantity();
+            askQuantity = Math.max(0, askQuantity - 1);
+            bidQuantity += 2;
+        }
+
+        double bidPrice = Math.max(0.01, referencePrice - halfSpread);
+        double askPrice = Math.max(bidPrice, referencePrice + halfSpread);
+        return new QuoteProjection(lastFill.symbol(), bidPrice, bidQuantity, askPrice, askQuantity);
+    }
+
+    private record QuoteProjection(
+            String symbol,
+            double bidPrice,
+            int bidQuantity,
+            double askPrice,
+            int askQuantity) {
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

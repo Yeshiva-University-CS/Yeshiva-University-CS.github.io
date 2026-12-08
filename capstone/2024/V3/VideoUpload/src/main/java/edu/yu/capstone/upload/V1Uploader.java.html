@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V3 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V3 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V3 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../../../index.html">V3</a> / <a href="../../../../../../../index.html">VideoUpload</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">capstone</a> / <a href="index.html">upload</a> / <span>V1Uploader.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V3</code>, commit <code>0c206260bc18</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">268 lines · 11.2 KB · <a href="V1Uploader.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.upload;
+
+import com.amazonaws.client.builder.AwsClientBuilder;
+import com.amazonaws.services.s3.AmazonS3;
+import com.amazonaws.services.s3.AmazonS3ClientBuilder;
+import edu.yu.capstone.frontend.VideoList;
+import edu.yu.capstone.videoCalculations.PartitionCalculator;
+import edu.yu.capstone.videoCalculations.VideoInfo;
+import edu.yu.capstone.videoCalculations.VideoInfoImpl;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestTemplate;
+
+import java.io.*;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+public class V1Uploader implements Runnable {
+    private static final String BASE_URL = &quot;http://192.168.1.9:8080&quot;; // Base URL of the API
+    final static String ENDPOINT = System.getenv(&quot;AWS_ENDPOINT&quot;);
+    private VideoSplitter splitter = new VideoSplitter();
+    private final int partitionSize = 25; //in megabytes
+    private final String[] resolutions = {&quot;480p&quot;, &quot;720p&quot;, &quot;1080p&quot;};
+    private final String myBucket = System.getenv(&quot;AWS_PULL_BUCKET&quot;);
+    private final String pushBucket = System.getenv(&quot;AWS_PUSH_BUCKET&quot;);
+    private int jobNum = 0;
+    private final BlockingQueue&lt;String&gt; videoQueue;
+    AmazonS3 s3Client;
+    private final int duration;
+    RestTemplate restTemplate = new RestTemplate(); // Create a RestTemplate instance
+
+
+
+    public V1Uploader (LinkedBlockingQueue&lt;String&gt; videoQueue){
+        s3Client = AmazonS3ClientBuilder.standard()
+                .withEndpointConfiguration(new AwsClientBuilder.EndpointConfiguration(ENDPOINT, &quot;&quot;))
+                .build();
+        this.videoQueue = videoQueue;
+        duration = Integer.parseInt(System.getenv(&quot;SEGMENT_DURATION&quot;));
+    }
+    @Override
+    public void run(){
+        while (true){
+            try {
+                String videoFile = videoQueue.poll(30, TimeUnit.SECONDS);
+                if(videoFile != null){
+                    System.out.println(&quot;uploading video...&quot;);
+                    upload(new File(videoFile),6);
+                }
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+        }
+    }
+
+
+//    public static void main(String[] args) throws IOException {
+//        V1Uploader test = new V1Uploader();
+////        test.upload(new File(&quot;VideoUpload/DraftDay.mp4&quot;), 4);
+//        test.upload(new File(System.getenv(&quot;VIDEO_PATH&quot;)),4);
+//    }
+
+    public void upload(File video, int segmentDuration) {
+        // Get directory path without extension
+        String directory = removeExtension(video.getAbsolutePath());
+        System.out.println(directory);
+
+        // Move video to new folder
+//        File newVideo = (video);
+        File newVideo = moveVideoToNewFolder(video);
+        String filePath = removeExtension(video.getPath()) + &quot;/&quot;;
+        // Create VideoInfo, PartitionCalculator, and TaskGenerator instances
+        VideoInfo videoInfo = new VideoInfoImpl();
+        PartitionCalculator calculator = new PartitionCalculator(videoInfo.getVideoBitrate(newVideo),
+                videoInfo.getVideoLength(newVideo),
+                segmentDuration,
+                partitionSize);
+        System.out.println();
+
+        // Create and start TaskGenerators for each resolution
+        Thread[] threads = new Thread[resolutions.length];
+        BlockingQueue&lt;String&gt;[] queues = new LinkedBlockingQueue[resolutions.length];
+        String videoName = removeExtension(video.getName());
+        AtomicInteger taskId = new AtomicInteger();
+
+        // Partition the video
+        splitter.createKeyFrames(newVideo,segmentDuration);
+        splitter.partitionVideo(newVideo, segmentDuration);
+        System.out.println(&quot;VIDEO PARTITIONED&quot;);
+        System.out.println(calculator);
+        Set&lt;String&gt; partitionSet = new HashSet&lt;&gt;();
+        int lastSeg = calculator.numberOfSegments();
+        //debug
+//        for (int i = 0; i &lt; 1; i++) {
+        for (int i = 0; i &lt; resolutions.length; i++) {
+            queues[i] = new LinkedBlockingQueue&lt;&gt;();
+            TaskGenerator taskGenerator = new TaskGenerator(calculator, UUID.randomUUID().toString(), UUID.randomUUID().toString(), myBucket, pushBucket, resolutions[i], queues[i],partitionSet, directory);
+            threads[i] = new Thread(taskGenerator);
+            threads[i].start();
+        }
+
+        try {
+            for (int i = 0; i &lt; calculator.numberOfPartitions(); i++) {
+//                String zipFileDirectory = newVideo.getAbsolutePath().replaceFirst(&quot;[.][^.]+$&quot;, &quot;&quot;);
+                String zipFilePath = directory + &quot;/partition&quot; + i + &quot;.zip&quot;;
+                FileOutputStream fos = new FileOutputStream(zipFilePath);
+                ZipOutputStream zipOutputStream = new ZipOutputStream(fos);
+                int num = (calculator.segmentsPerPartition()*i);
+                for (int k = 0; k &lt; calculator.segmentsPerPartition(); k++) {
+                    String name = String.format(&quot;segment_%03d&quot;, (k+num));
+                    String fileExtension = newVideo.getName().substring(newVideo.getName().lastIndexOf(&quot;.&quot;));
+                    File videoSeg = new File(newVideo.getParentFile(), name + fileExtension);
+                    if(!videoSeg.exists()){
+                        lastSeg = k;
+                        break;
+                    }
+                    addFileToZip(videoSeg, zipOutputStream);
+                    addFileToQueues(name, queues);
+                    //FIXME must delete video segments somehow
+//                    if(!videoSeg.delete())
+//                        System.out.println(videoSeg.getName() + &quot; did not delete properly&quot;);
+                }
+                // Close ZIP output stream
+                zipOutputStream.close();
+                fos.close();
+
+                // Upload ZIP file to S3
+                File zipFile = new File(zipFilePath);
+//                String manifestFilePath = videoName + &quot;/partition&quot; + i + &quot;/&quot;;
+                String manifestFilePath = videoName + &quot;/&quot;;
+
+                // Put upload logic here
+                 putObject(s3Client,removeExtension(video.getName()) + &quot;-Partition&quot; + i +&quot;.zip&quot;, zipFile,myBucket);
+//                 addFileToQueues(&quot;Partition&quot; + i,queues);
+                partitionSet.add(&quot;Partition&quot; + i);
+//                System.out.println(&quot;ZIP file created successfully: &quot; + zipFilePath);
+
+                // Delete ZIP file after upload
+
+//                if (!zipFile.delete()) {
+//                    System.err.println(&quot;Failed to delete the ZIP file.&quot;);
+//                } else {
+////                    System.out.println(&quot;ZIP file deleted successfully&quot;);
+//                }
+            }
+            splitter.generateMasterManifest(filePath);
+            for (String resolution : resolutions) {
+                splitter.updateManifest(filePath+&quot;manifest.m3u8&quot;, resolution, filePath);
+                    putObject(s3Client, removeExtension(video.getName())+&quot;-&quot;+resolution+&quot;.m3u8&quot;,new File(filePath + resolution +&quot;.m3u8&quot;),pushBucket);
+            }
+            putObject(s3Client, removeExtension(video.getName()) +&quot;-master_playlist.m3u8&quot;,new File(directory+&quot;/master_playlist.m3u8&quot;),pushBucket);
+            try {
+                testAddVideoToList(restTemplate, removeExtension(video.getName()));
+            } catch (Exception e){}
+            addFileToQueues(&quot;LAST_SEGMENT &quot; + lastSeg,queues);
+            jobNum++;
+            Runnable directoryDeleter = new DirectoryDeleter(new File(directory));
+            Thread thread = new Thread(directoryDeleter);
+            thread.start();
+
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void addFileToQueues(String filename, BlockingQueue&lt;String&gt;[] queues) {
+//        queues[0].offer(filename);
+        for (BlockingQueue&lt;String&gt; queue : queues) {
+            queue.offer(filename);
+        }
+    }
+
+    private static void testAddVideoToList(RestTemplate restTemplate, String videoName) {
+
+        // Create a MultiValueMap to hold request parameters
+        MultiValueMap&lt;String, String&gt; requestBody = new LinkedMultiValueMap&lt;&gt;();
+        requestBody.add(&quot;videoName&quot;, videoName);
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
+
+        // Create a HttpEntity with request body and headers
+        HttpEntity&lt;MultiValueMap&lt;String, String&gt;&gt; requestEntity = new HttpEntity&lt;&gt;(requestBody, headers);
+
+        // Send POST request with the HttpEntity
+        ResponseEntity&lt;VideoList&gt; responseEntity = restTemplate.postForEntity(BASE_URL + &quot;/video/addVideo&quot;, requestEntity, VideoList.class);
+        VideoList addedVideo = responseEntity.getBody();
+        System.out.println(&quot;Added Video: &quot; + addedVideo);
+    }
+
+    private File moveVideoToNewFolder(File videoFile) {
+        // Get the parent directory of the video file
+        File parentDirectory = videoFile.getParentFile();
+
+        // Get the name of the video file without extension
+        String videoName = videoFile.getName().replaceFirst(&quot;[.][^.]+$&quot;, &quot;&quot;); // Remove extension
+
+        // Create a new directory with the video name
+        File newDirectory = new File(parentDirectory, videoName);
+        // Create the directory if it doesn&#x27;t exist
+        if (!newDirectory.exists()) {
+            newDirectory.mkdirs();
+        }
+
+        // Construct the destination file path
+        File destinationFile = new File(newDirectory, videoFile.getName());
+
+        try {
+            // Move the video file to the new directory
+            boolean success = videoFile.renameTo(destinationFile);
+            if (success) {
+                System.out.println(&quot;Video moved successfully to: &quot; + destinationFile.getAbsolutePath());
+                return destinationFile;
+            } else {
+                System.err.println(&quot;Failed to move the video file.&quot;);
+            }
+        } catch (SecurityException e) {
+            System.err.println(&quot;Security exception occurred: &quot; + e.getMessage());
+        }
+        return null;
+    }
+
+    private void addFileToZip(File file, ZipOutputStream zipOutputStream) throws IOException {
+        zipOutputStream.putNextEntry(new ZipEntry(file.getName()));
+
+        FileInputStream fis = new FileInputStream(file);
+        byte[] buffer = new byte[1024];
+        int length;
+        while ((length = fis.read(buffer)) != -1) {
+            zipOutputStream.write(buffer, 0, length);
+        }
+
+        zipOutputStream.closeEntry();
+        fis.close();
+    }
+
+    private String removeExtension(String filename) {
+        return filename.replaceFirst(&quot;[.][^.]+$&quot;, &quot;&quot;);
+    }
+
+    private static void putObject(AmazonS3 s3Client,String filename, File file, String bucket) {
+        try{
+            s3Client.putObject(bucket, filename, file);
+        } catch (Exception e){
+
+        }
+
+    }
+
+    private static void getObject(AmazonS3 s3Client) throws IOException {
+        var o = s3Client.getObject(&quot;my-bucket&quot;, &quot;my-png&quot;);
+
+        o.getObjectContent().transferTo(new FileOutputStream(&quot;new_image.png&quot;));
+    }
+
+
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

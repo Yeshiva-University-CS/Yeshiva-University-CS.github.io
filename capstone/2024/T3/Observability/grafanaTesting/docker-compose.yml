@@ -1,0 +1,31 @@
+version: "3.8"
+services:
+  grafana:
+    image: grafana/grafana-oss
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+
+    networks:
+      - trade-server-network
+    volumes:
+      - grafana-storage:/var/lib/grafana
+
+  db:
+    # image: mypostgres
+    build: ./postgres
+    restart: always
+    hostname: db
+    # environment:
+    #   POSTGRES_PASSWORD: REDACTED
+    networks:
+      - trade-server-network
+    ports:
+      - "5432:5432"
+networks:
+  trade-server-network:
+    driver: bridge
+
+volumes:
+  grafana-storage:

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">General-4020</a> / <a href="../index.html">Video Streaming Platform</a> / <a href="index.html">group-v1</a> / <span>challenges.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="challenges.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="distributed-system-challenges">Distributed System Challenges</h1>
+<blockquote>
+<p><em>Identify the use cases and reasons why your system and/or components need to be distributed. Explain how and why "going distributed" solves the issues. Identify and list the resultant distributed system challenges that you need to address. For each challenge or issue, explain how you propose to address it. If you do not plan on addressing a particular challenge, explain why it is not critical and out of scope for your project. Indicate how it could be addressed in "phase two" of your project.</em></p>
+</blockquote>
+<ol>
+<li>Consistency and Coherency:
+   - Achieving consistency across distributed S3 nodes can be complex due to the massive scale and concurrent writes.
+   - Ensuring that all replicas of an object are consistent and coherent is crucial for data integrity.
+   - We address this by internally storing any modifications as a completely new file. We dont tell the user that a put was successful until at least 2 replicas have been successfully stored. </li>
+<li>Durability and Availability:
+   - S3 is designed for high durability, but achieving this across a large number of nodes while maintaining availability can be challenging.
+   - Balancing data replication, fault tolerance, and recovery mechanisms is essential.
+   - We address this by having multiple data router instances as well as multiple storage nodes. These can take over in case one fails to maintain availability. We also keep replicas of all data to ensure none is lost.</li>
+<li>Latency and Throughput:
+   - S3 must handle read and write requests efficiently, even with a large number of concurrent users.
+   - We address this by having multiple data router instances as well as multiple storage nodes. This provides additional bandwidth for user requests. Since our system is scalable, we can add more instances of each to maintain the desired latency and throughput.</li>
+<li>Scalability and Load Balancing:
+   - As the number of users and data grows, S3 must scale horizontally to accommodate the load.
+   - Proper load balancing across nodes is critical to prevent bottlenecks.
+   - We address this in our storage nodes by using zookeeper to detect new nodes added to the system and handle additions accordingly. 
+   - We address this in our data routers by making them completely stateless. Therefore we can add more instances as needed and use HAProxy to balance the load between them.</li>
+<li>Data Partitioning and Sharding:
+   - Distributing data across nodes (sharding) while ensuring balanced partitions is complex.
+   - Deciding how to split data and manage metadata efficiently is a challenge.
+   - Although we did not have time to implement this feature, we designed our system with this in mind. Our Postgress database keeps track of all partitions of a file and the storage nodes store them as if they are any other piece of data.</li>
+</ol>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

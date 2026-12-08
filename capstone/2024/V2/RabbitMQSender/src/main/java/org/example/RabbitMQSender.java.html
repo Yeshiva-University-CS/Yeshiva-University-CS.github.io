@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>V2 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/V2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="V2 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/V2 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../index.html">
+                    <img src="../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../index.html">2024 archive</a> / <a href="../../../../../../index.html">V2</a> / <a href="../../../../../index.html">RabbitMQSender</a> / <a href="../../../../index.html">src</a> / <a href="../../../index.html">main</a> / <a href="../../index.html">java</a> / <a href="../index.html">org</a> / <a href="index.html">example</a> / <span>RabbitMQSender.java</span></p>
+            <p class="archive-notice">Archived copy of <code>S24-Capstone-Distributed/V2</code>, commit <code>c3b410466e9c</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">117 lines · 4.6 KB · <a href="RabbitMQSender.java">View raw file</a></p>
+            <pre class="code-view"><code>/*
+ * RabbitMQSender class sends messages to a RabbitMQ queue for processing by worker classes.
+ */
+package org.example;
+
+import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.Connection;
+import com.rabbitmq.client.ConnectionFactory;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+import edu.yu.capstone.*;
+
+import static java.lang.Thread.sleep;
+
+/**
+ * RabbitMQSender class sends messages to a RabbitMQ queue for processing by worker classes.
+ */
+public class RabbitMQSender {
+    // Delay between sending messages (in seconds)
+    private static final int DELAY_SECONDS = 30;
+
+    /**
+     * Main method to start sending messages to RabbitMQ queue.
+     *
+     * @param args Command-line arguments
+     */
+    public static void main(String[] args) {
+        try{
+            sleep(15_000); // Delay before starting to allow other services to initialize
+        }catch(InterruptedException e){
+            e.printStackTrace();
+        }
+
+        // Retrieve RabbitMQ connection parameters from environment variables
+        String host = System.getenv(&quot;RABBITMQ_HOST&quot;);
+        String port = System.getenv(&quot;RABBITMQ_PORT&quot;);
+        String username = System.getenv(&quot;RABBITMQ_USERNAME&quot;);
+        String password = System.getenv(&quot;RABBITMQ_PASSWORD&quot;);
+        String QUEUE_NAME = System.getenv(&quot;RABBITMQ_QUEUE_NAME&quot;);
+
+        // RabbitMQ connection parameters
+        ConnectionFactory factory = new ConnectionFactory();
+        factory.setHost(host);
+        factory.setPort(Integer.parseInt(port));
+        factory.setUsername(username);
+        factory.setPassword(password);
+
+        // Executor service for scheduling message sending task
+        ScheduledExecutorService executorService = Executors.newSingleThreadScheduledExecutor();
+
+        try {
+            // Establish connection and channel
+            Connection connection = factory.newConnection();
+            Channel channel = connection.createChannel();
+            System.out.println(&quot; [*] Sending message every &quot; + DELAY_SECONDS + &quot; seconds. To exit press CTRL+C&quot;);
+
+            // Declare the queue
+            channel.queueDeclare(QUEUE_NAME, false, false, false, null);
+
+            // Schedule the message sending task
+            executorService.scheduleAtFixedRate(() -&gt; sendMessage(channel, QUEUE_NAME), 0, DELAY_SECONDS, TimeUnit.SECONDS);
+
+            // Keep the main thread running to handle user interruption (CTRL+C)
+            Thread.currentThread().join();
+        } catch (IOException | TimeoutException | InterruptedException e) {
+            e.printStackTrace();
+        } finally {
+            // Shutdown the executor service when done
+            executorService.shutdown();
+        }
+    }
+
+    /**
+     * Method to send a message to the RabbitMQ queue.
+     *
+     * @param channel   The RabbitMQ channel
+     * @param QUEUE_NAME The name of the RabbitMQ queue
+     */
+    private static void sendMessage(Channel channel, String QUEUE_NAME) {
+        TranscodingTask task = null;
+        try {
+            // Create a transcoding task and convert it to JSON
+            Map&lt;String,String&gt; map= new HashMap();
+            map.put(&quot;segment_000.mp4&quot;, &quot;segments.zip&quot;);
+            map.put(&quot;segment_001.mp4&quot;, &quot;segments.zip&quot;);
+            map.put(&quot;segment_002.mp4&quot;, &quot;segments.zip&quot;);
+            TaskStatus status= TaskStatus.PENDING;
+            int jobId=1;
+            int taskId=1;
+            int requeueNumber=1;
+            task= new Task(jobId,taskId,map,&quot;testing2-yonatan-reiter&quot;,&quot;testing2-yonatan-reiter&quot;,&quot;480p&quot;,&quot;MergedZip11&quot;,status,0 );
+            TaskJSONConversionUtility converter= new TaskJSONConverter();
+            String json= converter.taskToJSON(task);
+
+            // Publish the JSON message to the RabbitMQ queue
+            channel.basicPublish(&quot;&quot;, QUEUE_NAME, null, json.getBytes());
+            System.out.println(&quot; [x] Sent &#x27;&quot; + json.toString() + &quot;&#x27;&quot;);
+
+            // Log the event of task being sent to the queue
+            EventType eventType= EventType.STANDARD;
+            EventName eventName= EventName.TASK_SENT;
+            TaskSaver taskSaver = new TaskSaverImpl();
+            taskSaver.save(task);
+        } catch (IOException e) {
+            e.printStackTrace();
+//            // Log the event of failure to send task to the queue
+//            TaskSaver taskSaver = new TaskSaverImpl();
+//            taskSaver.save(task, EventType.ERROR, EventName.TASK_FALED_TO_SEND, &quot;Failed to send task to queue&quot;);
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../main.js"></script>
+</body>
+
+</html>

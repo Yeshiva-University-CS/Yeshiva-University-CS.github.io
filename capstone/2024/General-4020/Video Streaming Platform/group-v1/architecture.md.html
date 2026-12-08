@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository S24-Capstone-Distributed/General-4020 from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2024 archive</a> / <a href="../../index.html">General-4020</a> / <a href="../index.html">Video Streaming Platform</a> / <a href="index.html">group-v1</a> / <span>architecture.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S24-Capstone-Distributed/General-4020" target="_blank" rel="noopener">S24-Capstone-Distributed/General-4020</a>, commit <code>559d844b4837</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="architecture.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="software-architecture-diagrams-c4">Software Architecture Diagrams (C4)</h1>
+<blockquote>
+<p><em>Define your architecture using C4 diagrams to visualize the system. Be sure to indicate where and how redundancy is used in your system. Reference workflow and the distributed challenges documents where appropriate.</em></p>
+</blockquote>
+<h2 id="system-context-diagram">System Context diagram</h2>
+<p><img alt="System Context diagram" src="diagrams/system_context.png"></p>
+<h2 id="container-diagram">Container diagram</h2>
+<p><img alt="Container diagram" src="diagrams/containers.png"></p>
+<h3 id="load-balancer">Load Balancer</h3>
+<p>The load balancer is used to distribute the load across multiple Data Router instances. We are using <a href="https://www.haproxy.org">HAProxy</a> as a load balancer.</p>
+<h3 id="data-router">Data Router</h3>
+<p>The data router exposes an HTTP API for users to store and retrieve files. It then communicates with the Storage nodes to handle users requests. The data router is built from scratch using Java and spring boot.</p>
+<p>We have multiple instances of the data router in order to handle many concurrent users and to continue working if any data routers fail. We can increase or decrease the number (<em>scale</em>) of data routers to meet demand.</p>
+<h3 id="storage-nodes">Storage Nodes</h3>
+<p>The storage nodes store the files and replicate the data amongst themselves. The data router is built from scratch using Java.</p>
+<p>We have multiple storage nodes in our system and can add or remove nodes as needed. having multiple storage nodes allows our system to have more storage and bandwidth than a single node can have on its own. It also protects our data and keeps the system available in the face of node failure due to replication.</p>
+<h3 id="zookeeper">Zookeeper</h3>
+<p>We use <a href="https://zookeeper.apache.org">Apache Zookeeper</a> to manage the storage nodes and keep track of their health status. It is used by the storage nodes to know where files can be replicated files and when to re-replicate. It is used by the Data Router to know where files are able to be stored and where to retrieve them.</p>
+<h3 id="postgres">Postgres</h3>
+<p>We use a <a href="https://www.postgresql.org">Postgres</a> database to store metadata about the files stored in the system. It is used by the Data Routers to keep track of the files that have been stored on the system.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

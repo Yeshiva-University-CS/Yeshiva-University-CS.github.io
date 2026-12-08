@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+    <script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs"; mermaid.initialize({ startOnLoad: true, securityLevel: "strict" });</script>
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Distributed-Secrets-Vault</a> / <span>architecture.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="architecture.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="distributed-secrets-vault-system-architecture">Distributed Secrets Vault system architecture</h1>
+<ol>
+<li>General architecture</li>
+</ol>
+<ul>
+<li>Client makes requests to the ingress gateway (Traefik)</li>
+<li>Gateway routes requests to any DSV Worker pod in the cluster</li>
+<li>The DSV Worker handles API requests and shard storage (unified design)</li>
+</ul>
+<pre class="mermaid">graph LR
+    Client([Client])
+    Gateway[Ingress Gateway&lt;br/&gt;Traefik] --&gt; LeaderlessCluster
+
+    subgraph LeaderlessCluster[Kubernetes Cluster]
+        direction LR
+        Node1[DSV Worker 1]
+        Node2[DSV Worker 2]
+        Node3[DSV Worker 3]
+        Nodes[...]
+        NodeN[DSV Worker N]
+    end
+
+    Client --&gt;|HTTP/S Requests| Gateway
+</pre>
+<hr>
+<ol start="2">
+<li>User identity</li>
+</ol>
+<ul>
+<li>User identity and authentication are outside the current DSV backend runtime.</li>
+<li>The vault service stores and retrieves secret shards; it no longer depends on a relational database.</li>
+</ul>
+<hr>
+<ol start="3">
+<li>A User puts a new secret in the storage</li>
+</ol>
+<ul>
+<li>Client sends the secret with the secret's key to the ingress gateway</li>
+<li>A DSV Worker receives the request and acts as the Coordinating Node</li>
+<li>Receiving node attaches request timestamp metadata and starts two-phase commit via Kafka:</li>
+<li>ordering phase: node publishes a create intent to the strictly ordered Kafka commit log</li>
+<li>writing phase: node distributes shards via ScaleCube and confirms persistence</li>
+<li>Receiving node applies Shamir's Secret Sharing in memory, splitting the secret into n shards</li>
+<li>Node distributes n-1 shards to other nodes and keeps 1 shard locally</li>
+<li>k shards are required to reconstruct the secret (threshold scheme)</li>
+<li><strong>Plaintext secret is never written to durable storage or passed between nodes</strong></li>
+<li>No master key is required; secrets are protected by distribution</li>
+</ul>
+<pre class="mermaid">sequenceDiagram
+    participant User
+    participant Ingress as Traefik Ingress
+    participant Node as Coordinating Node
+    participant Kafka as Kafka Broker
+    participant Cluster as Peer Nodes
+
+    User-&gt;&gt;Ingress: POST /secret {key, value}
+    Ingress-&gt;&gt;Node: Forward HTTP request
+    Node-&gt;&gt;Node: Attach request timestamp metadata
+    Node-&gt;&gt;Kafka: Publish create intent for user:key
+    Kafka--&gt;&gt;Node: Acknowledge strict ordering
+    Kafka--&gt;&gt;Cluster: Broadcast intent
+    Node-&gt;&gt;Node: Split secret into n shards (in memory)&lt;br/&gt;Plaintext never written to disk
+    Node-&gt;&gt;Cluster: Writing phase: distribute n-1 shards (encrypted in transit)
+    Node-&gt;&gt;Node: Store local shard to Redis
+    Cluster-&gt;&gt;Cluster: Store received shards to Redis
+    Cluster--&gt;&gt;Node: Write ACK
+    Node--&gt;&gt;Ingress: Success + Version
+    Ingress--&gt;&gt;User: Secret stored (version)
+</pre>
+<hr>
+<ol start="4">
+<li>A user gets a stored secret from the storage</li>
+</ol>
+<ul>
+<li>Client requests the secret using the secret's unique key and version</li>
+<li>The user may request all versions of a secret, which will return a map of version to secret value</li>
+<li>Receiving node requests k - 1 shards from nodes, and gets one from itself (minimum threshold to reconstruct)</li>
+<li>Node reconstructs the plaintext secret in memory using Shamir's algorithm (requires k of n shards)</li>
+<li>For latest-version reads, the node checks how many shards were actually available. If reconstruction succeeds but the cluster only returned <code>k</code> or <code>k + repairTriggerBuffer</code> shards, the node performs best-effort read repair before returning the value.</li>
+<li>Read repair re-splits the reconstructed plaintext in memory and republishes shards for the same version through the internal prepare + Kafka commit flow. It does <strong>not</strong> create a new version.</li>
+<li>Explicit historical version reads and all-version reads do not trigger repair.</li>
+<li><strong>Plaintext exists only in memory during reconstruction, never written to disk</strong></li>
+<li>Node returns the secret value to the client and clears it from memory</li>
+</ul>
+<pre class="mermaid">sequenceDiagram
+    participant User
+    participant Ingress as Traefik Ingress
+    participant Node as Coordinating Node
+    participant Cluster as Peer Nodes
+
+    User-&gt;&gt;Ingress: GET /secret/{key}?version={v}
+    Ingress-&gt;&gt;Node: Forward HTTP request
+    Node-&gt;&gt;Node: Load local shard from Redis
+    Node-&gt;&gt;Cluster: Request k-1 additional shards via ScaleCube
+    Cluster--&gt;&gt;Node: Return shards (encrypted in transit)
+    Node-&gt;&gt;Node: Reconstruct plaintext in memory&lt;br/&gt;using Shamir's algorithm (k of n shards)
+    opt Latest read has only k or k+buffer shards
+        Node-&gt;&gt;Node: Re-split plaintext into same version shards
+        Node-&gt;&gt;Cluster: Prepare repair shards
+        Cluster--&gt;&gt;Node: Repair ACKs
+        Node-&gt;&gt;Kafka: Publish repair commit
+    end
+    Node--&gt;&gt;Ingress: Return secret value
+    Ingress--&gt;&gt;User: Secret value
+</pre>
+<hr>
+<ol start="5">
+<li>A user updates a stored secret (version control)</li>
+</ol>
+<ul>
+<li>Create and update both use the same two-phase commit flow with Kafka ordering.</li>
+<li>Phase 1 (ordering phase): node publishes update intent to Kafka; concurrent writes are resolved by commit log order.</li>
+<li>Phase 2 (writing phase): shards are distributed and persisted to Redis.</li>
+<li>The DSV Worker attaches request timestamp metadata to incoming write requests.</li>
+<li>Each successful write returns a new secret version</li>
+<li>A user can request either a specific version of the secret or the latest</li>
+<li>Update creates a new set of shards for the new version (independent from previous version shards)</li>
+<li><strong>Each version is independently sharded; old shards remain for version history</strong></li>
+</ul>
+<pre class="mermaid">sequenceDiagram
+    participant User
+    participant Ingress as Traefik Ingress
+    participant Node1 as Coordinating Node
+    participant Kafka as Kafka Broker
+    participant Nodes as Peer Nodes
+
+    User-&gt;&gt;Ingress: PUT /secret/{key} {new_value}
+    Ingress-&gt;&gt;Node1: Forward HTTP request
+    Node1-&gt;&gt;Node1: Attach request timestamp metadata
+    Node1-&gt;&gt;Kafka: Publish update intent for user:key
+    Kafka--&gt;&gt;Node1: Acknowledge strict ordering
+    Kafka--&gt;&gt;Nodes: Broadcast intent
+    Node1-&gt;&gt;Node1: Split new secret value into n shards (in memory)&lt;br/&gt;Plaintext never written to disk
+    Node1-&gt;&gt;Nodes: Writing phase: distribute n-1 shards with new version
+    Node1-&gt;&gt;Node1: Store local shard to Redis
+    Nodes-&gt;&gt;Nodes: Store received shards to Redis
+    Nodes--&gt;&gt;Node1: Write ACK
+    Node1--&gt;&gt;Ingress: Success + New Version
+    Ingress--&gt;&gt;User: Secret updated (version: N+1)
+</pre>
+<hr>
+<ol start="6">
+<li>A user deletes a stored secret</li>
+</ol>
+<ul>
+<li>Client sends a delete request for a secret key to any cluster node</li>
+<li>Receiving node broadcasts delete to nodes storing shards for that key</li>
+<li>Deletion is considered successful once at least <code>m-k+1</code> delete acknowledgments are confirmed</li>
+<li>This guarantees fewer than <code>k</code> persisted shards can remain, so reconstruction is no longer possible</li>
+<li>The client receives success only after the threshold is met</li>
+</ul>
+<pre class="mermaid">sequenceDiagram
+    participant User
+    participant Ingress as Traefik Ingress
+    participant Node as Coordinating Node
+    participant Kafka as Kafka Broker
+    participant Cluster as Peer Nodes
+
+    User-&gt;&gt;Ingress: DELETE /secret {key}
+    Ingress-&gt;&gt;Node: Forward HTTP request
+    Node-&gt;&gt;Kafka: Publish delete intent for user:key (strict ordering)
+    Kafka--&gt;&gt;Node: Acknowledge ordering
+    Node-&gt;&gt;Cluster: Broadcast delete for key shards via ScaleCube
+    Cluster--&gt;&gt;Node: Delete ACKs
+    Node-&gt;&gt;Node: Verify ACK count &gt;= m-k+1
+    Node--&gt;&gt;Ingress: Success (non-reconstructable)
+    Ingress--&gt;&gt;User: Secret deleted
+</pre>
+<hr>
+<ol start="7">
+<li>Cluster node stores its parts in a map</li>
+</ol>
+<ul>
+<li>Each node maps user:key:version to its assigned shard</li>
+<li>No node has enough information to reconstruct a secret alone</li>
+<li>Requires k nodes to collaborate for secret reconstruction</li>
+<li><strong>No master key is used; security comes from shard distribution</strong></li>
+</ul>
+<pre class="mermaid">graph LR
+    subgraph &quot;Node KV Store&quot;
+        KV[(Key-Value Store)]
+    end
+
+    subgraph &quot;Key Structure&quot;
+        Key[&quot;user:key:version&quot;]
+    end
+
+    subgraph &quot;Value Structure&quot;
+        Value[&quot;Secret Part (Shard)&quot;]
+    end
+
+    Key --&gt;|Maps to| Value
+    Value --&gt;|Stored in| KV
+
+    subgraph &quot;Example Entries&quot;
+        E1[&quot;alice:db-password:1 → {shard_a1}&quot;]
+        E2[&quot;alice:db-password:2 → {shard_a2}&quot;]
+        E3[&quot;bob:api-key:1 → {shard_b1}&quot;]
+    end
+
+    E1 -.-&gt; KV
+    E2 -.-&gt; KV
+    E3 -.-&gt; KV
+</pre>
+<hr>
+<ol start="8">
+<li>Node failure detection</li>
+</ol>
+<ul>
+<li>Node status and cluster membership is managed by ScaleCube and Kubernetes.</li>
+</ul>
+<hr>
+<ol start="9">
+<li>Node failure recovery</li>
+</ol>
+<ul>
+<li>If failure occurs in the <strong>ordering phase</strong>, no shard writes are committed and the request fails.</li>
+<li>If failure occurs in the <strong>writing phase</strong>, partially written shards are rolled back.</li>
+<li>Recovered nodes rejoin automatically via ScaleCube and synchronize state from Kafka and peers.</li>
+<li>Latest-version reads can also repair degraded shard placement when at least <code>k</code> shards remain. This read repair is best-effort: a successful GET still returns the reconstructed value even if repair cannot reach quorum.</li>
+<li>Repair uses <code>ActionType.REPAIR</code>, stages replacement shards in memory, and commits through Kafka like other internal mutations. The committed shard keeps the existing version number.</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

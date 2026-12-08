@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Quorum · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/Quorum from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="Quorum · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/Quorum from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">Quorum</a> / <a href="index.html">Pod</a> / <span>pod_ws_client.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S25-Captone-Distributed/Quorum" target="_blank" rel="noopener">S25-Captone-Distributed/Quorum</a>, commit <code>e0280db63964</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">318 lines · 13.6 KB · <a href="pod_ws_client.py">View raw file</a></p>
+            <pre class="code-view"><code>import asyncio
+import os
+import websockets
+import docker
+import requests
+from requests.exceptions import RequestException
+from urllib.parse import urlencode
+from docker.errors import ImageNotFound, APIError
+from aio_pika import connect, Channel, Message, DeliveryMode
+from aio_pika.abc import AbstractIncomingMessage
+import json
+
+
+# {
+#     &quot;serviceDetails&quot;: {&quot;serviceName&quot;: &quot;payment-service&quot;},
+#     &quot;httpRequest&quot;: {
+#         &quot;method&quot;: &quot;POST&quot;,
+#         &quot;path&quot;: &quot;/transactions&quot;,
+#         &quot;port&quot;: 8080,
+#         &quot;queryParams&quot;: {&quot;idempotencyKey&quot;: &quot;tx-9876543210&quot;},
+#         &quot;headers&quot;: {
+#             &quot;Content-Type&quot;: &quot;application/json&quot;,
+#             &quot;Accept&quot;: &quot;application/json&quot;,
+#             &quot;X-Request-ID&quot;: &quot;req-123e4567-e89b-12d3-a456-426614174000&quot;,
+#         },
+#         &quot;body&quot;: {
+#             &quot;amount&quot;: 100.0,
+#             &quot;currency&quot;: &quot;USD&quot;,
+#             &quot;description&quot;: &quot;Monthly subscription&quot;,
+#             &quot;customer&quot;: &quot;cust_12345&quot;,
+#         },
+#         &quot;timeout&quot;: 5000,
+#         &quot;retryPolicy&quot;: {
+#             &quot;maxRetries&quot;: 2,
+#             &quot;retryInterval&quot;: 1000,
+#             &quot;retryStatusCodes&quot;: [500, 502, 503],
+#         },
+#     },
+# }
+
+async def on_message(message: AbstractIncomingMessage):
+    async with message.process():
+        correlation_id = message.correlation_id
+        print(f&quot;Received message with correlation ID: {correlation_id}&quot;)
+        reply_to = message.reply_to
+        print(f&quot;Reply to: {reply_to}&quot;)
+        print(f&quot;Received message: {message.body}&quot;)
+
+        message_body = json.loads(message.body)
+        print(f&quot;Message body: {message_body}&quot;)
+
+        service_name = message_body[&quot;serviceDetails&quot;][&quot;serviceName&quot;]
+        http_request = message_body[&quot;httpRequest&quot;]
+        method = http_request[&quot;method&quot;]
+        path = http_request[&quot;path&quot;]
+        port = http_request[&quot;port&quot;]
+
+        query_params = http_request.get(&quot;queryParams&quot;, {})
+        headers = http_request.get(&quot;headers&quot;, {})
+        body = http_request.get(&quot;body&quot;, None)
+        timeout = http_request.get(&quot;timeout&quot;, 7000) / 1000  
+
+        # Handle optional retry policy
+        retry_policy = http_request.get(&quot;retryPolicy&quot;, {
+            &quot;maxRetries&quot;: 0,
+            &quot;retryInterval&quot;: 1000,
+            &quot;retryStatusCodes&quot;: []
+        })
+        max_retries = retry_policy.get(&quot;maxRetries&quot;, 0)
+        retry_interval = retry_policy.get(&quot;retryInterval&quot;, 1000)
+        retry_status_codes = retry_policy.get(&quot;retryStatusCodes&quot;, [])
+
+        print(f&quot;Service name: {service_name}&quot;)
+        print(f&quot;HTTP request: {method} {path} {port}&quot;)
+        print(f&quot;Query params: {query_params}&quot;)
+        print(f&quot;Headers: {headers}&quot;)
+        print(f&quot;Body: {body}&quot;)
+        print(f&quot;Timeout: {timeout}&quot;)
+        print(f&quot;Retry policy: {max_retries} {retry_interval} {retry_status_codes}&quot;)
+
+        # Prepare the URL
+        domain = os.environ.get(&quot;CLIENT_CONTAINER_NAME&quot;)
+        base_url = f&quot;http://{domain}:{port}&quot;
+        url = f&quot;{base_url}{path}&quot;
+        if query_params:
+            url = f&quot;{url}?{urlencode(query_params)}&quot;
+
+        print(f&quot;Making request to URL: {url}&quot;)
+
+        # Prepare the response data
+        response_data = {}
+
+        # Perform the HTTP request with retry logic
+        current_retry = 0
+        while True:
+            try:
+                if method == &quot;POST&quot;:
+                    print(&quot;Performing HTTP POST request&quot;)
+                    response = requests.post(url, headers=headers, json=body, timeout=timeout)
+                elif method == &quot;GET&quot;:
+                    print(&quot;Performing HTTP GET request&quot;)
+                    response = requests.get(url, headers=headers, timeout=timeout)
+                elif method == &quot;PUT&quot;:
+                    print(&quot;Performing HTTP PUT request&quot;)
+                    response = requests.put(url, headers=headers, json=body, timeout=timeout)
+                elif method == &quot;DELETE&quot;:
+                    print(&quot;Performing HTTP DELETE request&quot;)
+                    response = requests.delete(url, headers=headers, timeout=timeout)
+                else:
+                    print(f&quot;Unsupported HTTP method: {method}&quot;)
+                    response_data = {
+                        &quot;success&quot;: False,
+                        &quot;error&quot;: f&quot;Unsupported HTTP method: {method}&quot;
+                    }
+                    break
+
+                # Check if we need to retry
+                if response.status_code in retry_status_codes and current_retry &lt; max_retries:
+                    current_retry += 1
+                    print(f&quot;Received status code {response.status_code}, retrying ({current_retry}/{max_retries})...&quot;)
+                    await asyncio.sleep(retry_interval / 1000)  # Convert from ms to seconds
+                    continue
+
+                # Process the response
+                try:
+                    json_response = response.json()
+                    response_data = {
+                        &quot;success&quot;: response.status_code &lt; 400,
+                        &quot;statusCode&quot;: response.status_code,
+                        &quot;headers&quot;: dict(response.headers),
+                        &quot;body&quot;: json_response
+                    }
+                except ValueError:
+                    # Response is not JSON
+                    response_data = {
+                        &quot;success&quot;: response.status_code &lt; 400,
+                        &quot;statusCode&quot;: response.status_code,
+                        &quot;headers&quot;: dict(response.headers),
+                        &quot;body&quot;: response.text
+                    }
+                break
+
+            except RequestException as e:
+                print(f&quot;Request error: {e}&quot;)
+                if current_retry &lt; max_retries:
+                    current_retry += 1
+                    print(f&quot;Retrying ({current_retry}/{max_retries})...&quot;)
+                    await asyncio.sleep(retry_interval / 1000)  # Convert from ms to seconds
+                else:
+                    response_data = {
+                        &quot;success&quot;: False,
+                        &quot;error&quot;: str(e)
+                    }
+                    break
+
+        # Send the response back to the reply_to queue if it exists
+        if reply_to:
+            print(f&quot;Sending response to {reply_to}&quot;)
+            # Get the channel from the same connection
+            connection = await connect(&quot;amqp://guest:REDACTED@rabbitmq/&quot;)
+            channel = await connection.channel()
+
+            # Create a response message
+            response_message = Message(
+                body=json.dumps(response_data).encode(),
+                correlation_id=correlation_id,
+                delivery_mode=DeliveryMode.PERSISTENT
+            )
+
+            # Publish the response
+            await channel.default_exchange.publish(
+                response_message, routing_key=reply_to
+            )
+            print(f&quot;Response sent to {reply_to}&quot;)
+        else:
+            print(&quot;No reply_to queue specified, not sending a response&quot;)
+
+async def rabbitmq_consumer():
+    connection = await connect(&quot;amqp://guest:REDACTED@rabbitmq/&quot;)
+
+    async with connection:
+        channel = await connection.channel()
+        await channel.set_qos(prefetch_count=1)
+
+        queue_name = os.environ.get(&quot;QUEUE_NAME&quot;, &quot;task_queue&quot;)
+
+        queue = await channel.declare_queue(
+            queue_name,
+            durable=True,
+        )
+
+        await queue.consume(on_message)
+
+        print(&quot; [*] Waiting for messages.&quot;)
+        await asyncio.Future()
+
+
+async def simple_client():
+    pod_manager_ip = os.environ.get(&quot;POD_MANAGER_IP&quot;, &quot;pod-manager&quot;)
+    ws_server_port = os.environ.get(&quot;WS_SERVER_PORT&quot;, &quot;8000&quot;)
+    pod_id = os.environ.get(&quot;POD_ID&quot;)
+    print(f&quot;Pod ID: {pod_id}&quot;)
+
+    uri = f&quot;ws://pod-manager:{ws_server_port}/ws/{pod_id}&quot;
+    print(f&quot;Connecting to {uri}&quot;)
+
+    client = docker.from_env()
+    # examples of messages received from the pod manager
+    # {&quot;type&quot;: &quot;deploy&quot;, &quot;data&quot;: {&quot;image_url&quot;: &quot;docker.io/library/nginx:latest&quot;, &quot;resources&quot;: {&quot;cpu&quot;: 1, &quot;memory&quot;: 1024}, &quot;client_container_name&quot;: &quot;nginx&quot;}}
+    # {&quot;type&quot;: &quot;stop&quot;, &quot;data&quot;: {}}
+    # {&quot;type&quot;: &quot;run&quot;, &quot;data&quot;: {}}
+    # {&quot;type&quot;: &quot;restart&quot;, &quot;data&quot;: {}}
+    # {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {}}
+
+    # examples of messages sent to the pod manager
+    # {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;created&quot;, &quot;message&quot;: &lt;&quot;The container is created&quot;&gt;}}
+    # {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;running&quot;, &quot;message&quot;: &lt;&quot;The container is running&quot;&gt;}}
+    # {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;stopped&quot;, &quot;message&quot;: &lt;&quot;The container is stopped&quot;&gt;}}
+    # {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;restarting&quot;, &quot;message&quot;: &lt;&quot;The container is restarting&quot;&gt;}}
+    # {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;deploying&quot;, &quot;message&quot;: &lt;&quot;The container is being deployed&quot;&gt;}}
+    # {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;error&quot;, &quot;message&quot;: &lt;&quot;The container failed to start&quot;&gt;}}
+
+    container = None
+    try:
+        async with websockets.connect(uri) as websocket:
+            print(&quot;Connected to the websocket server.&quot;)
+
+            while True:
+                response = await websocket.recv()
+                data = json.loads(response)
+                print(f&quot;Received: {response}&quot;)
+
+                if data[&quot;type&quot;] == &quot;deploy&quot;:
+                    image_url = data[&quot;data&quot;][&quot;image_url&quot;]
+                    resources = data[&quot;data&quot;][&quot;resources&quot;]
+
+                    client_container_name = data[&quot;data&quot;][&quot;client_container_name&quot;]
+                    os.environ[&quot;CLIENT_CONTAINER_NAME&quot;] = client_container_name
+
+                    network_name = os.environ.get(&quot;DOCKER_NETWORK&quot;, &quot;bridge&quot;)
+                    print(f&quot;Deploying image: {image_url} with resources: {resources}&quot;)
+
+                    try:
+                        container = await asyncio.to_thread(
+                            client.containers.run,
+                            image_url,
+                            name=client_container_name,
+                            detach=True,
+                            auto_remove=False,
+                            network=network_name,
+                        )
+
+                        created_message = {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;created&quot;, &quot;message&quot;: f&quot;The container is created&quot;}}
+                        await websocket.send(json.dumps(created_message))
+                    except ImageNotFound:
+                        print(f&quot;Image not found: {image_url}&quot;)
+                        error_message = {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;error&quot;, &quot;message&quot;: f&quot;Image not found: {image_url}&quot;}}
+                        await websocket.send(json.dumps(error_message))
+                    except Exception as e:
+                        print(f&quot;Error deploying image: {e}&quot;)
+                        error_message = {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;error&quot;, &quot;message&quot;: f&quot;Error deploying image: {e}&quot;}}
+                        await websocket.send(json.dumps(error_message))
+
+                elif data[&quot;type&quot;] == &quot;stop&quot;:
+                    print(&quot;Stopping the container&quot;)
+                    if container is not None:
+                        container.stop()
+                        stopped_message = {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;stopped&quot;, &quot;message&quot;: f&quot;The container is stopped&quot;}}
+                        await websocket.send(json.dumps(stopped_message))
+                    else:
+                        error_message = {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;error&quot;, &quot;message&quot;: &quot;Container not found&quot;}}
+                        await websocket.send(json.dumps(error_message))
+                elif data[&quot;type&quot;] == &quot;run&quot;:
+                    print(&quot;Starting the container&quot;)
+                    if container is not None:
+                        container.start()
+                        running_message = {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;running&quot;, &quot;message&quot;: f&quot;The container is running&quot;}}
+                        await websocket.send(json.dumps(running_message))
+                    else:
+                        error_message = {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;error&quot;, &quot;message&quot;: &quot;Container not found&quot;}}
+                        await websocket.send(json.dumps(error_message))
+                elif data[&quot;type&quot;] == &quot;restart&quot;:
+                    print(&quot;Restarting the container&quot;)
+                    if container is not None:
+                        container.restart()
+                        running_message = {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;running&quot;, &quot;message&quot;: f&quot;The container is running&quot;}}
+                        await websocket.send(json.dumps(running_message))
+                    else:
+                        error_message = {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;error&quot;, &quot;message&quot;: &quot;Container not found&quot;}}
+                        await websocket.send(json.dumps(error_message))
+                elif data[&quot;type&quot;] == &quot;status&quot;:
+                    print(&quot;Getting the status of the container&quot;)
+                    if container is not None:
+                        status = container.status
+                        running_message = {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: status}}
+                        await websocket.send(json.dumps(running_message))
+                    else:
+                        error_message = {&quot;type&quot;: &quot;status&quot;, &quot;data&quot;: {&quot;status&quot;: &quot;error&quot;, &quot;message&quot;: &quot;Container not found&quot;}}
+                        await websocket.send(json.dumps(error_message))
+
+    except Exception as e:
+        print(f&quot;Websocket connection error: {e}&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    # Run both the WebSocket client and RabbitMQ consumer in parallel
+    async def main():
+        # Create tasks for both the simple client and RabbitMQ consumer
+        ws_task = asyncio.create_task(simple_client())
+        rabbitmq_task = asyncio.create_task(rabbitmq_consumer())
+        
+        # Wait for both tasks to complete (which should be never as both have infinite loops)
+        try:
+            await asyncio.gather(ws_task, rabbitmq_task)
+        except Exception as e:
+            print(f&quot;Error in main loop: {e}&quot;)
+    
+    asyncio.run(main())
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

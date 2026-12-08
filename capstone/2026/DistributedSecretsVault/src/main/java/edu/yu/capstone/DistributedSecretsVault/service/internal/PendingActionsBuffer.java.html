@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">DistributedSecretsVault</a> / <a href="../../../../../../../../index.html">src</a> / <a href="../../../../../../../index.html">main</a> / <a href="../../../../../../index.html">java</a> / <a href="../../../../../index.html">edu</a> / <a href="../../../../index.html">yu</a> / <a href="../../../index.html">capstone</a> / <a href="../../index.html">DistributedSecretsVault</a> / <a href="../index.html">service</a> / <a href="index.html">internal</a> / <span>PendingActionsBuffer.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">331 lines · 12.2 KB · <a href="PendingActionsBuffer.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.capstone.DistributedSecretsVault.service.internal;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+import edu.yu.capstone.DistributedSecretsVault.config.ClusterConfig;
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretKey;
+import edu.yu.capstone.DistributedSecretsVault.domain.model.SecretPart;
+
+/**
+ * Thread-safe in-memory buffer for pending cluster operations on peer nodes.
+ * &lt;p&gt;
+ * During the prepare phase of any distributed operation (delete, update, etc.),
+ * the action is buffered here until a matching commit arrives. Entries that
+ * never receive a commit are evicted after
+ * {@link ClusterConfig#getLockTimeoutMillis()}.
+ * &lt;p&gt;
+ * When a commit arrives for a given {@code operationId}, the buffer also
+ * removes &lt;b&gt;all other pending actions for the same {@link SecretKey}&lt;/b&gt;,
+ * ensuring that stale or conflicting operations on the same secret are
+ * automatically cleaned up.
+ * &lt;p&gt;
+ * In the future, this buffer could be backed by Redis for durability across
+ * node restarts.
+ */
+@Component
+public class PendingActionsBuffer {
+    private static final Logger log = LoggerFactory.getLogger(PendingActionsBuffer.class);
+
+    /** Primary index: operationId to PendingAction. */
+    private final Map&lt;UUID, PendingAction&gt; byOperationId = new ConcurrentHashMap&lt;&gt;();
+
+    /** Secondary index: SecretKey to set of operationIds affecting that key. */
+    private final Map&lt;SecretKey, Set&lt;UUID&gt;&gt; bySecretKey = new ConcurrentHashMap&lt;&gt;();
+
+    private final Map&lt;SecretKey, KeyLock&gt; locksBySecretKey = new ConcurrentHashMap&lt;&gt;();
+    private final long evictionTimeoutMillis;
+
+    /**
+     * Constructs the buffer with the eviction timeout from cluster configuration.
+     *
+     * @param clusterConfig cluster config providing {@link ClusterConfig#getLockTimeoutMillis()}
+     */
+    public PendingActionsBuffer(ClusterConfig clusterConfig) {
+        long timeout = clusterConfig.getLockTimeoutMillis();
+        this.evictionTimeoutMillis = timeout &gt; 0 ? timeout : 30_000L;
+    }
+
+    /**
+     * Buffer an action received during the prepare phase.
+     *
+     * @param operationId unique ID correlating prepare to commit
+     * @param secretKey   the key being affected by this action
+     * @param actionType  the type of action being buffered
+     */
+    public void bufferAction(UUID operationId, SecretKey secretKey, ActionType actionType) {
+        bufferAction(operationId, secretKey, actionType, null);
+    }
+
+    /**
+     * Buffer an action received during the prepare phase, including a shard payload.
+     *
+     * @param operationId unique ID correlating prepare to commit
+     * @param secretKey   the key being affected by this action
+     * @param actionType  the type of action being buffered
+     * @param secretPart  the shard payload to buffer (null for delete operations)
+     */
+    public void bufferAction(UUID operationId, SecretKey secretKey, ActionType actionType, SecretPart secretPart) {
+        PendingAction entry = new PendingAction(operationId, secretKey, actionType, secretPart, Instant.now());
+        KeyLock keyLock = acquireLock(secretKey);
+        try {
+            byOperationId.put(operationId, entry);
+            bySecretKey.computeIfAbsent(secretKey, k -&gt; ConcurrentHashMap.newKeySet())
+                    .add(operationId);
+        } finally {
+            releaseLock(secretKey, keyLock);
+        }
+        log.debug(&quot;Buffered pending action: operationId={}, secretKey={}, type={}&quot;,
+                operationId, secretKey, actionType);
+    }
+
+    /**
+     * Retrieve and remove a buffered action when the commit arrives.
+     * &lt;p&gt;
+     * In addition to removing the committed operation, this method also removes
+     * &lt;b&gt;all other pending actions for the same {@link SecretKey}&lt;/b&gt;. This
+     * ensures that if multiple operations target the same secret, committing
+     * one invalidates the rest.
+     *
+     * @param operationId the operation ID from the commit request
+     * @return the pending action, or {@code null} if not found / already evicted
+     */
+    public PendingAction commitAndRemove(UUID operationId) {
+        PendingAction candidate = byOperationId.get(operationId);
+        if (candidate == null) {
+            log.debug(&quot;No pending action found for operationId={}&quot;, operationId);
+            return null;
+        }
+
+        KeyLock keyLock = acquireLock(candidate.secretKey());
+        try {
+            PendingAction committed = byOperationId.remove(operationId);
+            if (committed == null) {
+                log.debug(&quot;No pending action found for operationId={}&quot;, operationId);
+                return null;
+            }
+
+            // Remove all other pending actions for the same secret key
+            SecretKey key = committed.secretKey();
+            Set&lt;UUID&gt; relatedOps = bySecretKey.remove(key);
+            if (relatedOps != null) {
+                for (UUID relatedOpId : relatedOps) {
+                    if (!relatedOpId.equals(operationId)) {
+                        PendingAction evicted = byOperationId.remove(relatedOpId);
+                        if (evicted != null) {
+                            log.debug(&quot;Evicted conflicting action: operationId={}, type={}, &quot;
+                                    + &quot;superseded by committed operationId={}&quot;,
+                                    relatedOpId, evicted.actionType(), operationId);
+                        }
+                    }
+                }
+            }
+
+            log.debug(&quot;Committed and removed action: operationId={}, type={}&quot;,
+                    operationId, committed.actionType());
+            return committed;
+        } finally {
+            releaseLock(candidate.secretKey(), keyLock);
+        }
+    }
+
+    /**
+     * Discard a buffered action without committing it.
+     * &lt;p&gt;
+     * Used when the originator determines that quorum was not reached
+     * and the operation should be abandoned.
+     *
+     * @param operationId the operation ID to discard
+     * @return the discarded pending action, or {@code null} if not found
+     */
+    public PendingAction discard(UUID operationId) {
+        PendingAction candidate = byOperationId.get(operationId);
+        if (candidate == null) {
+            return null;
+        }
+
+        KeyLock keyLock = acquireLock(candidate.secretKey());
+        try {
+            PendingAction removed = byOperationId.remove(operationId);
+            if (removed != null) {
+                removeFromSecretKeyIndex(removed.secretKey(), operationId);
+                log.debug(&quot;Discarded pending action: operationId={}, type={}&quot;,
+                        operationId, removed.actionType());
+            }
+            return removed;
+        } finally {
+            releaseLock(candidate.secretKey(), keyLock);
+        }
+    }
+
+    /**
+     * Check whether an action is currently buffered for the given operation ID.
+     */
+    public boolean contains(UUID operationId) {
+        PendingAction action = byOperationId.get(operationId);
+        if (action == null) {
+            return false;
+        }
+        KeyLock keyLock = acquireLock(action.secretKey());
+        try {
+            return byOperationId.containsKey(operationId);
+        } finally {
+            releaseLock(action.secretKey(), keyLock);
+        }
+    }
+
+    /**
+     * Check whether any action is currently buffered for the given secret key.
+     */
+    public boolean containsKey(SecretKey secretKey) {
+        KeyLock keyLock = acquireLock(secretKey);
+        try {
+            Set&lt;UUID&gt; ops = bySecretKey.get(secretKey);
+            return ops != null &amp;&amp; !ops.isEmpty();
+        } finally {
+            releaseLock(secretKey, keyLock);
+        }
+    }
+
+    /**
+     * Periodically evict pending actions that have exceeded the lock timeout.
+     * Runs every 10 seconds.
+     */
+    @Scheduled(fixedRate = 10_000)
+    public void evictExpired() {
+        Instant cutoff = Instant.now().minusMillis(evictionTimeoutMillis);
+        List&lt;PendingAction&gt; candidates = new ArrayList&lt;&gt;();
+
+        Iterator&lt;Map.Entry&lt;UUID, PendingAction&gt;&gt; it = byOperationId.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry&lt;UUID, PendingAction&gt; entry = it.next();
+            if (entry.getValue().bufferedAt().isBefore(cutoff)) {
+                candidates.add(entry.getValue());
+            }
+        }
+
+        for (PendingAction candidate : candidates) {
+            KeyLock keyLock = acquireLock(candidate.secretKey());
+            try {
+                PendingAction current = byOperationId.get(candidate.operationId());
+                if (current == null || !current.bufferedAt().isBefore(cutoff)) {
+                    continue;
+                }
+
+                byOperationId.remove(current.operationId());
+                removeFromSecretKeyIndex(current.secretKey(), current.operationId());
+
+                log.debug(&quot;Evicted expired pending action: operationId={}, type={}&quot;,
+                        current.operationId(), current.actionType());
+            } finally {
+                releaseLock(candidate.secretKey(), keyLock);
+            }
+        }
+    }
+
+    /** Removes an operation ID from the secondary (SecretKey → operationIds) index. */
+    private void removeFromSecretKeyIndex(SecretKey key, UUID operationId) {
+        Set&lt;UUID&gt; ops = bySecretKey.get(key);
+        if (ops != null) {
+            ops.remove(operationId);
+            if (ops.isEmpty()) {
+                bySecretKey.remove(key, ops);
+            }
+        }
+    }
+
+    /**
+     * Acquires the per-key reentrant lock, creating it if necessary.
+     * Uses reference counting so locks can be cleaned up when no longer needed.
+     */
+    private KeyLock acquireLock(SecretKey key) {
+        KeyLock keyLock = locksBySecretKey.compute(key, (ignored, existing) -&gt; {
+            if (existing == null) {
+                return new KeyLock();
+            }
+            existing.retain();
+            return existing;
+        });
+        keyLock.lock();
+        return keyLock;
+    }
+
+    /**
+     * Releases the per-key lock and removes it from the map if no other
+     * threads hold a reference.
+     */
+    private void releaseLock(SecretKey key, KeyLock keyLock) {
+        try {
+            keyLock.unlock();
+        } finally {
+            locksBySecretKey.computeIfPresent(key, (ignored, existing) -&gt; {
+                if (existing != keyLock) {
+                    return existing;
+                }
+                return existing.release() == 0 ? null : existing;
+            });
+        }
+    }
+
+    /**
+     * Reference-counted reentrant lock for per-key synchronization.
+     * &lt;p&gt;
+     * Each {@link SecretKey} gets its own lock so that operations on different
+     * secrets do not contend with each other. The reference count tracks how
+     * many threads currently hold or are waiting for this lock; when it drops
+     * to zero, the lock is removed from the map.
+     */
+    private static final class KeyLock {
+        private final ReentrantLock lock = new ReentrantLock();
+        private final AtomicInteger references = new AtomicInteger(1);
+
+        void retain() {
+            references.incrementAndGet();
+        }
+
+        int release() {
+            return references.decrementAndGet();
+        }
+
+        void lock() {
+            lock.lock();
+        }
+
+        void unlock() {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * A buffered action awaiting commit.
+     *
+     * @param operationId unique operation identifier
+     * @param secretKey   the key being affected
+     * @param actionType  the type of action
+     * @param secretPart  optional staged shard payload for write operations
+     * @param bufferedAt  when this action was buffered
+     */
+    public record PendingAction(
+            UUID operationId,
+            SecretKey secretKey,
+            ActionType actionType,
+            SecretPart secretPart,
+            Instant bufferedAt) {
+        public PendingAction(UUID operationId, SecretKey secretKey, ActionType actionType, Instant bufferedAt) {
+            this(operationId, secretKey, actionType, null, bufferedAt);
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

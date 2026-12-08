@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">query-processor</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">queryprocessor</a> / <a href="index.html">processor</a> / <span>NodeHealthTrackerTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">355 lines · 12.8 KB · <a href="NodeHealthTrackerTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.queryprocessor.processor;
+
+import com.github.koop.queryprocessor.processor.NodeHealthTracker.NodeHealth;
+import com.github.koop.queryprocessor.processor.NodeHealthTracker.NodeStatus;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetSocketAddress;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class NodeHealthTrackerTest {
+
+    private static final InetSocketAddress NODE_A = new InetSocketAddress(&quot;10.0.0.1&quot;, 8080);
+    private static final InetSocketAddress NODE_B = new InetSocketAddress(&quot;10.0.0.2&quot;, 8080);
+    private static final InetSocketAddress NODE_C = new InetSocketAddress(&quot;10.0.0.3&quot;, 8080);
+
+    private NodeHealthTracker tracker;
+
+    @BeforeEach
+    void setUp() {
+        tracker = new NodeHealthTracker();
+    }
+
+    // -------------------------------------------------------------------------
+    // Default / unknown node behavior
+    // -------------------------------------------------------------------------
+
+    @Test
+    void unknownNode_isConsideredHealthy() {
+        assertTrue(tracker.isHealthy(NODE_A),
+                &quot;Unknown node should be considered healthy (optimistic default)&quot;);
+    }
+
+    @Test
+    void unknownNode_getHealth_returnsNull() {
+        assertNull(tracker.getHealth(NODE_A),
+                &quot;getHealth for unknown node should return null&quot;);
+    }
+
+    // -------------------------------------------------------------------------
+    // State machine: HEALTHY → SUSPECT → DOWN
+    // -------------------------------------------------------------------------
+
+    @Test
+    void singleFailure_transitionsToSuspect() {
+        tracker.recordFailure(NODE_A);
+
+        NodeHealth health = tracker.getHealth(NODE_A);
+        assertNotNull(health);
+        assertEquals(NodeStatus.SUSPECT, health.status());
+        assertEquals(1, health.consecutiveFailures());
+        assertTrue(tracker.isHealthy(NODE_A),
+                &quot;SUSPECT nodes should still be considered healthy&quot;);
+    }
+
+    @Test
+    void twoConsecutiveFailures_transitionsToDown() {
+        tracker.recordFailure(NODE_A);
+        tracker.recordFailure(NODE_A);
+
+        NodeHealth health = tracker.getHealth(NODE_A);
+        assertNotNull(health);
+        assertEquals(NodeStatus.DOWN, health.status());
+        assertEquals(2, health.consecutiveFailures());
+        assertFalse(tracker.isHealthy(NODE_A),
+                &quot;DOWN nodes should not be considered healthy&quot;);
+    }
+
+    @Test
+    void additionalFailures_stayDown() {
+        tracker.recordFailure(NODE_A);
+        tracker.recordFailure(NODE_A);
+        tracker.recordFailure(NODE_A); // third failure
+
+        NodeHealth health = tracker.getHealth(NODE_A);
+        assertEquals(NodeStatus.DOWN, health.status());
+        assertEquals(3, health.consecutiveFailures());
+        assertFalse(tracker.isHealthy(NODE_A));
+    }
+
+    // -------------------------------------------------------------------------
+    // Recovery: success resets to HEALTHY
+    // -------------------------------------------------------------------------
+
+    @Test
+    void successFromSuspect_resetsToHealthy() {
+        tracker.recordFailure(NODE_A);
+        assertEquals(NodeStatus.SUSPECT, tracker.getHealth(NODE_A).status());
+
+        tracker.recordSuccess(NODE_A);
+
+        NodeHealth health = tracker.getHealth(NODE_A);
+        assertEquals(NodeStatus.HEALTHY, health.status());
+        assertEquals(0, health.consecutiveFailures());
+        assertTrue(tracker.isHealthy(NODE_A));
+    }
+
+    @Test
+    void successFromDown_resetsToHealthy() {
+        tracker.recordFailure(NODE_A);
+        tracker.recordFailure(NODE_A);
+        assertEquals(NodeStatus.DOWN, tracker.getHealth(NODE_A).status());
+
+        tracker.recordSuccess(NODE_A);
+
+        NodeHealth health = tracker.getHealth(NODE_A);
+        assertEquals(NodeStatus.HEALTHY, health.status());
+        assertEquals(0, health.consecutiveFailures());
+        assertTrue(tracker.isHealthy(NODE_A));
+    }
+
+    @Test
+    void successOnUnknownNode_registersAsHealthy() {
+        tracker.recordSuccess(NODE_A);
+
+        NodeHealth health = tracker.getHealth(NODE_A);
+        assertNotNull(health);
+        assertEquals(NodeStatus.HEALTHY, health.status());
+        assertEquals(0, health.consecutiveFailures());
+    }
+
+    @Test
+    void successOnAlreadyHealthyNode_isNoOp() {
+        tracker.recordSuccess(NODE_A);
+        Instant firstTime = tracker.getHealth(NODE_A).lastUpdateTime();
+
+        tracker.recordSuccess(NODE_A);
+        // Should not create a new record since already healthy with 0 failures
+        NodeHealth health = tracker.getHealth(NODE_A);
+        assertEquals(NodeStatus.HEALTHY, health.status());
+        assertEquals(0, health.consecutiveFailures());
+    }
+
+    // -------------------------------------------------------------------------
+    // Custom failure threshold
+    // -------------------------------------------------------------------------
+
+    @Test
+    void customThreshold_requiresMoreFailuresForDown() {
+        NodeHealthTracker customTracker = new NodeHealthTracker(3, Clock.systemUTC());
+
+        customTracker.recordFailure(NODE_A);
+        assertEquals(NodeStatus.SUSPECT, customTracker.getHealth(NODE_A).status());
+
+        customTracker.recordFailure(NODE_A);
+        assertEquals(NodeStatus.SUSPECT, customTracker.getHealth(NODE_A).status());
+
+        customTracker.recordFailure(NODE_A);
+        assertEquals(NodeStatus.DOWN, customTracker.getHealth(NODE_A).status());
+    }
+
+    @Test
+    void invalidThreshold_throwsException() {
+        assertThrows(IllegalArgumentException.class,
+                () -&gt; new NodeHealthTracker(0, Clock.systemUTC()));
+    }
+
+    // -------------------------------------------------------------------------
+    // getHealthyNodes filtering
+    // -------------------------------------------------------------------------
+
+    @Test
+    void getHealthyNodes_excludesDownNodes() {
+        tracker.recordSuccess(NODE_A); // HEALTHY
+        tracker.recordFailure(NODE_B); // SUSPECT
+        tracker.recordFailure(NODE_C);
+        tracker.recordFailure(NODE_C); // DOWN
+
+        Set&lt;InetSocketAddress&gt; healthy = tracker.getHealthyNodes(List.of(NODE_A, NODE_B, NODE_C));
+
+        assertTrue(healthy.contains(NODE_A), &quot;HEALTHY node should be included&quot;);
+        assertTrue(healthy.contains(NODE_B), &quot;SUSPECT node should be included&quot;);
+        assertFalse(healthy.contains(NODE_C), &quot;DOWN node should be excluded&quot;);
+    }
+
+    @Test
+    void getHealthyNodes_includesUnknownNodes() {
+        InetSocketAddress unknown = new InetSocketAddress(&quot;10.0.0.99&quot;, 8080);
+        Set&lt;InetSocketAddress&gt; healthy = tracker.getHealthyNodes(List.of(unknown));
+
+        assertTrue(healthy.contains(unknown),
+                &quot;Unknown nodes should be included (optimistic default)&quot;);
+    }
+
+    @Test
+    void getHealthyNodes_emptyInput_returnsEmpty() {
+        Set&lt;InetSocketAddress&gt; healthy = tracker.getHealthyNodes(List.of());
+        assertTrue(healthy.isEmpty());
+    }
+
+    // -------------------------------------------------------------------------
+    // getAllTrackedNodes
+    // -------------------------------------------------------------------------
+
+    @Test
+    void getAllTrackedNodes_returnsAllTracked() {
+        tracker.recordSuccess(NODE_A);
+        tracker.recordFailure(NODE_B);
+
+        Set&lt;InetSocketAddress&gt; tracked = tracker.getAllTrackedNodes();
+        assertEquals(Set.of(NODE_A, NODE_B), tracked);
+    }
+
+    @Test
+    void getAllTrackedNodes_emptyWhenNoActivity() {
+        assertTrue(tracker.getAllTrackedNodes().isEmpty());
+    }
+
+    // -------------------------------------------------------------------------
+    // getStatusCounts
+    // -------------------------------------------------------------------------
+
+    @Test
+    void getStatusCounts_correctCounts() {
+        tracker.recordSuccess(NODE_A); // HEALTHY
+        tracker.recordFailure(NODE_B); // SUSPECT
+        tracker.recordFailure(NODE_C);
+        tracker.recordFailure(NODE_C); // DOWN
+
+        Map&lt;NodeStatus, Long&gt; counts = tracker.getStatusCounts();
+        assertEquals(1L, counts.getOrDefault(NodeStatus.HEALTHY, 0L));
+        assertEquals(1L, counts.getOrDefault(NodeStatus.SUSPECT, 0L));
+        assertEquals(1L, counts.getOrDefault(NodeStatus.DOWN, 0L));
+    }
+
+    // -------------------------------------------------------------------------
+    // Clock injection
+    // -------------------------------------------------------------------------
+
+    @Test
+    void timestamps_useInjectedClock() {
+        Instant fixedTime = Instant.parse(&quot;2026-01-01T00:00:00Z&quot;);
+        Clock fixedClock = Clock.fixed(fixedTime, ZoneId.of(&quot;UTC&quot;));
+        NodeHealthTracker clockTracker = new NodeHealthTracker(2, fixedClock);
+
+        clockTracker.recordFailure(NODE_A);
+        assertEquals(fixedTime, clockTracker.getHealth(NODE_A).lastUpdateTime());
+    }
+
+    // -------------------------------------------------------------------------
+    // Thread-safety under concurrent access
+    // -------------------------------------------------------------------------
+
+    @Test
+    void concurrentSuccessAndFailure_noExceptions() throws InterruptedException {
+        int threadCount = 20;
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(threadCount);
+        List&lt;Throwable&gt; errors = new CopyOnWriteArrayList&lt;&gt;();
+
+        for (int i = 0; i &lt; threadCount; i++) {
+            final int idx = i;
+            Thread.ofVirtual().start(() -&gt; {
+                try {
+                    startLatch.await();
+                    for (int j = 0; j &lt; 100; j++) {
+                        if (idx % 2 == 0) {
+                            tracker.recordFailure(NODE_A);
+                        } else {
+                            tracker.recordSuccess(NODE_A);
+                        }
+                    }
+                } catch (Throwable t) {
+                    errors.add(t);
+                } finally {
+                    doneLatch.countDown();
+                }
+            });
+        }
+
+        startLatch.countDown();
+        doneLatch.await();
+
+        assertTrue(errors.isEmpty(), &quot;Concurrent access should not throw: &quot; + errors);
+        // Node should be tracked regardless of final state
+        assertNotNull(tracker.getHealth(NODE_A));
+    }
+
+    @Test
+    void concurrentFailures_reachDownEventually() throws InterruptedException {
+        int threadCount = 10;
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(threadCount);
+
+        for (int i = 0; i &lt; threadCount; i++) {
+            Thread.ofVirtual().start(() -&gt; {
+                try {
+                    startLatch.await();
+                    tracker.recordFailure(NODE_A);
+                } catch (InterruptedException ignored) {
+                } finally {
+                    doneLatch.countDown();
+                }
+            });
+        }
+
+        startLatch.countDown();
+        doneLatch.await();
+
+        // After 10 concurrent failures, node should definitely be DOWN
+        NodeHealth health = tracker.getHealth(NODE_A);
+        assertNotNull(health);
+        assertEquals(NodeStatus.DOWN, health.status());
+    }
+
+    // -------------------------------------------------------------------------
+    // Mixed scenario: interleaved failures and successes
+    // -------------------------------------------------------------------------
+
+    @Test
+    void failureThenSuccess_thenFailureAgain_cyclesCorrectly() {
+        // HEALTHY → SUSPECT
+        tracker.recordFailure(NODE_A);
+        assertEquals(NodeStatus.SUSPECT, tracker.getHealth(NODE_A).status());
+
+        // SUSPECT → DOWN
+        tracker.recordFailure(NODE_A);
+        assertEquals(NodeStatus.DOWN, tracker.getHealth(NODE_A).status());
+
+        // DOWN → HEALTHY (success resets)
+        tracker.recordSuccess(NODE_A);
+        assertEquals(NodeStatus.HEALTHY, tracker.getHealth(NODE_A).status());
+        assertEquals(0, tracker.getHealth(NODE_A).consecutiveFailures());
+
+        // HEALTHY → SUSPECT again (new failure cycle)
+        tracker.recordFailure(NODE_A);
+        assertEquals(NodeStatus.SUSPECT, tracker.getHealth(NODE_A).status());
+        assertEquals(1, tracker.getHealth(NODE_A).consecutiveFailures());
+    }
+
+    @Test
+    void multipleNodes_independent() {
+        tracker.recordFailure(NODE_A);
+        tracker.recordFailure(NODE_A); // NODE_A → DOWN
+
+        tracker.recordSuccess(NODE_B); // NODE_B → HEALTHY
+
+        tracker.recordFailure(NODE_C); // NODE_C → SUSPECT
+
+        assertEquals(NodeStatus.DOWN, tracker.getHealth(NODE_A).status());
+        assertEquals(NodeStatus.HEALTHY, tracker.getHealth(NODE_B).status());
+        assertEquals(NodeStatus.SUSPECT, tracker.getHealth(NODE_C).status());
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

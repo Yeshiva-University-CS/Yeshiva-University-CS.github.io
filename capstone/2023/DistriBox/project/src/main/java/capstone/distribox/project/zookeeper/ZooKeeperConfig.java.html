@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistriBox · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistriBox · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../index.html">DistriBox</a> / <a href="../../../../../../../index.html">project</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">main</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">capstone</a> / <a href="../../index.html">distribox</a> / <a href="../index.html">project</a> / <a href="index.html">zookeeper</a> / <span>ZooKeeperConfig.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/yolshin/DistriBox" target="_blank" rel="noopener">yolshin/DistriBox</a>, commit <code>45ca88343c25</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">119 lines · 4.4 KB · <a href="ZooKeeperConfig.java">View raw file</a></p>
+            <pre class="code-view"><code>package capstone.distribox.project.zookeeper;
+
+import org.apache.curator.framework.CuratorFramework;
+import org.apache.curator.framework.CuratorFrameworkFactory;
+import org.apache.curator.framework.recipes.leader.LeaderLatch;
+import org.apache.curator.framework.recipes.leader.LeaderSelector;
+import org.apache.curator.framework.recipes.leader.LeaderSelectorListener;
+import org.apache.curator.framework.recipes.leader.LeaderSelectorListenerAdapter;
+import org.apache.curator.retry.ExponentialBackoffRetry;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+@Configuration
+public class ZooKeeperConfig {
+
+    private CuratorFramework client;
+    @Value(&quot;${zookeeper.connectionString}&quot;)
+    private String connectionString;
+
+    @Value(&quot;${server.port}&quot;)
+    private String port;
+
+    @Bean
+    public CuratorFramework curatorFramework() throws Exception {
+        client = CuratorFrameworkFactory.builder()
+                .connectString(connectionString)
+                .retryPolicy(new ExponentialBackoffRetry(1000, 3))
+                .build();
+        client.start();
+
+        // Create the LeaderLatch
+        LeaderLatch leaderLatch = new LeaderLatch(client, &quot;/example/leader-latch&quot;, port);
+        leaderLatch.start();
+        // Run the code in a loop
+        ExecutorService executorService = Executors.newSingleThreadExecutor();
+
+        executorService.submit(() -&gt; {
+            while (true) {
+                if (!leaderLatch.hasLeadership()) {
+                    System.out.println(&quot;I am not the leader on port &quot; + port);
+                } else {
+                    System.out.println(&quot;I am the leader on port &quot; + port + &quot; and I do nothing&quot;);
+                    client.setData().forPath(&quot;/leader&quot;, port.getBytes());
+                }
+
+                // Sleep for some time before running again
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException e) {
+                    // Handle the exception
+                }
+            }
+        });
+
+// Shutdown the executor service when no longer needed
+        executorService.shutdown();
+
+//        LeaderSelectorListener listener = new LeaderSelectorListenerAdapter() {
+//            public void takeLeadership(CuratorFramework client) throws Exception {
+//                // this callback will get called when you are the leader
+//                // do whatever leader work you need to and only exit
+//                // this method when you want to relinquish leadership
+//                while(true) {
+//                    System.out.println(&quot;I&#x27;m the leader now and my port is &quot; + port);
+//                    Thread.sleep(1000);
+//                }
+//            }
+//        };
+//        LeaderSelector selector = new LeaderSelector(client, &quot;/web-app&quot;, listener);
+//        selector.start();
+
+        return client;
+    }
+
+    public void start() throws Exception {
+        // start the client
+        client.start();
+    }
+
+    public CuratorFramework getClient() {
+        return client;
+    }
+
+    public void stop() {
+        // stop the client when you are done
+        client.close();
+    }
+
+    public static void main(String[] args) throws Exception {
+        ZooKeeperConfig zkClient = new ZooKeeperConfig();
+        CuratorFramework client = zkClient.curatorFramework();
+        LeaderSelectorListener listener = new LeaderSelectorListenerAdapter() {
+            public void takeLeadership(CuratorFramework client) throws Exception {
+                // this callback will get called when you are the leader
+                // do whatever leader work you need to and only exit
+                // this method when you want to relinquish leadership
+                while(true) {
+                    System.out.println(&quot;I&#x27;m the leader now &quot;);
+                    Thread.sleep(1000);
+                }
+            }
+        };
+        zkClient.start();
+        LeaderSelector selector = new LeaderSelector(client, &quot;/web-app&quot;, listener);
+        selector.start();
+        // Use the client to interact with ZooKeeper
+        while (true) {
+            System.out.print(&quot;.&quot;);
+            Thread.sleep(1000);
+        }
+//        System.out.println(&quot;PRINTING OUT ALL THE CHILDREN &quot; + client.getChildren().forPath(&quot;/&quot;));
+//
+//        zkClient.stop();
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

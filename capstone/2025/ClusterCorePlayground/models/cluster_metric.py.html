@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">ClusterCorePlayground</a> / <a href="index.html">models</a> / <span>cluster_metric.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">160 lines · 6.7 KB · <a href="cluster_metric.py">View raw file</a></p>
+            <pre class="code-view"><code>from typing import Dict, List, Optional
+from pydantic import BaseModel
+
+from .node_metric import NodeMetricV2
+
+class ClusterMetricV2(BaseModel):
+    &quot;&quot;&quot;Cluster metrics that track resources across all nodes&quot;&quot;&quot;
+    nodes: Dict[str, NodeMetricV2] = {}
+    
+    def add_node(self, node: NodeMetricV2):
+        &quot;&quot;&quot;Add a node to the cluster metrics&quot;&quot;&quot;
+        self.nodes[node.get_node_id] = node
+    
+    def get_node(self, node_id: str) -&gt; Optional[NodeMetricV2]:
+        &quot;&quot;&quot;Get a node by ID&quot;&quot;&quot;
+        return self.nodes.get(node_id)
+    
+    def remove_node(self, node_id: str):
+        &quot;&quot;&quot;Remove a node from the cluster metrics&quot;&quot;&quot;
+        if node_id in self.nodes:
+            del self.nodes[node_id]
+    
+    def get_service(self, service_id: str) -&gt; Optional[tuple]:
+        &quot;&quot;&quot;
+        Get a service by ID across all nodes
+        Returns a tuple of (node_id, service) if found, None otherwise
+        &quot;&quot;&quot;
+        for node_id, node in self.nodes.items():
+            service = node.get_service(service_id)
+            if service:
+                return (node_id, service)
+        return None
+    
+    def total_cpu_capacity(self) -&gt; int:
+        &quot;&quot;&quot;Calculate total CPU capacity across all nodes&quot;&quot;&quot;
+        return sum(node.get_total_specs.get_cpu for node in self.nodes.values())
+    
+    def total_ram_capacity(self) -&gt; int:
+        &quot;&quot;&quot;Calculate total RAM capacity across all nodes&quot;&quot;&quot;
+        return sum(node.get_total_specs.get_ram for node in self.nodes.values())
+    
+    def total_disk_capacity(self) -&gt; int:
+        &quot;&quot;&quot;Calculate total disk capacity across all nodes&quot;&quot;&quot;
+        return sum(node.get_total_specs.get_disk for node in self.nodes.values())
+    
+    def total_cpu_usage(self) -&gt; int:
+        &quot;&quot;&quot;Calculate total CPU usage across all nodes&quot;&quot;&quot;
+        return sum(node.get_resource_usage.get_cpu for node in self.nodes.values())
+    
+    def total_ram_usage(self) -&gt; int:
+        &quot;&quot;&quot;Calculate total RAM usage across all nodes&quot;&quot;&quot;
+        return sum(node.get_resource_usage.get_ram for node in self.nodes.values())
+    
+    def total_disk_usage(self) -&gt; int:
+        &quot;&quot;&quot;Calculate total disk usage across all nodes&quot;&quot;&quot;
+        return sum(node.get_resource_usage.get_disk for node in self.nodes.values())
+    
+    def cpu_usage_percent(self) -&gt; float:
+        &quot;&quot;&quot;Calculate cluster-wide CPU usage percentage&quot;&quot;&quot;
+        capacity = self.total_cpu_capacity()
+        return (self.total_cpu_usage() / capacity * 100) if capacity &gt; 0 else 0
+    
+    def ram_usage_percent(self) -&gt; float:
+        &quot;&quot;&quot;Calculate cluster-wide RAM usage percentage&quot;&quot;&quot;
+        capacity = self.total_ram_capacity()
+        return (self.total_ram_usage() / capacity * 100) if capacity &gt; 0 else 0
+    
+    def disk_usage_percent(self) -&gt; float:
+        &quot;&quot;&quot;Calculate cluster-wide disk usage percentage&quot;&quot;&quot;
+        capacity = self.total_disk_capacity()
+        return (self.total_disk_usage() / capacity * 100) if capacity &gt; 0 else 0
+    
+    def count_services_by_status(self) -&gt; Dict[str, int]:
+        &quot;&quot;&quot;Count services by status across all nodes&quot;&quot;&quot;
+        status_counts = {}
+        for node in self.nodes.values():
+            for service in node.get_services.values():  # Iterate through dictionary values
+                status_value = service.get_status.value
+                status_counts[status_value] = status_counts.get(status_value, 0) + 1
+        return status_counts
+    
+    def to_json_dict(self) -&gt; dict:
+        &quot;&quot;&quot;Convert to JSON dictionary&quot;&quot;&quot;
+        return {
+            &quot;nodes&quot;: {node_id: node.to_json_dict() for node_id, node in self.nodes.items()},
+            &quot;total_cpu_capacity&quot;: self.total_cpu_capacity(),
+            &quot;total_ram_capacity&quot;: self.total_ram_capacity(),
+            &quot;total_disk_capacity&quot;: self.total_disk_capacity(),
+            &quot;total_cpu_usage&quot;: self.total_cpu_usage(),
+            &quot;total_ram_usage&quot;: self.total_ram_usage(), 
+            &quot;total_disk_usage&quot;: self.total_disk_usage(),
+            &quot;cpu_usage_percent&quot;: self.cpu_usage_percent(),
+            &quot;ram_usage_percent&quot;: self.ram_usage_percent(),
+            &quot;disk_usage_percent&quot;: self.disk_usage_percent(),
+            &quot;service_status_counts&quot;: self.count_services_by_status()
+        }
+
+    # Detailed print method for ClusterMetricV2
+    def print_details(self):
+        &quot;&quot;&quot;Print detailed information about the cluster&quot;&quot;&quot;
+        print(&quot;======= Cluster Metrics =======&quot;)
+        print(f&quot;Total Nodes: {len(self.nodes)}&quot;)
+        print(f&quot;Resource Utilization:&quot;)
+        print(f&quot;  CPU: {self.total_cpu_usage()} / {self.total_cpu_capacity()} ({self.cpu_usage_percent():.1f}%)&quot;)
+        print(f&quot;  RAM: {self.total_ram_usage()} / {self.total_ram_capacity()} ({self.ram_usage_percent():.1f}%)&quot;)
+        print(f&quot;  Disk: {self.total_disk_usage()} / {self.total_disk_capacity()} ({self.disk_usage_percent():.1f}%)&quot;)
+        
+        # Print service status counts
+        status_counts = self.count_services_by_status()
+        print(&quot;Service Status Counts:&quot;)
+        for status, count in status_counts.items():
+            print(f&quot;  {status}: {count}&quot;)
+        
+        # Print node summary
+        print(&quot;\nNode Summary:&quot;)
+        for node_id, node in self.nodes.items():
+            print(f&quot;  Node {node_id}: {node.status.value}, {len(node.services)} services, &quot;
+                f&quot;CPU: {node.cpu_usage_percent():.1f}%, RAM: {node.ram_usage_percent():.1f}%&quot;)
+
+    
+    @classmethod
+    def from_dict(cls, data: dict):
+        &quot;&quot;&quot;Create instance from dictionary&quot;&quot;&quot;
+        # Copy the data to avoid modifying the original
+        cluster_data = data.copy()
+        
+        # Convert nodes dictionary
+        if &quot;nodes&quot; in cluster_data and isinstance(cluster_data[&quot;nodes&quot;], dict):
+            cluster_data[&quot;nodes&quot;] = {
+                node_id: NodeMetricV2.from_dict(node_data) 
+                for node_id, node_data in cluster_data[&quot;nodes&quot;].items()
+            }
+            
+        return cls.model_validate(cluster_data)
+    
+    def get_all_service_ids(self) -&gt; List[str]:
+        &quot;&quot;&quot;
+        Get a list of all service IDs across all nodes in the cluster
+        
+        Returns:
+            List[str]: List of all service IDs in the cluster
+        &quot;&quot;&quot;
+        service_ids = set()
+        for node in self.nodes.values():
+            # Add all service IDs from this node&#x27;s services dictionary
+            service_ids.update(node.get_services.keys())
+        return service_ids
+    
+    def get_all_stopped_service_ids(self) -&gt; set[str]:
+        &quot;&quot;&quot;
+        Get a list of all service IDs across all nodes in the cluster
+        that have a status of &#x27;STOPPED&#x27;
+        
+        Returns:
+            List[str]: List of all service IDs with STOPPED status in the cluster
+        &quot;&quot;&quot;
+        stopped_service_ids = set()
+        for node in self.nodes.values():
+            stopped_service_ids.update(node.get_stopped_service_ids())
+        return stopped_service_ids</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

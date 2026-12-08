@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>YCCS 2026 Capstone Projects</title>
+    <meta name="description" content="Spring 2026 B.S. in C.S. Capstone Project: teams and projects">
+    <meta property="og:title" content="YCCS 2026 Capstone Projects">
+    <meta property="og:description" content="Spring 2026 B.S. in C.S. Capstone Project: teams and projects">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/2026/teams.html">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../index.html">
+                    <img src="../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="./index.html">Course Description</a></li>
+                <li class="selected"><a href="#">Teams &amp; Projects</a></li>
+                <li><a href="../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content">
+
+            <div id="secrets-vault" class="team">
+                <h2>Distributed Secrets Vault</h2>
+                <h3>C.S. Track: Distributed Systems</h3>
+                <h3>Members: <a href="https://github.com/NoamBenS" style="text-decoration: none;" target="_blank" rel="noopener">Noam Ben Simon</a>, <a href="https://github.com/MaxFdev" style="text-decoration: none;" target="_blank" rel="noopener">Max Franklin</a>, <a href="https://github.com/akrakauer" style="text-decoration: none;" target="_blank" rel="noopener">Ari Krakauer</a>, <a href="https://github.com/jesselanger2" style="text-decoration: none;" target="_blank" rel="noopener">Jesse Langer</a></h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Applications need passwords, API keys and other secrets, but a traditional secrets store protects them all with one master key on one server: compromise that server and every secret is exposed, and lose it and nothing can be read.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">A leaderless cluster in which every secret is split with Shamir&#x27;s Secret Sharing into n shards, any k of which can rebuild it. Each node keeps only its own encrypted shard and plaintext is never stored durably. Clients can create, update, retrieve and delete secrets, read a secret&#x27;s version history, and submit .env files whose secret references are expanded automatically. A command-line client (DSVClient) makes the vault usable outside the course.</p>
+                        <h4>Distributed-Systems Challenges</h4>
+                        <ul class="highlights">
+                            <li>Quorum-based reconstruction: reads gather at least k shards and rebuild the secret only in memory; with fewer than k shards the read fails cleanly instead of returning stale data.</li>
+                            <li>Kafka-ordered two-phase writes keep create and update semantics correct under concurrency, and give each key a monotonic version history without a global clock.</li>
+                            <li>Read repair: when a read succeeds but finds the shard count near the threshold, the coordinating node re-splits the secret and redistributes shards for the same version.</li>
+                            <li>Deletes remove enough shards to make reconstruction impossible.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for Distributed Secrets Vault">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Java 25</li>
+                            <li>Spring Boot 4</li>
+                            <li>Redis</li>
+                            <li>Apache Kafka</li>
+                            <li>ScaleCube</li>
+                            <li>Shamir&#x27;s Secret Sharing</li>
+                            <li>Docker</li>
+                            <li>Kubernetes</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="DistributedSecretsVault/index.html">DistributedSecretsVault</a> <span class="resource-note"><a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">also on GitHub</a></span></li>
+                            <li><a href="DSVClient/index.html">DSVClient</a> <span class="resource-note"><a href="https://github.com/S26-Distributed-Capstone/DSVClient" target="_blank" rel="noopener">also on GitHub</a></span></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="DistributedSecretsVault/docs/scope.md.html">Scope and use cases</a></li>
+                            <li><a href="DistributedSecretsVault/docs/challenges.md.html">Distributed-systems challenges</a></li>
+                            <li><a href="DistributedSecretsVault/docs/architecture.md.html">Architecture</a></li>
+                            <li><a href="DistributedSecretsVault/docs/api.md.html">API documentation</a></li>
+                            <li><a href="DistributedSecretsVault/docs/docker.md.html">Running with Docker</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            <div id="velocity-trading" class="team">
+                <h2>Velocity Trading: Distributed Market Maker</h2>
+                <h3>C.S. Track: Distributed Systems</h3>
+                <h3>Members: Tani Diament, Shimmie Hahn, Yisroel Newmark, Matias Salem</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Market makers provide liquidity to an exchange by continuously quoting buy and sell prices, profiting from the bid-ask spread while managing the risk of the positions they take on. They must handle large volumes of orders, keep quotes fresh, and keep positions consistent, even when machines fail mid-trade.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">A distributed market maker running on a 14-node K3s cluster (3 control-plane and 11 worker nodes). Seven market-maker pods split the traded symbols among themselves, and three upstream services (Exchange, Trading State and Exposure Reservation) each run as one leader plus two hot backups. Positions stream live to a browser UI and to the market-maker nodes, and quotes are refreshed automatically so they never lapse during quiet periods.</p>
+                        <h4>Distributed-Systems Challenges</h4>
+                        <ul class="highlights">
+                            <li>ZooKeeper (Curator LeaderLatch) elects the writable replica of each service. Clients find the current leader through ephemeral znodes, so failover is invisible to callers.</li>
+                            <li>Hazelcast in-memory maps write through to PostgreSQL, so a full cluster restart rebuilds all state without operator intervention.</li>
+                            <li>Symbols are sharded across market-maker nodes, with per-node assignments coordinated through ZooKeeper.</li>
+                            <li>Idempotent request IDs and versioned position updates guard against duplicate fills and out-of-order data. Each documented failure case has its own sequence diagram.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for Velocity Trading: Distributed Market Maker">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Java</li>
+                            <li>Spring Boot</li>
+                            <li>Hazelcast</li>
+                            <li>PostgreSQL</li>
+                            <li>Apache ZooKeeper</li>
+                            <li>RSocket</li>
+                            <li>WebSockets</li>
+                            <li>K3s / Kubernetes</li>
+                            <li>Docker</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="Velocity-Trading/index.html">Velocity-Trading</a> <span class="resource-note"><a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">also on GitHub</a></span></li>
+                            <li><a href="Market-Maker-Front-End/index.html">Market-Maker-Front-End</a> <span class="resource-note"><a href="https://github.com/S26-Distributed-Capstone/Market-Maker-Front-End" target="_blank" rel="noopener">also on GitHub</a></span></li>
+                            <li><a href="Market-Maker-Client-Simulator/index.html">Market-Maker-Client-Simulator</a> <span class="resource-note"><a href="https://github.com/S26-Distributed-Capstone/Market-Maker-Client-Simulator" target="_blank" rel="noopener">also on GitHub</a></span></li>
+                            <li><a href="Market-Maker-Demos/index.html">Market-Maker-Demos</a></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="Velocity-Trading/docs/scope.md.html">Scope and use cases</a></li>
+                            <li><a href="Velocity-Trading/docs/ds-challenges.md.html">Distributed-systems challenges</a></li>
+                            <li><a href="Velocity-Trading/docs/architecture.md.html">Architecture</a></li>
+                            <li><a href="Velocity-Trading/docs/error-cases.md.html">Failure cases</a></li>
+                            <li><a href="Velocity-Trading/docs/installation.md.html">Installation</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            <div id="video-upload" class="team">
+                <h2>Video Upload Processor</h2>
+                <h3>C.S. Track: Distributed Systems</h3>
+                <h3>Members: Tani Gross, Jason Roth, Yosef Siegel</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Large video files must be uploaded, transcoded into several qualities and served for adaptive-bitrate streaming. That work is slow and resource-hungry, and a crash partway through can leave videos stuck or half-processed.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">A distributed upload, processing and streaming system. Users upload through an HTTP API or a browser front end. Each video is split into six-second segments during upload, every segment is transcoded to 480p, 720p and 1080p, the results are stored in S3-compatible object storage, and HLS streams are served for playback. Every state transition is visible through WebSocket status streams and logs, so the system&#x27;s behavior under concurrency and failure can be understood and verified.</p>
+                        <h4>Distributed-Systems Challenges</h4>
+                        <ul class="highlights">
+                            <li>Independent upload, processing, status and streaming services coordinate through RabbitMQ events and durable MinIO storage.</li>
+                            <li>A pool of transcoding workers processes segment-and-quality tasks concurrently with FFmpeg, and the workers autoscale with the load.</li>
+                            <li>A node-watcher service detects upload or processing containers that die mid-video and marks the affected videos as failed, so they never stay stuck in a processing state.</li>
+                            <li>On restart, the processing service recovers videos that were left incomplete. Uploads can resume by video ID, skipping chunks that are already stored.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for Video Upload Processor">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Java 17</li>
+                            <li>Javalin</li>
+                            <li>RabbitMQ</li>
+                            <li>MinIO (S3)</li>
+                            <li>FFmpeg</li>
+                            <li>HLS</li>
+                            <li>PostgreSQL</li>
+                            <li>WebSockets</li>
+                            <li>Docker</li>
+                            <li>Kubernetes</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="Video-Streaming/index.html">Video-Streaming</a> <span class="resource-note"><a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">also on GitHub</a></span></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="Video-Streaming/docs/scope.md.html">Scope and use cases</a></li>
+                            <li><a href="Video-Streaming/docs/challenges.md.html">Failure handling</a></li>
+                            <li><a href="Video-Streaming/docs/architecture.md.html">Architecture</a></li>
+                            <li><a href="Video-Streaming/docs/autoscaling.md.html">Autoscaling</a></li>
+                            <li><a href="Video-Streaming/docs/installation.md.html">Installation</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            <div id="koopdb" class="team">
+                <h2>KoopDB: Distributed Object Store</h2>
+                <h3>C.S. Track: Distributed Systems</h3>
+                <h3>Members: Michael Kupferstein, Eitan Leitner, Yonatan Ginsburg</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Storing all data on one machine limits capacity and throughput and risks losing everything when that machine fails. Simple full replication fixes durability but multiplies the storage cost.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">KoopDB, a distributed object store that implements a subset of the Amazon S3 API, so standard tools such as the AWS CLI and SDKs work against it. Each object is split into Reed-Solomon erasure-coded shards spread across storage nodes. Mutations are ordered through Kafka and persisted on each node, and stateless Query Processors front the cluster with the S3 HTTP API. It supports bucket and object operations as well as multipart uploads for large objects.</p>
+                        <h4>Distributed-Systems Challenges</h4>
+                        <ul class="highlights">
+                            <li>Erasure coding tolerates a configured number of node failures while using far less space than full replication.</li>
+                            <li>A node that comes back online repairs itself asynchronously from durable Kafka message delivery. The repairs survive restarts and avoid duplicated work.</li>
+                            <li>Fixed virtual partitions, with the partition map kept in etcd, let capacity be added without repartitioning everything.</li>
+                            <li>Java 21 virtual threads handle massive concurrency in the gateways and storage nodes without reactive complexity.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for KoopDB: Distributed Object Store">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Java 21</li>
+                            <li>Javalin</li>
+                            <li>Apache Kafka</li>
+                            <li>RocksDB</li>
+                            <li>etcd</li>
+                            <li>Redis</li>
+                            <li>Reed-Solomon erasure coding</li>
+                            <li>Docker</li>
+                            <li>Kubernetes</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="Koop/index.html">Koop</a> <span class="resource-note"><a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">also on GitHub</a></span></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="Koop/README.md.html">Project overview</a></li>
+                            <li><a href="General-4020/KoopDB-Object-Store/scope.md.html">Scope and use cases</a></li>
+                            <li><a href="General-4020/KoopDB-Object-Store/challenges.md.html">Distributed-systems challenges</a></li>
+                            <li><a href="General-4020/KoopDB-Object-Store/architecture.md.html">Architecture</a></li>
+                            <li><a href="General-4020/KoopDB-Object-Store/installation.md.html">Installation</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <script src="../main.js"></script>
+</body>
+
+</html>

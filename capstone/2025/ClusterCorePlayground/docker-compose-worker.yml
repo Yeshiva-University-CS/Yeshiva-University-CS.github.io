@@ -1,0 +1,54 @@
+services:
+  node-manager:
+    image: alinzer1/clustercore:latest
+    container_name: node-manager
+    environment:
+      - Test=false
+      - ControlPlaneIP=192.168.8.200
+      - WorkerName=${WorkerName}
+      #- ControlPlane IP=192.168.8.101
+    ports:
+      - "8004:80"
+    volumes:
+      # Mount local directory for any persistent data the node manager might need
+      - ./node_manager_data:/app/data
+    restart: unless-stopped
+    networks:
+      - worker-network
+    pull_policy: always
+    command : ["python", "node_manager/node_manager.py"]
+    # To run with test mode, uncomment the following line:
+    # command: --test
+  pod-manager:
+    # For ARM64 (Apple Silicon) machines, use the local tag
+    # For AMD64 (Intel/AMD) machines, use the stable tag
+    image: shulman33/pm:stable
+    # Remove the platform specification since we're using the ARM64 image on an ARM64 machine
+    restart: unless-stopped
+    container_name: pod-manager
+    ports:
+      - "8000:8000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./pm_db_data:/db
+    networks:
+      - worker-network
+    pull_policy: always
+
+  worker-heartbeat:
+    image: alinzer1/clustercore:latest
+    container_name: worker-heartbeat
+    environment:
+      - ControlPlaneIP=192.168.8.200
+      - WorkerName=${WorkerName:-node12}
+    ports:
+      - "8005:80"
+    restart: unless-stopped
+    networks:
+      - worker-network
+    pull_policy: always
+    command: ["python", "heartbeat_system/worker_node_heartbeat.py"]
+
+networks:
+  worker-network:
+    driver: bridge

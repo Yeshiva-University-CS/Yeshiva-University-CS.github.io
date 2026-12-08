@@ -1,0 +1,141 @@
+services:
+
+  zookeeper:
+    image: 'zookeeper'
+    restart: always
+    hostname: zookeeper
+    ports:
+      - '2181:2181'
+
+
+  postgres:
+    image: 'postgres'
+    restart: always
+    hostname: postgres
+    ports:
+      - '5432:5432'
+    environment:
+      - POSTGRES_USER=v1
+      - POSTGRES_PASSWORD=REDACTED
+      - POSTGRES_DB=metadata
+    volumes:
+      - ./DataRouter/init.sql:/docker-entrypoint-initdb.d/init.sql
+
+
+  haproxy:
+    image: 'haproxy'
+    restart: always
+    volumes:
+      - ./DataRouter/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg
+    depends_on:
+      - data-router-1
+      - data-router-2
+      - data-router-3
+    ports:
+      - '4700:4700'
+
+
+  data-router-1:
+    build:
+      context: ./DataRouter
+      dockerfile: Dockerfile
+    image: 'data-router'
+    depends_on:
+      - zookeeper
+      - postgres
+    hostname: data-router
+
+  data-router-2:
+    build:
+      context: ./DataRouter
+      dockerfile: Dockerfile
+    image: 'data-router'
+    depends_on:
+      - zookeeper
+      - postgres
+    hostname: data-router
+
+  data-router-3:
+    build:
+      context: ./DataRouter
+      dockerfile: Dockerfile
+    image: 'data-router'
+    depends_on:
+      - zookeeper
+      - postgres
+    hostname: data-router
+
+
+  storage-node-1:
+    build:
+      context: ./StorageNode
+      dockerfile: Dockerfile
+    image: 'storage-node'
+    depends_on:
+      - zookeeper
+    hostname: storage-node-1
+    environment:
+      - NODE_HOST=storage-node-1
+      - NODE_PORT=5601
+      - NODE_ID=1
+
+  storage-node-2:
+    image: 'storage-node'
+    depends_on:
+      - zookeeper
+    hostname: storage-node-2
+    environment:
+      - NODE_HOST=storage-node-2
+      - NODE_PORT=5602
+      - NODE_ID=2
+
+  storage-node-3:
+    image: 'storage-node'
+    depends_on:
+      - zookeeper
+    hostname: storage-node-3
+    environment:
+      - NODE_HOST=storage-node-3
+      - NODE_PORT=5603
+      - NODE_ID=3
+
+  storage-node-4:
+    image: 'storage-node'
+    depends_on:
+      - zookeeper
+    hostname: storage-node-4
+    environment:
+      - NODE_HOST=storage-node-4
+      - NODE_PORT=5604
+      - NODE_ID=4
+
+
+  storage-node-5:
+    image: 'storage-node'
+    depends_on:
+      - zookeeper
+    hostname: storage-node-5
+    environment:
+      - NODE_HOST=storage-node-5
+      - NODE_PORT=5605
+      - NODE_ID=5
+
+  storage-node-6:
+    image: 'storage-node'
+    depends_on:
+      - zookeeper
+    hostname: storage-node-6
+    environment:
+      - NODE_HOST=storage-node-6
+      - NODE_PORT=5606
+      - NODE_ID=6
+
+  storage-node-7:
+    image: 'storage-node'
+    depends_on:
+      - zookeeper
+    hostname: storage-node-7
+    environment:
+      - NODE_HOST=storage-node-7
+      - NODE_PORT=5607
+      - NODE_ID=7

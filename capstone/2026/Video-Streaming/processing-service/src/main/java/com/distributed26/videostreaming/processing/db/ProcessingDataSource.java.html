@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">processing-service</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">processing</a> / <a href="index.html">db</a> / <span>ProcessingDataSource.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">73 lines · 2.8 KB · <a href="ProcessingDataSource.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.processing.db;
+
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+import javax.sql.DataSource;
+
+/**
+ * Factory for the shared HikariCP connection pool used by all processing-service
+ * repositories.
+ *
+ * &lt;p&gt;A single {@link DataSource} instance is created once and shared across all
+ * repositories so the total number of physical Postgres connections is bounded
+ * regardless of how many worker threads are running concurrently.
+ *
+ * &lt;p&gt;Pool size is controlled by the {@code PG_POOL_SIZE} environment variable
+ * (default 10). This should be tuned to:
+ *   &lt;pre&gt;pool_size ≤ (postgres max_connections) / (number of processing pods)&lt;/pre&gt;
+ * For example with Postgres max_connections=100 and up to 10 pods: set PG_POOL_SIZE=8.
+ */
+public final class ProcessingDataSource {
+
+    private ProcessingDataSource() {}
+
+    /**
+     * Creates a new {@link HikariDataSource} from environment variables.
+     * &lt;ul&gt;
+     *   &lt;li&gt;{@code PG_URL}      — JDBC URL (required)&lt;/li&gt;
+     *   &lt;li&gt;{@code PG_USER}     — Postgres user (required)&lt;/li&gt;
+     *   &lt;li&gt;{@code PG_PASSWORD} — Postgres password&lt;/li&gt;
+     *   &lt;li&gt;{@code PG_POOL_SIZE} — max pool size (default 10)&lt;/li&gt;
+     * &lt;/ul&gt;
+     *
+     * &lt;p&gt;Call this &lt;b&gt;once&lt;/b&gt; at application startup and share the returned
+     * {@link DataSource} with all repositories. Close it in your shutdown hook.
+     */
+    public static HikariDataSource create() {
+        String url  = System.getenv(&quot;PG_URL&quot;);
+        String user = System.getenv(&quot;PG_USER&quot;);
+        String pass = System.getenv(&quot;PG_PASSWORD&quot;);
+
+        if (url == null || url.isBlank()) {
+            throw new IllegalStateException(&quot;PG_URL is not set&quot;);
+        }
+        if (user == null || user.isBlank()) {
+            throw new IllegalStateException(&quot;PG_USER is not set&quot;);
+        }
+
+        int poolSize = 10;
+        String poolSizeEnv = System.getenv(&quot;PG_POOL_SIZE&quot;);
+        if (poolSizeEnv != null &amp;&amp; !poolSizeEnv.isBlank()) {
+            try {
+                poolSize = Integer.parseInt(poolSizeEnv.trim());
+            } catch (NumberFormatException ignored) {
+                // fall through to default
+            }
+        }
+
+        HikariConfig config = new HikariConfig();
+        config.setJdbcUrl(url);
+        config.setUsername(user);
+        config.setPassword(pass);
+        config.setMaximumPoolSize(poolSize);
+        config.setMinimumIdle(1);
+        config.setConnectionTimeout(10_000);   // 10 s — fail fast rather than pile up
+        config.setIdleTimeout(300_000);         // 5 min idle before connection is retired
+        config.setMaxLifetime(1_800_000);       // 30 min max lifetime (avoids stale connections)
+        config.setPoolName(&quot;processing-pool&quot;);
+        config.addDataSourceProperty(&quot;ApplicationName&quot;, &quot;processing-service&quot;);
+
+        return new HikariDataSource(config);
+    }
+}
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

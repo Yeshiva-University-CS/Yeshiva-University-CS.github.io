@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistribuTest-Development · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistribuTest-Development · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/DistribuTest-Development from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../index.html">
+                    <img src="../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../index.html">2023 archive</a> / <a href="../../../../../index.html">DistribuTest-Development</a> / <a href="../../../../index.html">api</a> / <a href="../../../index.html">src</a> / <a href="../../index.html">main</a> / <a href="../index.html">java</a> / <a href="index.html">clusterconfig</a> / <span>DTNodeConfig.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/DistribuTest-Development</code>, commit <code>c1601ff8c6d0</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">202 lines · 5.1 KB · <a href="DTNodeConfig.java">View raw file</a></p>
+            <pre class="code-view"><code>package clusterconfig;
+
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+
+public class DTNodeConfig {
+
+    private final String nodeName;
+
+    private final Set&lt;Port&gt; ports;
+
+    private final Map&lt;String, String&gt; envVars;
+
+    private final List&lt;String&gt; args;
+
+    /**
+     * Basic DistribuTest Node Configuration Object Constructor
+     * 
+     * @param nodeName
+     */
+
+    public DTNodeConfig(String nodeName) {
+        this(nodeName, new HashSet&lt;&gt;());
+    }
+
+    /**
+     * Basic DistribuTest Node Configuration Object Constructor
+     * 
+     * Ports on this specific node will be opened for the test
+     * 
+     * @param nodeName
+     * @param ports
+     */
+    public DTNodeConfig(String nodeName, Set&lt;Port&gt; ports) {
+        this(nodeName, ports, new HashMap&lt;&gt;(), new ArrayList&lt;&gt;());
+    }
+
+    /**
+     * Basic DistribuTest Node Configuration Object Constructor
+     * 
+     * Ports on this specific node will be opened for the test
+     * Args will be used to start your application on this node
+     * 
+     * @param nodeName
+     * @param ports
+     * @param envVars
+     */
+
+    public DTNodeConfig(String nodeName, Set&lt;Port&gt; ports, List&lt;String&gt; args) {
+        this(nodeName, ports, new HashMap&lt;&gt;(), args);
+    }
+
+    /**
+     * Basic DistribuTest Node Configuration Object Constructor
+     * 
+     * Ports on this specific node will be opened for the test
+     * Args will be used to start your application on this node
+     * EnvVars will be set in this node&#x27;s execution environment
+     * 
+     * @param nodeName
+     * @param ports
+     * @param envVars
+     * @param args
+     */
+
+    public DTNodeConfig(String nodeName, Set&lt;Port&gt; ports, Map&lt;String, String&gt; envVars, List&lt;String&gt; args) {
+        validateNodeName(nodeName);
+        this.nodeName = nodeName;
+        this.ports = new HashSet&lt;&gt;();
+        this.ports.addAll(ports);
+        this.envVars = new HashMap&lt;&gt;();
+        this.envVars.putAll(envVars);
+        this.args = new ArrayList&lt;&gt;();
+        this.args.addAll(args);
+    }
+
+    /**
+     * Returns the name of the node
+     * 
+     * @return
+     */
+    public String getName() {
+        return nodeName;
+    }
+
+    /**
+     * Returns an unmodifiable set of ports open for this node
+     * 
+     * @return
+     */
+
+    public Set&lt;Port&gt; getPorts() {
+        return Collections.unmodifiableSet(ports);
+    }
+
+    /**
+     * Adds the given ports to this node
+     * 
+     * @param ports
+     */
+    public void addPorts(Set&lt;Port&gt; ports) {
+        this.ports.addAll(ports);
+    }
+
+    /**
+     * Returns an unmodifiable map of environment variables set for this node
+     * 
+     * @return
+     */
+    public Map&lt;String, String&gt; getEnvVars() {
+        return Collections.unmodifiableMap(envVars);
+    }
+
+    /**
+     * Adds the given environment variables to this node
+     * 
+     * @param envVars
+     */
+
+    public void addEnvVars(Map&lt;String, String&gt; envVars) {
+        this.envVars.putAll(envVars);
+    }
+
+    /**
+     * Returns an unmodifiable list of the arguments used to start your application
+     * on this node
+     * 
+     * @return
+     */
+
+    public List&lt;String&gt; getArgs() {
+        return Collections.unmodifiableList(args);
+    }
+
+    /**
+     * Adds the given arguments to this node
+     * 
+     * @param args
+     */
+
+    public void addArgs(List&lt;String&gt; args) {
+        this.args.addAll(args);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(nodeName, ports, envVars, args);
+    }
+
+    @Override
+    public boolean equals(Object arg0) {
+        if (this == arg0) {
+            return true;
+        }
+        if (arg0 == null) {
+            return false;
+        }
+        if (getClass() != arg0.getClass()) {
+            return false;
+        }
+        DTNodeConfig other = (DTNodeConfig) arg0;
+        return Objects.equals(nodeName, other.nodeName) &amp;&amp; Objects.equals(ports, other.ports)
+                &amp;&amp; Objects.equals(envVars, other.envVars) &amp;&amp; Objects.equals(args, other.args);
+    }
+
+    @Override
+    public String toString() {
+        return &quot;DTNodeConfig [nodeName=&quot; + nodeName + &quot;, ports=&quot; + ports + &quot;, envVars=&quot; + envVars + &quot;, args=&quot; + args
+                + &quot;]&quot;;
+    }
+
+    /**
+     * Validates that the given node name is valid (Docker DNS compliant)
+     * 
+     * @param nodeName
+     */
+    private void validateNodeName(String nodeName) {
+        if (nodeName == null || nodeName.length() &lt; 1) {
+            throw new IllegalArgumentException(&quot;Node names must not be null or empty&quot;);
+        }
+        if (!nodeName.matches(nodeNameRegex)) {
+            throw new IllegalArgumentException(&quot;Node name is invalid name was: &quot; + nodeName);
+        }
+    }
+
+    /*
+     * Retrieved from
+     * https://stackoverflow.com/questions/39671641/regex-to-parse-docker-tag
+     * 
+     * This may not be correct, but is close enough for now
+     * 
+     *
+     */
+
+    private final String nodeNameRegex = &quot;^(?:(?=[^:\\/]{1,253})(?!-)[a-zA-Z0-9-]{1,63}(?&lt;!-)(?:\\.(?!-)[a-zA-Z0-9-]{1,63}(?&lt;!-))*(?::[0-9]{1,5})?/)?((?![._-])(?:[a-z0-9._-]*)(?&lt;![._-])(?:/(?![._-])[a-z0-9._-]*(?&lt;![._-]))*)(?::(?![.-])[a-zA-Z0-9_.-]{1,128})?$&quot;;
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../main.js"></script>
+</body>
+
+</html>

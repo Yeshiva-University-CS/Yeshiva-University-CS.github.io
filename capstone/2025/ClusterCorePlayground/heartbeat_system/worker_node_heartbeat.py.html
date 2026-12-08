@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">ClusterCorePlayground</a> / <a href="index.html">heartbeat_system</a> / <span>worker_node_heartbeat.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">195 lines · 6.6 KB · <a href="worker_node_heartbeat.py">View raw file</a></p>
+            <pre class="code-view"><code>import argparse
+import time
+import threading
+import requests
+import os
+from fastapi import FastAPI, HTTPException
+import uvicorn
+from typing import Dict, Any
+import psutil
+
+# Import the Resources model from models/resources.py
+from models.resources import Resources
+
+app = FastAPI()
+CLUSTER_MANAGER_URL = None  # Will be set from environment variable
+WORKER_ID = None            # Will be set from environment variable
+control_plane_ip = None     # Will be set from environment variable
+
+# Global dictionary to store pod usage data.
+pod_usage_data: Dict[str, Dict[str, Any]] = {}
+
+@app.post(&quot;/pod-usage&quot;)
+def receive_pod_usage(payload: Dict[str, Any]):
+    &quot;&quot;&quot;
+    Endpoint for pods to post their resource usage.
+    Expected JSON payload:
+    {
+      &quot;pod_id&quot;: &quot;pod1&quot;,
+      &quot;resources&quot;: { &quot;cpu&quot;: &lt;int&gt;, &quot;ram&quot;: &lt;int&gt;, &quot;disk&quot;: &lt;int&gt; }
+    }
+    &quot;&quot;&quot;
+    try:
+        pod_id = payload[&quot;pod_id&quot;]
+        resources_payload = payload[&quot;resources&quot;]
+    except KeyError as e:
+        raise HTTPException(status_code=400, detail=f&quot;Missing key: {e}&quot;)
+
+    try:
+        # Convert the posted dictionary to a Resources object
+        resources_obj = Resources.from_dict(resources_payload)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f&quot;Invalid resources data: {e}&quot;)
+
+    # Save the pod usage as a JSON-ready dictionary
+    pod_usage_data[pod_id] = resources_obj.to_json_dict()
+    print(f&quot;Updated usage for pod &#x27;{pod_id}&#x27;: {pod_usage_data[pod_id]}&quot;)
+    return {&quot;message&quot;: f&quot;Pod usage updated for {pod_id}&quot;}
+
+def get_system_specs() -&gt; Resources:
+    &quot;&quot;&quot;Get the total system specifications.&quot;&quot;&quot;
+    cpu_cores = psutil.cpu_count()
+    total_ram = psutil.virtual_memory().total // (1024 * 1024)  # MB
+    total_disk = psutil.disk_usage(&#x27;/&#x27;).total // (1024 * 1024)  # MB
+
+    return Resources(
+        cpu=cpu_cores,
+        ram=total_ram,
+        disk=total_disk
+    )
+
+def measure_node_resources() -&gt; Resources:
+    &quot;&quot;&quot;
+    Retrieve the node&#x27;s current resource usage by measuring actual system metrics.
+    Returns a Resources object with the current CPU, RAM, and disk usage.
+    CPU is in cores, RAM and disk are in GB.
+    &quot;&quot;&quot;
+    try:
+        # CPU: Get CPU usage in cores
+        # Get per-CPU percentages and calculate how many cores are being used
+        per_cpu_percent = psutil.cpu_percent(interval=0.5, percpu=True)
+        cpu_usage = sum(percent / 100.0 for percent in per_cpu_percent)
+        cpu_usage_int = int(cpu_usage)  # Convert to integer
+        
+        # RAM: Get used memory in GB
+        mem = psutil.virtual_memory()
+        ram_usage_int = int(mem.used / (1024 ** 3))  # Convert bytes to GB as integer
+        
+        # Disk: Get used disk space in GB
+        disk = psutil.disk_usage(&#x27;/&#x27;)
+        disk_usage_int = int(disk.used / (1024 ** 3))  # Convert bytes to GB as integer
+        
+        # Debug output
+        print(f&quot;CPU: {cpu_usage_int} cores used (from {per_cpu_percent})&quot;)
+        print(f&quot;RAM: {ram_usage_int} GB used ({mem.percent}% of {int(mem.total/(1024**3))}GB)&quot;)
+        print(f&quot;Disk: {disk_usage_int} GB used ({disk.percent}% of {int(disk.total/(1024**3))}GB)&quot;)
+        
+        # Create Resources object with integer values
+        usage = Resources(
+            cpu=cpu_usage_int,
+            ram=ram_usage_int,
+            disk=disk_usage_int
+        )
+        
+        return usage
+        
+    except Exception as e:
+        print(f&quot;Error measuring system resources: {e}&quot;)
+        import traceback
+        traceback.print_exc()
+        
+        # Return zero values as fallback
+        return Resources(cpu=0, ram=0, disk=0)
+
+def aggregate_heartbeat_payload() -&gt; Dict[str, Any]:
+    &quot;&quot;&quot;
+    Aggregate the node&#x27;s resource usage and pod usage data into a heartbeat payload.
+    The payload is structured as:
+      {
+          &quot;node_id&quot;: &lt;worker id&gt;,
+          &quot;current_usage&quot;: {
+              &quot;cpu&quot;: &lt;int&gt;,
+              &quot;ram&quot;: &lt;int&gt;,
+              &quot;disk&quot;: &lt;int&gt;
+          }
+      }
+    &quot;&quot;&quot;
+    node_resources = measure_node_resources()
+    heartbeat_payload = {
+        &quot;node_id&quot;: WORKER_ID,
+        &quot;current_usage&quot;: {
+            &quot;cpu&quot;: node_resources.cpu,  # Changed from get_cpu to cpu
+            &quot;ram&quot;: node_resources.ram,  # Changed from get_ram to ram
+            &quot;disk&quot;: node_resources.disk  # Changed from get_disk to disk
+        }
+    }
+    return heartbeat_payload
+
+def send_heartbeat():
+    &quot;&quot;&quot;
+    Send the aggregated heartbeat payload to the cluster manager&#x27;s /heartbeat endpoint.
+    &quot;&quot;&quot;
+    if not CLUSTER_MANAGER_URL:
+        print(&quot;Cluster Manager URL not configured.&quot;)
+        return
+
+    # Use port 80 for the control plane inside Docker
+    heartbeat_url = f&quot;http://{control_plane_ip}/heartbeat&quot;
+    print(f&quot;Sending heartbeat to {heartbeat_url}&quot;)
+
+    try:
+        payload = aggregate_heartbeat_payload()
+        print(f&quot;Sending payload: {payload}&quot;)
+        response = requests.post(heartbeat_url, json=payload)
+        print(f&quot;Heartbeat sent from {WORKER_ID}; response status: {response.status_code}&quot;)
+        print(f&quot;Response content: {response.text}&quot;)
+    except Exception as e:
+        print(f&quot;Error sending heartbeat: {e}&quot;)
+        import traceback
+        traceback.print_exc()
+
+def heartbeat_loop(interval: int = 5):
+    &quot;&quot;&quot;
+    Periodically send a heartbeat every `interval` seconds.
+    &quot;&quot;&quot;
+    while True:
+        send_heartbeat()
+        time.sleep(interval)
+
+@app.get(&quot;/trigger-heartbeat&quot;)
+def trigger_heartbeat_endpoint():
+    &quot;&quot;&quot;
+    Endpoint to manually trigger a heartbeat for testing.
+    &quot;&quot;&quot;
+    send_heartbeat()
+    return {&quot;message&quot;: f&quot;Heartbeat triggered for {WORKER_ID}&quot;}
+
+if __name__ == &quot;__main__&quot;:
+    parser = argparse.ArgumentParser(description=&quot;Worker Node Heartbeat Service&quot;)
+    parser.add_argument(&quot;--test-port&quot;, type=int, default=80,
+                        help=&quot;Port override for local testing only. In production, always uses 8003&quot;)
+    args = parser.parse_args()
+
+    # Get environment variables similar to node_manager.py
+    control_plane_ip = os.environ.get(&quot;ControlPlaneIP&quot;)
+    WORKER_ID = os.environ.get(&quot;WorkerName&quot;)
+
+    if not control_plane_ip:
+        control_plane_ip = &quot;host.docker.internal&quot;
+        print(f&quot;ControlPlaneIP not set, using default: {control_plane_ip}&quot;)
+
+    if not WORKER_ID:
+        WORKER_ID = &quot;unknown-worker&quot;
+        print(f&quot;WorkerName not set, using default: {WORKER_ID}&quot;)
+
+    print(f&quot;Worker ID: {WORKER_ID}&quot;)
+    print(f&quot;Control Plane IP: {control_plane_ip}&quot;)
+
+    # Set the cluster manager URL (just for backward compatibility)
+    CLUSTER_MANAGER_URL = f&quot;http://{control_plane_ip}:8003&quot;
+    print(f&quot;Cluster Manager URL: {CLUSTER_MANAGER_URL}&quot;)
+
+    # Start the heartbeat loop in a background thread.
+    threading.Thread(target=heartbeat_loop, daemon=True).start()
+
+    uvicorn.run(app, host=&quot;0.0.0.0&quot;, port=args.test_port)
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

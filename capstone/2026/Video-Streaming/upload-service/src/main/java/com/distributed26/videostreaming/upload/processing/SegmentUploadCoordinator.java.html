@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">upload-service</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">upload</a> / <a href="index.html">processing</a> / <span>SegmentUploadCoordinator.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">420 lines · 17.1 KB · <a href="SegmentUploadCoordinator.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.upload.processing;
+
+import com.distributed26.videostreaming.shared.storage.ObjectStorageClient;
+import com.distributed26.videostreaming.shared.upload.FailedVideoRegistry;
+import com.distributed26.videostreaming.shared.upload.StatusEventBus;
+import com.distributed26.videostreaming.shared.upload.TranscodeTaskBus;
+import com.distributed26.videostreaming.shared.upload.events.JobEvent;
+import com.distributed26.videostreaming.shared.upload.events.TranscodeTaskEvent;
+import com.distributed26.videostreaming.upload.db.SegmentUploadRepository;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+public final class SegmentUploadCoordinator {
+    private static final Logger logger = LogManager.getLogger(SegmentUploadCoordinator.class);
+    private static final Pattern EXTINF_PATTERN = Pattern.compile(&quot;^#EXTINF:([^,]+),?&quot;);
+    private static final Pattern SEGMENT_NUMBER_PATTERN = Pattern.compile(&quot;(\\d+)&quot;);
+    private static final String[] TRANSCODE_PROFILES = {&quot;low&quot;, &quot;medium&quot;, &quot;high&quot;};
+
+    private final ObjectStorageClient storageClient;
+    private final StatusEventBus statusEventBus;
+    private final TranscodeTaskBus transcodeTaskBus;
+    private final SegmentUploadRepository segmentUploadRepository;
+    private final FailedVideoRegistry failedVideoRegistry;
+    private final StorageRetryExecutor storageRetryExecutor;
+    private final StorageStateTracker storageStateTracker;
+    private final ExecutorService segmentUploadExecutor;
+    private final int maxInFlightSegmentUploads;
+    private final int segmentDuration;
+
+    public SegmentUploadCoordinator(
+            ObjectStorageClient storageClient,
+            StatusEventBus statusEventBus,
+            TranscodeTaskBus transcodeTaskBus,
+            SegmentUploadRepository segmentUploadRepository,
+            FailedVideoRegistry failedVideoRegistry,
+            StorageRetryExecutor storageRetryExecutor,
+            StorageStateTracker storageStateTracker,
+            ExecutorService segmentUploadExecutor,
+            int maxInFlightSegmentUploads,
+            int segmentDuration
+    ) {
+        this.storageClient = storageClient;
+        this.statusEventBus = statusEventBus;
+        this.transcodeTaskBus = transcodeTaskBus;
+        this.segmentUploadRepository = segmentUploadRepository;
+        this.failedVideoRegistry = failedVideoRegistry;
+        this.storageRetryExecutor = storageRetryExecutor;
+        this.storageStateTracker = storageStateTracker;
+        this.segmentUploadExecutor = segmentUploadExecutor;
+        this.maxInFlightSegmentUploads = maxInFlightSegmentUploads;
+        this.segmentDuration = segmentDuration;
+    }
+
+    public int uploadReadySegments(
+            Path tempOutput,
+            String videoId,
+            Set&lt;Path&gt; uploadedFiles,
+            Set&lt;Integer&gt; uploadedSegmentNumbers,
+            boolean isFinalSweep
+    ) {
+        return uploadReadySegments(
+                tempOutput,
+                videoId,
+                uploadedFiles,
+                uploadedSegmentNumbers,
+                new ConcurrentHashMap&lt;&gt;(),
+                isFinalSweep
+        );
+    }
+
+    public void preloadUploadedSegmentNumbers(String videoId, Set&lt;Integer&gt; uploadedSegmentNumbers) {
+        if (segmentUploadRepository == null) {
+            return;
+        }
+        try {
+            uploadedSegmentNumbers.addAll(segmentUploadRepository.findSegmentNumbers(videoId));
+        } catch (RuntimeException e) {
+            logger.warn(&quot;Failed to preload uploaded segment numbers for videoId={}&quot;, videoId, e);
+        }
+    }
+
+    public void uploadSegment(Path path, String videoId, double outputTsOffsetSeconds) {
+        ensureVideoActive(videoId);
+        try {
+            String fileName = path.getFileName().toString();
+            String objectKey = videoId + &quot;/chunks/&quot; + fileName;
+            long size = Files.size(path);
+            storageRetryExecutor.run(
+                    &quot;upload object &quot; + objectKey,
+                    new StorageRetryExecutor.RetryObserver() {
+                        private boolean waiting;
+
+                        @Override
+                        public void onRetrying(int attempt, RuntimeException failure, long nextDelayMillis) {
+                            if (!waiting) {
+                                waiting = true;
+                                storageStateTracker.beginStorageWait(videoId, failure.getMessage());
+                            }
+                        }
+
+                        @Override
+                        public void onSucceeded(int attempts) {
+                            if (waiting) {
+                                waiting = false;
+                                storageStateTracker.endStorageWait(videoId);
+                            }
+                        }
+
+                        @Override
+                        public void onCancelled(Exception failure) {
+                            if (waiting) {
+                                waiting = false;
+                                storageStateTracker.endStorageWait(videoId);
+                            }
+                        }
+                    },
+                    () -&gt; {
+                        ensureVideoActive(videoId);
+                        logger.info(&quot;Uploading segment: {} ({} bytes)&quot;, objectKey, size);
+                        try (InputStream is = new FileInputStream(path.toFile())) {
+                            storageClient.uploadFile(objectKey, is, size);
+                        }
+                    }
+            );
+
+            if (fileName.endsWith(&quot;.ts&quot;)) {
+                OptionalInt segmentNumber = extractSegmentNumber(fileName);
+                publishTranscodeTasks(videoId, objectKey, segmentNumber, outputTsOffsetSeconds);
+                statusEventBus.publish(new JobEvent(videoId, objectKey));
+                recordUploadedSegment(videoId, fileName, segmentNumber);
+            }
+            logger.info(&quot;Finished uploading segment: {}&quot;, objectKey);
+        } catch (IOException e) {
+            throw new RuntimeException(&quot;Failed to upload segment: &quot; + path, e);
+        }
+    }
+
+    int uploadReadySegments(
+            Path tempOutput,
+            String videoId,
+            Set&lt;Path&gt; uploadedFiles,
+            Set&lt;Integer&gt; uploadedSegmentNumbers,
+            Map&lt;Path, PendingUpload&gt; inFlightUploads,
+            boolean isFinalSweep
+    ) {
+        ensureVideoActive(videoId);
+        List&lt;Path&gt; files;
+        try (Stream&lt;Path&gt; stream = Files.list(tempOutput)) {
+            files = stream.toList();
+        } catch (IOException e) {
+            logger.error(&quot;Failed to list segments in directory: {}&quot;, tempOutput, e);
+            return 0;
+        }
+
+        int uploadedCount = collectCompletedUploads(inFlightUploads, uploadedFiles, uploadedSegmentNumbers, false);
+        Map&lt;String, SegmentTiming&gt; timingsByFileName = readSegmentTimings(tempOutput.resolve(&quot;output.m3u8&quot;));
+
+        List&lt;Path&gt; tsFiles = files.stream()
+                .filter(p -&gt; p.getFileName().toString().endsWith(&quot;.ts&quot;))
+                .sorted(java.util.Comparator.comparingLong(p -&gt; p.toFile().lastModified()))
+                .toList();
+
+        int tsLimit = isFinalSweep ? tsFiles.size() : Math.max(0, tsFiles.size() - 1);
+
+        for (int i = 0; i &lt; tsLimit; i++) {
+            ensureVideoActive(videoId);
+            Path path = tsFiles.get(i);
+            if (uploadedFiles.contains(path) || inFlightUploads.containsKey(path)) {
+                continue;
+            }
+            OptionalInt segmentNumber = extractSegmentNumber(path.getFileName().toString());
+            if (segmentNumber.isPresent() &amp;&amp; uploadedSegmentNumbers.contains(segmentNumber.getAsInt())) {
+                logger.info(&quot;Skipping already uploaded segment {} for videoId={}&quot;, segmentNumber.getAsInt(), videoId);
+                uploadedFiles.add(path);
+                continue;
+            }
+            SegmentTiming timing = timingsByFileName.get(path.getFileName().toString());
+            if (timing == null &amp;&amp; !isFinalSweep) {
+                continue;
+            }
+            double outputTsOffsetSeconds = timing != null
+                    ? timing.startOffsetSeconds()
+                    : fallbackOffsetForSegment(segmentNumber);
+            waitForUploadCapacity(videoId, inFlightUploads, uploadedFiles, uploadedSegmentNumbers);
+            inFlightUploads.put(
+                    path,
+                    new PendingUpload(
+                            segmentNumber,
+                            CompletableFuture.runAsync(
+                                    () -&gt; uploadSegment(path, videoId, outputTsOffsetSeconds),
+                                    segmentUploadExecutor
+                            )
+                    )
+            );
+            logger.info(&quot;Queued segment upload: {}&quot;, path.getFileName());
+            uploadedCount++;
+        }
+
+        uploadedCount += collectCompletedUploads(inFlightUploads, uploadedFiles, uploadedSegmentNumbers, isFinalSweep);
+
+        if (isFinalSweep) {
+            files.stream()
+                    .filter(p -&gt; p.getFileName().toString().endsWith(&quot;.m3u8&quot;))
+                    .forEach(path -&gt; {
+                        ensureVideoActive(videoId);
+                        if (!uploadedFiles.contains(path)) {
+                            uploadSegment(path, videoId, 0d);
+                            uploadedFiles.add(path);
+                        }
+                    });
+        }
+
+        return uploadedCount;
+    }
+
+    void waitForOrCancelInFlightUploads(Map&lt;Path, PendingUpload&gt; inFlightUploads, boolean cancelPending) {
+        for (var entry : List.copyOf(inFlightUploads.entrySet())) {
+            Path path = entry.getKey();
+            CompletableFuture&lt;Void&gt; future = entry.getValue().future();
+            try {
+                if (cancelPending &amp;&amp; !future.isDone()) {
+                    future.cancel(true);
+                }
+                future.join();
+            } catch (CompletionException e) {
+                Throwable cause = e.getCause() == null ? e : e.getCause();
+                logger.warn(&quot;In-flight segment upload finished with error during cleanup: {}&quot;, path, cause);
+            } catch (java.util.concurrent.CancellationException e) {
+                logger.info(&quot;Cancelled in-flight segment upload during cleanup: {}&quot;, path);
+            } catch (RuntimeException e) {
+                future.cancel(true);
+                logger.warn(&quot;Failed while waiting for in-flight upload during cleanup: {}&quot;, path, e);
+            } finally {
+                inFlightUploads.remove(path);
+            }
+        }
+    }
+
+    record PendingUpload(OptionalInt segmentNumber, CompletableFuture&lt;Void&gt; future) {
+    }
+
+    private void waitForUploadCapacity(
+            String videoId,
+            Map&lt;Path, PendingUpload&gt; inFlightUploads,
+            Set&lt;Path&gt; uploadedFiles,
+            Set&lt;Integer&gt; uploadedSegmentNumbers
+    ) {
+        while (inFlightUploads.size() &gt;= Math.max(1, maxInFlightSegmentUploads)) {
+            ensureVideoActive(videoId);
+            int drained = collectCompletedUploads(inFlightUploads, uploadedFiles, uploadedSegmentNumbers, false);
+            if (drained &gt; 0) {
+                return;
+            }
+            try {
+                Thread.sleep(25);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(&quot;Interrupted while waiting for upload capacity&quot;, e);
+            }
+        }
+    }
+
+    private int collectCompletedUploads(
+            Map&lt;Path, PendingUpload&gt; inFlightUploads,
+            Set&lt;Path&gt; uploadedFiles,
+            Set&lt;Integer&gt; uploadedSegmentNumbers,
+            boolean waitForAll
+    ) {
+        int completedCount = 0;
+        boolean keepDraining = true;
+
+        while (keepDraining) {
+            keepDraining = false;
+            for (var entry : List.copyOf(inFlightUploads.entrySet())) {
+                Path path = entry.getKey();
+                PendingUpload pending = entry.getValue();
+                CompletableFuture&lt;Void&gt; future = pending.future();
+                if (!waitForAll &amp;&amp; !future.isDone()) {
+                    continue;
+                }
+
+                try {
+                    future.join();
+                    uploadedFiles.add(path);
+                    if (pending.segmentNumber().isPresent()) {
+                        uploadedSegmentNumbers.add(pending.segmentNumber().getAsInt());
+                    }
+                    completedCount++;
+                } catch (CompletionException e) {
+                    Throwable cause = e.getCause() == null ? e : e.getCause();
+                    logger.error(&quot;Failed to upload segment asynchronously: {}&quot;, path, cause);
+                    throw new RuntimeException(&quot;Failed to upload segment: &quot; + path, cause);
+                } finally {
+                    inFlightUploads.remove(path);
+                }
+                keepDraining = waitForAll;
+            }
+        }
+
+        return completedCount;
+    }
+
+    private void recordUploadedSegment(String videoId, String fileName, OptionalInt segmentNumber) {
+        if (segmentUploadRepository == null) {
+            logger.warn(&quot;SegmentUploadRepository is null; skipping segment_upload insert&quot;);
+            return;
+        }
+        if (segmentNumber.isEmpty()) {
+            logger.warn(&quot;Could not parse segment number from {}&quot;, fileName);
+            return;
+        }
+        segmentUploadRepository.insert(videoId, segmentNumber.getAsInt());
+        logger.info(&quot;Recorded segment_upload videoId={} segmentNumber={}&quot;, videoId, segmentNumber.getAsInt());
+    }
+
+    private void publishTranscodeTasks(
+            String videoId,
+            String objectKey,
+            OptionalInt segmentNumber,
+            double outputTsOffsetSeconds
+    ) {
+        if (segmentNumber.isEmpty()) {
+            logger.warn(&quot;Skipping transcode task publish because segment number could not be parsed for {}&quot;, objectKey);
+            return;
+        }
+        for (String profile : TRANSCODE_PROFILES) {
+            transcodeTaskBus.publish(
+                    new TranscodeTaskEvent(videoId, objectKey, profile, segmentNumber.getAsInt(), outputTsOffsetSeconds)
+            );
+        }
+    }
+
+    private OptionalInt extractSegmentNumber(String fileName) {
+        Matcher matcher = SEGMENT_NUMBER_PATTERN.matcher(fileName);
+        int last = -1;
+        while (matcher.find()) {
+            last = Integer.parseInt(matcher.group(1));
+        }
+        return last &gt;= 0 ? OptionalInt.of(last) : OptionalInt.empty();
+    }
+
+    private Map&lt;String, SegmentTiming&gt; readSegmentTimings(Path playlistPath) {
+        Map&lt;String, SegmentTiming&gt; timingsByFileName = new HashMap&lt;&gt;();
+        if (!Files.exists(playlistPath)) {
+            return timingsByFileName;
+        }
+
+        try {
+            String content = Files.readString(playlistPath, StandardCharsets.UTF_8);
+            double pendingDuration = 0d;
+            double runningOffset = 0d;
+            for (String line : content.split(&quot;\\R&quot;)) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                if (trimmed.startsWith(&quot;#&quot;)) {
+                    if (trimmed.startsWith(&quot;#EXTINF:&quot;)) {
+                        pendingDuration = parseExtinfDuration(trimmed);
+                    }
+                    continue;
+                }
+                if (!trimmed.endsWith(&quot;.ts&quot;)) {
+                    continue;
+                }
+                timingsByFileName.put(trimmed, new SegmentTiming(runningOffset, pendingDuration));
+                runningOffset += pendingDuration;
+            }
+        } catch (IOException e) {
+            logger.warn(&quot;Failed to read local HLS playlist for segment timings: {}&quot;, playlistPath, e);
+        }
+        return timingsByFileName;
+    }
+
+    private double parseExtinfDuration(String line) {
+        Matcher matcher = EXTINF_PATTERN.matcher(line);
+        if (!matcher.find()) {
+            return 0d;
+        }
+        try {
+            return Double.parseDouble(matcher.group(1).trim());
+        } catch (NumberFormatException e) {
+            logger.warn(&quot;Failed to parse EXTINF duration &#x27;{}&#x27;&quot;, line);
+            return 0d;
+        }
+    }
+
+    private double fallbackOffsetForSegment(OptionalInt segmentNumber) {
+        return segmentNumber.isPresent()
+                ? (double) segmentNumber.getAsInt() * Math.max(1, segmentDuration)
+                : 0d;
+    }
+
+    private void ensureVideoActive(String videoId) {
+        if (failedVideoRegistry != null &amp;&amp; failedVideoRegistry.isFailed(videoId)) {
+            throw new java.util.concurrent.CancellationException(&quot;Upload already marked FAILED for videoId=&quot; + videoId);
+        }
+    }
+
+    private record SegmentTiming(double startOffsetSeconds, double durationSeconds) {
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

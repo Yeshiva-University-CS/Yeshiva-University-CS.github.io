@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">ClusterCorePlayground</a> / <a href="../index.html">dashboard</a> / <a href="index.html">test</a> / <span>put_etcd.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">317 lines · 10.9 KB · <a href="put_etcd.py">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env python3
+
+import json
+import time
+import etcd3
+import random
+from enum import Enum
+from datetime import datetime
+from pydantic import BaseModel
+from typing import Dict, List, Optional, Set
+
+# Define the models
+class Resources(BaseModel):
+    cpu: int
+    ram: int
+    disk: int
+    
+    @property
+    def get_cpu(self) -&gt; int:
+        return self.cpu
+    
+    @property
+    def get_ram(self) -&gt; int:
+        return self.ram
+    
+    @property
+    def get_disk(self) -&gt; int:
+        return self.disk
+    
+    def to_json_dict(self) -&gt; dict:
+        return self.model_dump()
+    
+    @classmethod
+    def from_dict(cls, data: dict):
+        return cls.model_validate(data)
+
+class NodeUsage(Resources):
+    heartbeat: int
+    
+    @property
+    def get_heartbeat(self) -&gt; int:
+        return self.heartbeat
+
+class Status(str, Enum):
+    DEPLOY_REQUESTED = &#x27;deploy_requested&#x27;
+    DEPLOYED = &#x27;deployed&#x27;
+    DEPLOYMENT_FAILED = &#x27;deployment_failed&#x27;
+    START_REQUESTED = &#x27;start_requested&#x27;
+    STARTED = &#x27;started&#x27;
+    STOP_REQUESTED = &#x27;stop_requested&#x27;
+    STOPPED = &#x27;stopped&#x27;
+
+class Service(BaseModel):
+    service_name: str
+    image_url: str
+    number_of_replicas: int
+    requested_resources: Resources
+    
+    @property
+    def get_service_name(self) -&gt; str:
+        return self.service_name
+    
+    @property
+    def get_image_url(self) -&gt; str:
+        return self.image_url
+    
+    @property
+    def get_number_of_replicas(self) -&gt; int:
+        return self.number_of_replicas
+    
+    @property
+    def get_requested_resources(self) -&gt; Resources:
+        return self.requested_resources
+    
+    def to_json_dict(self) -&gt; dict:
+        return self.model_dump()
+    
+    @classmethod
+    def from_dict(cls, data: dict):
+        return cls.model_validate(data)
+
+class ServiceInstance(Service):
+    unique_id: str
+    status: Status
+    
+    @property
+    def get_unique_id(self) -&gt; str:
+        return self.unique_id
+    
+    @property
+    def get_status(self) -&gt; Status:
+        return self.status
+    
+    def to_json_dict(self) -&gt; dict:
+        return self.model_dump()
+    
+    @classmethod
+    def from_dict(cls, data: dict):
+        return cls.model_validate(data)
+
+class PutEtcd:
+    def __init__(self, host=&#x27;localhost&#x27;, port=2379):
+        &quot;&quot;&quot;Initialize with etcd connection details&quot;&quot;&quot;
+        self.host = host
+        self.port = port
+        self.client = None
+        self.iteration = 0
+        
+    def connect(self):
+        &quot;&quot;&quot;Connect to etcd&quot;&quot;&quot;
+        try:
+            self.client = etcd3.client(host=self.host, port=self.port)
+            print(f&quot;[{datetime.now()}] Connected to etcd at {self.host}:{self.port}&quot;)
+            return True
+        except Exception as e:
+            print(f&quot;[{datetime.now()}] Error connecting to etcd: {e}&quot;)
+            return False
+    
+    def clear_data(self):
+        &quot;&quot;&quot;Clear existing data in etcd&quot;&quot;&quot;
+        if not self.client:
+            if not self.connect():
+                return False
+        
+        try:
+            print(f&quot;[{datetime.now()}] Clearing existing data...&quot;)
+            self.client.delete_prefix(&#x27;/Nodes&#x27;)
+            self.client.delete_prefix(&#x27;/services&#x27;)
+            print(&quot;All data cleared.&quot;)
+            return True
+        except Exception as e:
+            print(f&quot;Error clearing data: {e}&quot;)
+            return False
+    
+    def generate_node_specs(self) -&gt; Resources:
+        &quot;&quot;&quot;Generate node specs (total available resources).&quot;&quot;&quot;
+        return Resources(
+            cpu=8,
+            ram=32,
+            disk=500
+        )
+    
+    def generate_service_instance(self, service_name, node_name, replica_num, 
+                                  requested_resources) -&gt; ServiceInstance:
+        &quot;&quot;&quot;Generate a service instance with the given requested resources.&quot;&quot;&quot;
+        unique_id = f&quot;{service_name}-{node_name}-{replica_num}&quot;
+        
+        return ServiceInstance(
+            unique_id=unique_id,
+            # Set all services to STARTED status as requested
+            status=Status.STARTED,
+            service_name=service_name,
+            image_url=f&quot;docker.io/{service_name}:latest&quot;,
+            number_of_replicas=1,
+            requested_resources=requested_resources
+        )
+    
+    def update_etcd_with_cluster(self):
+        &quot;&quot;&quot;Update etcd with our specific cluster configuration&quot;&quot;&quot;
+        if not self.client:
+            if not self.connect():
+                return
+        
+        # Clear existing data
+        self.clear_data()
+        
+        self.iteration += 1
+        print(f&quot;\n[{datetime.now()}] Populating etcd with cluster data (Iteration {self.iteration})...&quot;)
+        
+        # Define our cluster structure
+        nodes = [&#x27;node1&#x27;, &#x27;node2&#x27;]
+        
+        # Service distribution:
+        # - node1: &#x27;api-service&#x27;, &#x27;database-service&#x27;
+        # - node2: &#x27;web-service&#x27;
+        node_services = {
+            &#x27;node1&#x27;: [&#x27;api-service&#x27;, &#x27;database-service&#x27;],
+            &#x27;node2&#x27;: [&#x27;web-service&#x27;]
+        }
+        
+        # For tracking service instances across nodes
+        service_instances = {}
+        
+        # Track resource allocation and usage for each node
+        node_allocations = {}
+        node_service_usages = {}
+        
+        # Initialize node specs and resource tracking
+        for node in nodes:
+            node_specs = self.generate_node_specs()
+            node_allocations[node] = {
+                &#x27;cpu&#x27;: 0,
+                &#x27;ram&#x27;: 0,
+                &#x27;disk&#x27;: 0
+            }
+            node_service_usages[node] = {
+                &#x27;cpu&#x27;: 0,
+                &#x27;ram&#x27;: 0,
+                &#x27;disk&#x27;: 0,
+                &#x27;services&#x27;: {}  # Will store service_id -&gt; actual usage mapping
+            }
+            
+            # Add node metrics - specs
+            specs_key = f&quot;/Nodes/{node}/node_metrics/Specs&quot;
+            self.client.put(specs_key, json.dumps(node_specs.to_json_dict()))
+            print(f&quot;Added specs: {specs_key}&quot;)
+        
+        # Populate services for each node
+        for node, services in node_services.items():
+            node_path = f&#x27;/Nodes/{node}&#x27;
+            
+            for service in services:
+                service_id = f&quot;{service}-{node}-1&quot;  # Just one replica per service
+                service_key = f&quot;{node_path}/service_metrics/{service_id}&quot;
+                
+                # Generate service resources
+                if service == &#x27;api-service&#x27;:
+                    requested_resources = Resources(cpu=2, ram=8, disk=50)
+                elif service == &#x27;database-service&#x27;:
+                    requested_resources = Resources(cpu=4, ram=16, disk=200)
+                else:  # web-service
+                    requested_resources = Resources(cpu=3, ram=12, disk=100)
+                
+                # Update node allocations
+                node_allocations[node][&#x27;cpu&#x27;] += requested_resources.cpu
+                node_allocations[node][&#x27;ram&#x27;] += requested_resources.ram
+                node_allocations[node][&#x27;disk&#x27;] += requested_resources.disk
+                
+                # Track this instance for services structure
+                if service not in service_instances:
+                    service_instances[service] = []
+                service_instances[service].append((node, 1, requested_resources))
+                
+                # Generate actual resource usage for the service (varies between 60-90% of allocation)
+                # Change usage slightly in each iteration to simulate real usage fluctuations
+                usage_factor = random.uniform(0.6, 0.9)
+                service_usage = Resources(
+                    cpu=int(requested_resources.cpu * usage_factor),
+                    ram=int(requested_resources.ram * usage_factor),
+                    disk=int(requested_resources.disk * usage_factor)
+                )
+                
+                # Store service metrics (actual usage)
+                self.client.put(service_key, json.dumps(service_usage.to_json_dict()))
+                print(f&quot;Added service metrics: {service_key}&quot;)
+                
+                # Track service usage for node totals
+                node_service_usages[node][&#x27;cpu&#x27;] += service_usage.cpu
+                node_service_usages[node][&#x27;ram&#x27;] += service_usage.ram
+                node_service_usages[node][&#x27;disk&#x27;] += service_usage.disk
+                node_service_usages[node][&#x27;services&#x27;][service_id] = service_usage
+        
+        # Generate node usage based on services plus some overhead
+        for node in nodes:
+            node_path = f&#x27;/Nodes/{node}&#x27;
+            
+            # Calculate total service usage
+            cpu_usage = node_service_usages[node][&#x27;cpu&#x27;]
+            ram_usage = node_service_usages[node][&#x27;ram&#x27;]
+            disk_usage = node_service_usages[node][&#x27;disk&#x27;]
+            
+            # Add random overhead (5-15%)
+            overhead_factor = random.uniform(1.05, 1.15)
+            
+            # Create node usage
+            usage = NodeUsage(
+                cpu=min(int(cpu_usage * overhead_factor), 8),
+                ram=min(int(ram_usage * overhead_factor), 32),
+                disk=min(int(disk_usage * overhead_factor), 500),
+                heartbeat=int(time.time())
+            )
+            
+            # Store node current usage
+            current_usage_key = f&quot;{node_path}/node_metrics/Current_usage&quot;
+            self.client.put(current_usage_key, json.dumps(usage.model_dump()))
+            print(f&quot;Added current usage: {current_usage_key}&quot;)
+        
+        # Populate /services structure
+        for service_name, instances in service_instances.items():
+            for node, replica, resources in instances:
+                instance = self.generate_service_instance(service_name, node, replica, resources)
+                service_key = f&quot;/services/{service_name}/{instance.unique_id}&quot;
+                self.client.put(service_key, json.dumps(instance.to_json_dict()))
+                print(f&quot;Added service instance: {service_key}&quot;)
+        
+        print(f&quot;\n[{datetime.now()}] Cluster data update complete for iteration {self.iteration}.&quot;)
+        
+        # Print service IDs for clarity
+        service_ids = []
+        for service, instances in service_instances.items():
+            for node, replica, _ in instances:
+                service_ids.append(f&quot;{service}-{node}-{replica}&quot;)
+        
+        print(&quot;\nService IDs in the cluster:&quot;)
+        for service_id in service_ids:
+            print(f&quot;- {service_id}&quot;)
+    
+    def run(self):
+        &quot;&quot;&quot;Main method to run continuous etcd updates every 9 seconds&quot;&quot;&quot;
+        try:
+            print(f&quot;[{datetime.now()}] Starting continuous etcd updates every 9 seconds. Press Ctrl+C to stop.&quot;)
+            
+            while True:
+                self.update_etcd_with_cluster()
+                print(f&quot;[{datetime.now()}] Sleeping for 9 seconds before next update...&quot;)
+                time.sleep(9)
+                
+        except KeyboardInterrupt:
+            print(f&quot;\n[{datetime.now()}] Program terminated by user.&quot;)
+        except Exception as e:
+            print(f&quot;\n[{datetime.now()}] An error occurred: {e}&quot;)
+            raise e
+
+if __name__ == &quot;__main__&quot;:
+    # Run the etcd updater
+    etcd_updater = PutEtcd()
+    etcd_updater.run()</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

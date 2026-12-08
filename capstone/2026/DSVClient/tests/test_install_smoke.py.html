@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DSVClient · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DSVClient from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DSVClient · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DSVClient from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">DSVClient</a> / <a href="index.html">tests</a> / <span>test_install_smoke.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DSVClient" target="_blank" rel="noopener">S26-Distributed-Capstone/DSVClient</a>, commit <code>e68f9189914a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">191 lines · 6.0 KB · <a href="test_install_smoke.py">View raw file</a></p>
+            <pre class="code-view"><code>import json
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+class InstallSmokeTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.repo_root = Path(__file__).resolve().parents[1]
+        cls.install_shells = [&quot;sh&quot;]
+        dash = shutil.which(&quot;dash&quot;)
+        if dash:
+            cls.install_shells.append(dash)
+
+    def _run_install(self, env: dict) -&gt; subprocess.CompletedProcess:
+        last_result = None
+        for shell in self.install_shells:
+            with self.subTest(shell=shell):
+                last_result = subprocess.run(
+                    [shell, &quot;scripts/install.sh&quot;],
+                    cwd=self.repo_root,
+                    env=env,
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertNotEqual(
+                    0,
+                    last_result.returncode,
+                    msg=last_result.stderr or last_result.stdout,
+                )
+                self.assertIn(
+                    &quot;No interactive terminal detected.&quot;,
+                    last_result.stdout,
+                )
+                self.assertIn(
+                    &quot;Please run install again in an interactive terminal.&quot;,
+                    last_result.stdout,
+                )
+        return last_result
+
+    def test_install_fails_without_interactive_terminal_even_with_existing_config(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            home_dir = root / &quot;home&quot;
+            fake_bin = root / &quot;fake-bin&quot;
+            home_dir.mkdir(parents=True, exist_ok=True)
+            fake_bin.mkdir(parents=True, exist_ok=True)
+
+            self._create_mock_curl(fake_bin / &quot;curl&quot;)
+
+            env = os.environ.copy()
+            env[&quot;HOME&quot;] = str(home_dir)
+            env[&quot;USERPROFILE&quot;] = str(home_dir)
+            env[&quot;DSVC_TEST_REPO_ROOT&quot;] = str(self.repo_root)
+            env[&quot;PATH&quot;] = f&quot;{fake_bin}:{env.get(&#x27;PATH&#x27;, &#x27;&#x27;)}&quot;
+            config_file = home_dir / &quot;.dsv_client&quot; / &quot;config.json&quot;
+            config_file.parent.mkdir(parents=True, exist_ok=True)
+            config_file.write_text(
+                json.dumps({&quot;base_url&quot;: &quot;http://127.0.0.1:8080&quot;, &quot;username&quot;: &quot;test-user&quot;}, indent=2) + &quot;\n&quot;,
+                encoding=&quot;utf-8&quot;,
+            )
+
+            self._run_install(env)
+
+    def test_install_fails_without_interactive_terminal_no_existing_config(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            home_dir = root / &quot;home&quot;
+            fake_bin = root / &quot;fake-bin&quot;
+            home_dir.mkdir(parents=True, exist_ok=True)
+            fake_bin.mkdir(parents=True, exist_ok=True)
+
+            self._create_mock_curl(fake_bin / &quot;curl&quot;)
+
+            env = os.environ.copy()
+            env[&quot;HOME&quot;] = str(home_dir)
+            env[&quot;USERPROFILE&quot;] = str(home_dir)
+            env[&quot;DSVC_TEST_REPO_ROOT&quot;] = str(self.repo_root)
+            env[&quot;PATH&quot;] = f&quot;{fake_bin}:{env.get(&#x27;PATH&#x27;, &#x27;&#x27;)}&quot;
+
+            self._run_install(env)
+
+    def test_install_adds_local_bin_to_zshrc_when_missing(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            home_dir = Path(temp_dir) / &quot;home&quot;
+            home_dir.mkdir(parents=True, exist_ok=True)
+
+            env = os.environ.copy()
+            env[&quot;HOME&quot;] = str(home_dir)
+            env[&quot;SHELL&quot;] = &quot;/bin/zsh&quot;
+            env[&quot;DSVC_INSTALL_PATH_TEST&quot;] = &quot;1&quot;
+            env[&quot;PATH&quot;] = &quot;/usr/bin:/bin&quot;
+
+            result = subprocess.run(
+                [&quot;sh&quot;, &quot;scripts/install.sh&quot;],
+                cwd=self.repo_root,
+                env=env,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+
+            self.assertEqual(0, result.returncode, msg=result.stderr or result.stdout)
+            zshrc = home_dir / &quot;.zshrc&quot;
+            self.assertTrue(zshrc.is_file())
+            contents = zshrc.read_text(encoding=&quot;utf-8&quot;)
+            self.assertIn(&quot;# Added by dsvc installer&quot;, contents)
+            self.assertIn(&#x27;export PATH=&quot;$HOME/.local/bin:$PATH&quot;&#x27;, contents)
+            self.assertIn(&quot;Added&quot;, result.stdout)
+            self.assertIn(&quot;.zshrc&quot;, result.stdout)
+
+    def test_install_skips_duplicate_path_entry_in_zshrc(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            home_dir = Path(temp_dir) / &quot;home&quot;
+            home_dir.mkdir(parents=True, exist_ok=True)
+            zshrc = home_dir / &quot;.zshrc&quot;
+            zshrc.write_text(
+                &#x27;# Added by dsvc installer\nexport PATH=&quot;$HOME/.local/bin:$PATH&quot;\n&#x27;,
+                encoding=&quot;utf-8&quot;,
+            )
+
+            env = os.environ.copy()
+            env[&quot;HOME&quot;] = str(home_dir)
+            env[&quot;SHELL&quot;] = &quot;/bin/zsh&quot;
+            env[&quot;DSVC_INSTALL_PATH_TEST&quot;] = &quot;1&quot;
+            env[&quot;PATH&quot;] = &quot;/usr/bin:/bin&quot;
+
+            result = subprocess.run(
+                [&quot;sh&quot;, &quot;scripts/install.sh&quot;],
+                cwd=self.repo_root,
+                env=env,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+
+            self.assertEqual(0, result.returncode, msg=result.stderr or result.stdout)
+            self.assertEqual(1, zshrc.read_text(encoding=&quot;utf-8&quot;).count(&quot;Added by dsvc installer&quot;))
+            self.assertNotIn(&quot;Added /home&quot;, result.stdout)
+
+    @staticmethod
+    def _create_mock_curl(path: Path) -&gt; None:
+        script = &quot;&quot;&quot;#!/bin/sh
+set -eu
+
+output=&quot;&quot;
+url=&quot;&quot;
+while [ $# -gt 0 ]; do
+  case &quot;$1&quot; in
+    -o)
+      output=&quot;$2&quot;
+      shift 2
+      ;;
+    -*)
+      shift
+      ;;
+    *)
+      url=&quot;$1&quot;
+      shift
+      ;;
+  esac
+done
+
+if [ -z &quot;$output&quot; ] || [ -z &quot;$url&quot; ]; then
+  echo &quot;mock curl: missing output or url&quot; &gt;&amp;2
+  exit 1
+fi
+
+file_name=&quot;${url##*/}&quot;
+src=&quot;${DSVC_TEST_REPO_ROOT}/${file_name}&quot;
+
+if [ ! -f &quot;$src&quot; ]; then
+  echo &quot;mock curl: source file not found: $src&quot; &gt;&amp;2
+  exit 1
+fi
+
+cp &quot;$src&quot; &quot;$output&quot;
+&quot;&quot;&quot;
+        path.write_text(script, encoding=&quot;utf-8&quot;)
+        mode = path.stat().st_mode
+        path.chmod(mode | stat.S_IXUSR)
+
+
+if __name__ == &quot;__main__&quot;:
+    unittest.main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

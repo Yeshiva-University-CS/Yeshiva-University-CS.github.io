@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../../index.html">query-processor</a> / <a href="../../../../../../../../index.html">src</a> / <a href="../../../../../../../index.html">main</a> / <a href="../../../../../../index.html">java</a> / <a href="../../../../../index.html">com</a> / <a href="../../../../index.html">github</a> / <a href="../../../index.html">koop</a> / <a href="../../index.html">queryprocessor</a> / <a href="../index.html">processor</a> / <a href="index.html">cache</a> / <span>MultipartUploadSession.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">191 lines · 7.2 KB · <a href="MultipartUploadSession.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.queryprocessor.processor.cache;
+
+/**
+ * Immutable value type that captures the state of a single multipart upload.
+ *
+ * &lt;p&gt;Instances are serialized to/from the {@link CacheClient} using the
+ * following cache-key scheme:
+ *
+ * &lt;pre&gt;
+ * Session metadata  →  mpu:session:{uploadId}
+ * Uploaded parts    →  mpu:parts:{uploadId}        (set of part-number strings)
+ * &lt;/pre&gt;
+ *
+ * &lt;p&gt;Part shards are stored on storage nodes under keys derived via
+ * {@link #partStorageKey(String, String, String, int)}:
+ * &lt;pre&gt;
+ * __mpu__:{bucket}:{key}:{uploadId}:{partNumber}
+ * &lt;/pre&gt;
+ *
+ * &lt;p&gt;Serialization format (stored as a single cache string):
+ * &lt;pre&gt;
+ * {uploadId}|{bucket}|{key}|{status}
+ * &lt;/pre&gt;
+ * The uploaded-parts set is tracked separately in the cache under
+ * {@code mpu:parts:{uploadId}} so that individual part additions are atomic
+ * set operations rather than requiring a read-modify-write on the session
+ * string.
+ */
+public record MultipartUploadSession(
+        String uploadId,
+        String bucket,
+        String key,
+        MultipartUploadSession.UploadStatus status
+) {
+
+    /**
+     * Lifecycle status of a multipart upload session.
+     *
+     * &lt;ul&gt;
+     *   &lt;li&gt;{@code ACTIVE}     — upload is in progress; parts may be uploaded.&lt;/li&gt;
+     *   &lt;li&gt;{@code COMPLETING} — {@code CompleteMultipartUpload} is in flight;
+     *       no further parts should be accepted.&lt;/li&gt;
+     *   &lt;li&gt;{@code ABORTING}   — {@code AbortMultipartUpload} has been acknowledged
+     *       to the client; cleanup of part shards is in progress.&lt;/li&gt;
+     *   &lt;li&gt;{@code COMPLETED}  — multipart upload successfully completed; session
+     *       retained with TTL for background garbage collection to discover
+     *       and clean up orphaned part shards.&lt;/li&gt;
+     * &lt;/ul&gt;
+     */
+    public enum UploadStatus {
+        ACTIVE,
+        COMPLETING,
+        ABORTING,
+        COMPLETED
+    }
+
+    // ─── Serialization ────────────────────────────────────────────────────────
+
+    private static final String DELIMITER = &quot;|&quot;;
+
+    /**
+     * Serializes this session to a single string suitable for storage in the
+     * cache key-value store.
+     */
+    public String serialize() {
+        return escapeComponent(uploadId) + DELIMITER + escapeComponent(bucket) + DELIMITER + escapeComponent(key) + DELIMITER + status.name();
+    }
+
+    /**
+     * Deserializes a session from the string produced by {@link #serialize()}.
+     *
+     * @throws IllegalArgumentException if {@code value} is malformed.
+     */
+    public static MultipartUploadSession deserialize(String value) {
+        if (value == null) {
+            throw new IllegalArgumentException(&quot;Cannot deserialize null session value&quot;);
+        }
+        String[] parts = splitSerializedComponents(value);
+        if (parts.length != 4) {
+            throw new IllegalArgumentException(&quot;Malformed session value: &quot; + value);
+        }
+        return new MultipartUploadSession(
+                unescapeComponent(parts[0]),
+                unescapeComponent(parts[1]),
+                unescapeComponent(parts[2]),
+                UploadStatus.valueOf(parts[3])
+        );
+    }
+
+    private static String[] splitSerializedComponents(String value) {
+        String[] parts = new String[4];
+        int partIndex = 0;
+        StringBuilder current = new StringBuilder();
+
+        for (int i = 0; i &lt; value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == &#x27;\\&#x27;) {
+                // Keep escape markers intact so component unescaping stays centralized.
+                if (i + 1 &gt;= value.length()) {
+                    throw new IllegalArgumentException(&quot;Malformed session value (dangling escape): &quot; + value);
+                }
+                current.append(c);
+                current.append(value.charAt(++i));
+                continue;
+            }
+            if (c == DELIMITER.charAt(0)) {
+                if (partIndex &gt;= 3) {
+                    throw new IllegalArgumentException(&quot;Malformed session value: &quot; + value);
+                }
+                parts[partIndex++] = current.toString();
+                current.setLength(0);
+                continue;
+            }
+            current.append(c);
+        }
+
+        if (partIndex != 3) {
+            throw new IllegalArgumentException(&quot;Malformed session value: &quot; + value);
+        }
+        parts[partIndex] = current.toString();
+        return parts;
+    }
+
+    /**
+     * Unescapes special characters in a component.
+     */
+    private static String unescapeComponent(String component) {
+        StringBuilder result = new StringBuilder();
+        for (int i = 0; i &lt; component.length(); i++) {
+            char c = component.charAt(i);
+            if (c == &#x27;\\&#x27;) {
+                if (i + 1 &gt;= component.length()) {
+                    throw new IllegalArgumentException(&quot;Malformed escaped component: &quot; + component);
+                }
+                result.append(component.charAt(++i));
+            } else {
+                result.append(c);
+            }
+        }
+        return result.toString();
+    }
+
+    // ─── Cache Key Helpers ────────────────────────────────────────────────────
+
+    /** Cache key for the session metadata entry. */
+    public static String sessionKey(String uploadId) {
+        return &quot;mpu:session:&quot; + uploadId;
+    }
+
+    /** Cache key for the set of uploaded part numbers. */
+    public static String partsKey(String uploadId) {
+        return &quot;mpu:parts:&quot; + uploadId;
+    }
+
+    /** Cache key for a specific part size entry. */
+    public static String partSizeKey(String uploadId, int partNumber) {
+        return &quot;mpu:partsize:&quot; + uploadId + &quot;:&quot; + partNumber;
+    }
+
+    // ─── Storage Key Helper ───────────────────────────────────────────────────
+
+    private static final String PART_STORAGE_PREFIX = &quot;__mpu__:&quot;;
+
+    /**
+     * Derives the storage-node key for a specific part shard.
+     * Uses a non-user-controllable namespace to prevent collisions with user keys.
+     * Format: {@code __mpu__:{bucket}:{key}:{uploadId}:{partNumber}}
+     */
+    public static String partStorageKey(String bucket, String key, String uploadId, int partNumber) {
+        return PART_STORAGE_PREFIX + escapeComponent(bucket) + &quot;:&quot; + escapeComponent(key) + &quot;:&quot; + escapeComponent(uploadId) + &quot;:&quot; + partNumber;
+    }
+
+    /**
+     * Escapes special characters in a component to prevent key collisions.
+     */
+    public static String escapeComponent(String component) {
+        return component
+                .replace(&quot;\\&quot;, &quot;\\\\&quot;)
+                .replace(&quot;:&quot;, &quot;\\:&quot;)
+                .replace(DELIMITER, &quot;\\&quot; + DELIMITER);
+    }
+
+    // ─── Convenience Factory ──────────────────────────────────────────────────
+
+    /**
+     * Returns a copy of this session with the status changed to the given value.
+     */
+    public MultipartUploadSession withStatus(UploadStatus newStatus) {
+        return new MultipartUploadSession(uploadId, bucket, key, newStatus);
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

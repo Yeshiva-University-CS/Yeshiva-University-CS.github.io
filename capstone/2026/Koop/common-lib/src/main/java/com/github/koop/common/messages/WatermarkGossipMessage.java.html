@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">common-lib</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">common</a> / <a href="index.html">messages</a> / <span>WatermarkGossipMessage.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">65 lines · 2.8 KB · <a href="WatermarkGossipMessage.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.common.messages;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Gossip payload announcing one node&#x27;s local minimum active sequence numbers
+ * for every partition it owns, batched into a single message.
+ *
+ * &lt;p&gt;Receivers fan the entries out into {@code PartitionWatermarks} per
+ * (partition, nodeId); the global watermark for a partition is the minimum
+ * over all non-stale entries.
+ *
+ * &lt;p&gt;Node-level batching (one message per node per tick rather than one per
+ * partition) keeps gossip traffic O(nodes) instead of O(partitions), so the
+ * protocol scales to clusters with tens of thousands of partitions.
+ *
+ * &lt;p&gt;&lt;b&gt;Staleness is measured strictly by the receiver&#x27;s clock.&lt;/b&gt; Receivers
+ * stamp each entry with their own {@code System.currentTimeMillis()} on
+ * arrival and ignore the sender-provided {@code timestampMs} for eviction
+ * decisions — this neutralizes peer clock drift. The wire field is retained
+ * for diagnostics (e.g. RTT measurement) only.
+ *
+ * @param nodeId         sender identifier (typically {@code ip:port})
+ * @param partitionMins  map of partition → sender&#x27;s local min over
+ *                       (currentPartitionSeq, lowestActiveGet)
+ * @param timestampMs    sender wall-clock send time. &lt;b&gt;Diagnostic only&lt;/b&gt; —
+ *                       receivers do not use this for staleness eviction
+ */
+public record WatermarkGossipMessage(String nodeId, Map&lt;Integer, Long&gt; partitionMins, long timestampMs) {
+
+    public byte[] serialize() {
+        byte[] idBytes = nodeId.getBytes(StandardCharsets.UTF_8);
+        int payloadLen = 4 + idBytes.length + Long.BYTES + 4 + partitionMins.size() * (Integer.BYTES + Long.BYTES);
+        ByteBuffer buf = ByteBuffer.allocate(payloadLen);
+        buf.putInt(idBytes.length);
+        buf.put(idBytes);
+        buf.putLong(timestampMs);
+        buf.putInt(partitionMins.size());
+        for (Map.Entry&lt;Integer, Long&gt; e : partitionMins.entrySet()) {
+            buf.putInt(e.getKey());
+            buf.putLong(e.getValue());
+        }
+        return buf.array();
+    }
+
+    public static WatermarkGossipMessage deserialize(byte[] data) {
+        ByteBuffer buf = ByteBuffer.wrap(data);
+        int idLen = buf.getInt();
+        byte[] idBytes = new byte[idLen];
+        buf.get(idBytes);
+        String nodeId = new String(idBytes, StandardCharsets.UTF_8);
+        long timestampMs = buf.getLong();
+        int count = buf.getInt();
+        Map&lt;Integer, Long&gt; partitionMins = new HashMap&lt;&gt;(count * 2);
+        for (int i = 0; i &lt; count; i++) {
+            int partition = buf.getInt();
+            long minSeq = buf.getLong();
+            partitionMins.put(partition, minSeq);
+        }
+        return new WatermarkGossipMessage(nodeId, partitionMins, timestampMs);
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>YCCS 2025 Capstone Projects</title>
+    <meta name="description" content="Spring 2025 B.S. in C.S. Capstone Project: teams and projects">
+    <meta property="og:title" content="YCCS 2025 Capstone Projects">
+    <meta property="og:description" content="Spring 2025 B.S. in C.S. Capstone Project: teams and projects">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/2025/teams.html">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../index.html">
+                    <img src="../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="./index.html">Course Description</a></li>
+                <li class="selected"><a href="#">Teams &amp; Projects</a></li>
+                <li><a href="../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content">
+
+            <p class="system-heading">YCOS: Custom Container Orchestration System</p>
+            <p class="system-intro">Users deploy containerized services (for example, &quot;deploy this container with 3 replicas&quot;) through a CLI or web API. The cluster spreads the workload across worker nodes, recovers from failures by rescheduling services, and makes the cluster and its services observable through logging and monitoring. <a href="General-4020/YCOS.md.html">YCOS system specification</a></p>
+            <div id="cluster-core" class="team">
+                <h2>Cluster Core</h2>
+                <h3>System: YCOS: Custom Container Orchestration System</h3>
+                <h3>C.S. Track: Distributed Systems</h3>
+                <h3>Members: Noam Mayerfeld, Avi Linzer, Yosef Teitelbaum, ET Dubin, Avi Bernstein</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">An orchestration system needs a control plane that always knows which worker nodes are alive and how loaded they are, decides where each service should run, and keeps doing so even if one of its own managers crashes.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">A highly available control plane. Cluster state lives in etcd, the same store Kubernetes uses, which also provides leader election among control-plane nodes. A configuration service gives each new machine what it needs to join the cluster. Worker heartbeats report actual resource usage, and a scheduler places services on workers with enough capacity and reschedules them when machines fail or become overloaded. Users deploy, start and stop services through a web API and CLI, and watch the cluster on a dashboard.</p>
+                        <h4>Distributed-Systems Challenges</h4>
+                        <ul class="highlights">
+                            <li>Worker nodes register on startup and send heartbeats reporting resource usage. A worker that misses heartbeats is marked unavailable.</li>
+                            <li>Load-aware scheduling decides when services need to be moved, restarted or stopped.</li>
+                            <li>Multiple control-plane instances with etcd-based leader election remove the single point of failure.</li>
+                            <li>Cluster state is persisted in etcd, so a control-plane restart loses nothing.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for Cluster Core">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Python</li>
+                            <li>FastAPI</li>
+                            <li>etcd</li>
+                            <li>Streamlit</li>
+                            <li>React</li>
+                            <li>Docker</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="ClusterCorePlayground/index.html">ClusterCorePlayground</a></li>
+                            <li><a href="CLIService/index.html">CLIService</a></li>
+                            <li><a href="dashboard/repo-files.html">dashboard</a></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="General-4020/Cluster%20Core%20Team/README.md.html">Team overview</a></li>
+                            <li><a href="General-4020/Cluster%20Core%20Team/scope.md.html">Scope and use cases</a></li>
+                            <li><a href="General-4020/Cluster%20Core%20Team/challenges.md.html">Distributed-systems challenges</a></li>
+                            <li><a href="General-4020/Cluster%20Core%20Team/architecture.md.html">Architecture</a></li>
+                            <li><a href="General-4020/Cluster%20Core%20Team/api.md.html">API documentation</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            <div id="execution" class="team">
+                <h2>Execution</h2>
+                <h3>System: YCOS: Custom Container Orchestration System</h3>
+                <h3>C.S. Track: Distributed Systems</h3>
+                <h3>Members: Yoni Zirman, David Kohanchi, Yoni Stern, Sam Shulman, Yosef Borodach</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Once the control plane decides where a service should run, something has to actually start its containers on the worker nodes, route client requests to them, notice when they die, and collect their logs from many machines into one place.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">The execution layer of YCOS. On each node, a Node Manager receives deployment and runtime requests and monitors the node. A Pod Manager creates and manages Pods, each wrapping one or more Docker containers, and handles each container&#x27;s lifecycle (pull, start, stop). An HTTP request router delivers client traffic to the right container. A distributed logging system captures stdout and stderr from every container and streams it to central, searchable storage.</p>
+                        <h4>Distributed-Systems Challenges</h4>
+                        <ul class="highlights">
+                            <li>Job assignments are persisted so they can be recovered and reassigned when a node or Pod Manager fails.</li>
+                            <li>TCP heartbeats between Pods and the Pod Manager monitor container health in real time.</li>
+                            <li>Unique container IDs let requests be routed precisely, and a dedicated node manager handles all external communication to avoid bottlenecks.</li>
+                            <li>Container logs are aggregated through Kafka into Elasticsearch, so they survive container crashes and node restarts.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for Execution">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Python</li>
+                            <li>FastAPI</li>
+                            <li>TypeScript</li>
+                            <li>Docker</li>
+                            <li>ZeroMQ</li>
+                            <li>gRPC</li>
+                            <li>RabbitMQ</li>
+                            <li>Apache Kafka</li>
+                            <li>Elasticsearch</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="Quorum/index.html">Quorum</a> <span class="resource-note"><a href="https://github.com/S25-Captone-Distributed/Quorum" target="_blank" rel="noopener">also on GitHub</a></span></li>
+                            <li><a href="Pod/index.html">Pod</a></li>
+                            <li><a href="PodManager/index.html">PodManager</a></li>
+                            <li><a href="Logging/index.html">Logging</a></li>
+                            <li><a href="clientHTTPRequestRouter/index.html">clientHTTPRequestRouter</a></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="General-4020/Execution%20Team/README.md.html">Team overview</a></li>
+                            <li><a href="General-4020/Execution%20Team/scope.md.html">Scope and use cases</a></li>
+                            <li><a href="General-4020/Execution%20Team/challenges.md.html">Distributed-systems challenges</a></li>
+                            <li><a href="General-4020/Execution%20Team/architecture.md.html">Architecture</a></li>
+                            <li><a href="General-4020/Execution%20Team/technologies.md.html">Tools and technologies</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <script src="../main.js"></script>
+</body>
+
+</html>

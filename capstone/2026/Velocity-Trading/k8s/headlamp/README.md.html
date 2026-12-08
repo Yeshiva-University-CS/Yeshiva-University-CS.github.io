@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">Velocity-Trading</a> / <a href="../index.html">k8s</a> / <a href="index.html">headlamp</a> / <span>README.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="README.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="headlamp-standalone">Headlamp (standalone)</h1>
+<p>Headlamp deployed into its own <code>headlamp</code> namespace with a ClusterRoleBinding to
+<code>cluster-admin</code>, so the UI sees every namespace in the cluster.</p>
+<p>This is a <strong>separate kustomization</strong> from <code>k8s/</code>. The root kustomization at
+<code>../kustomization.yaml</code> rewrites all of its resources into the <code>market-maker</code>
+namespace; this one targets <code>headlamp</code> instead.</p>
+<p>Headlamp's image is shipped in its <strong>own tarball</strong> (<code>dist/headlamp.tar</code>),
+independent of the main application bundle (<code>dist/images.tar</code>).</p>
+<h2 id="layout">Layout</h2>
+<ul>
+<li><code>namespace.yaml</code> — creates the <code>headlamp</code> namespace</li>
+<li><code>headlamp.yaml</code> — ServiceAccount <code>headlamp</code>, ClusterRoleBinding
+  <code>headlamp-ns-admin</code>, NodePort Service on 30090, Deployment</li>
+<li><code>kustomization.yaml</code> — pins everything to the <code>headlamp</code> namespace</li>
+</ul>
+<h2 id="install">Install</h2>
+<p>See <strong>Step 8</strong> in <code>docs/installation.md</code> for the full procedure. Summary:</p>
+<ol>
+<li>Build the Headlamp tarball on a host with internet:
+   <code>powershell
+   docker pull ghcr.io/headlamp-k8s/headlamp:v0.39.0
+   docker save -o dist/headlamp.tar ghcr.io/headlamp-k8s/headlamp:v0.39.0</code></li>
+<li>scp <code>dist/headlamp.tar</code> to every node and import with
+   <code>doas k3s ctr -n k8s.io images import …</code> (loop in Step 8.B).</li>
+<li>Apply this kustomization from cp1:
+   <code>bash
+   doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl apply -k k8s/headlamp/</code></li>
+<li>Print a login token:
+   <code>bash
+   doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n headlamp create token headlamp</code></li>
+<li>Open <code>http://&lt;any-node-ip&gt;:30090</code> and paste the token.</li>
+</ol>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

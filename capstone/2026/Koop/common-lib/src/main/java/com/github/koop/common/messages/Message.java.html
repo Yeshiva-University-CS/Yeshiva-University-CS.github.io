@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">common-lib</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">common</a> / <a href="index.html">messages</a> / <span>Message.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">242 lines · 9.8 KB · <a href="Message.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.common.messages;
+
+import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+public sealed interface Message permits Message.FileCommitMessage, Message.MultipartCommitMessage, Message.DeleteMessage,Message.CreateBucketMessage,Message.DeleteBucketMessage {
+    InetSocketAddress sender();
+    String requestID();
+    byte[] serialize();
+
+    // Helper methods for direct memory access
+    static byte[] getBytes(String str) {
+        return str != null ? str.getBytes(StandardCharsets.UTF_8) : new byte[0];
+    }
+
+    static void putString(ByteBuffer buffer, String str) {
+        byte[] bytes = getBytes(str);
+        buffer.putInt(bytes.length);
+        buffer.put(bytes);
+    }
+
+    static String getString(ByteBuffer buffer) {
+        int length = buffer.getInt();
+        byte[] bytes = new byte[length];
+        buffer.get(bytes);
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    static byte[] serializeMessage(Message message) {
+        byte type = switch (message) {
+            case FileCommitMessage m -&gt; 1;
+            case MultipartCommitMessage m -&gt; 2;
+            case DeleteMessage m -&gt; 3;
+            case CreateBucketMessage m -&gt; 4;
+            case DeleteBucketMessage m -&gt; 5;
+        };
+        byte[] payload = message.serialize();
+        ByteBuffer buffer = ByteBuffer.allocate(1 + payload.length);
+        buffer.put(type);
+        buffer.put(payload);
+        return buffer.array();
+    }
+
+    static Message deserializeMessage(byte[] data) {
+        ByteBuffer buffer = ByteBuffer.wrap(data);
+        byte type = buffer.get();
+        byte[] payload = new byte[buffer.remaining()];
+        buffer.get(payload);
+        return switch (type) {
+            case 1 -&gt; FileCommitMessage.deserialize(payload);
+            case 2 -&gt; MultipartCommitMessage.deserialize(payload);
+            case 3 -&gt; DeleteMessage.deserialize(payload);
+            case 4 -&gt; CreateBucketMessage.deserialize(payload);
+            case 5 -&gt; DeleteBucketMessage.deserialize(payload);
+            default -&gt; throw new IllegalArgumentException(&quot;Unknown message type ID: &quot; + type);
+        };
+    }
+
+    public record FileCommitMessage(String bucket, String key, String requestID, InetSocketAddress sender, long size) implements Message {
+        @Override
+        public byte[] serialize() {
+            byte[] bucketBytes = getBytes(bucket);
+            byte[] keyBytes = getBytes(key);
+            byte[] reqBytes = getBytes(requestID);
+            byte[] hostBytes = getBytes(sender.getHostString());
+
+            int capacity = 4 + bucketBytes.length + 4 + keyBytes.length + 4 + reqBytes.length + 4 + hostBytes.length + 4 + 8; // +8 for size
+
+            ByteBuffer buffer = ByteBuffer.allocate(capacity);
+            buffer.putInt(bucketBytes.length).put(bucketBytes);
+            buffer.putInt(keyBytes.length).put(keyBytes);
+            buffer.putInt(reqBytes.length).put(reqBytes);
+            buffer.putInt(hostBytes.length).put(hostBytes);
+            buffer.putInt(sender.getPort());
+            buffer.putLong(size);
+            return buffer.array();
+        }
+
+        public static FileCommitMessage deserialize(byte[] data) {
+            ByteBuffer buffer = ByteBuffer.wrap(data);
+            String bucket = getString(buffer);
+            String key = getString(buffer);
+            String requestID = getString(buffer);
+            String host = getString(buffer);
+            int port = buffer.getInt();
+            long size = buffer.getLong();
+            return new FileCommitMessage(bucket, key, requestID, new InetSocketAddress(host, port), size);
+        }
+    }
+
+    public record MultipartCommitMessage(String bucket, String key, String requestID, InetSocketAddress sender, List&lt;String&gt; chunks, long size) implements Message {
+        @Override
+        public byte[] serialize() {
+            byte[] bucketBytes = getBytes(bucket);
+            byte[] keyBytes = getBytes(key);
+            byte[] reqBytes = getBytes(requestID);
+            byte[] hostBytes = getBytes(sender.getHostString());
+
+            int capacity = 4 + bucketBytes.length + 4 + keyBytes.length + 4 + reqBytes.length + 4 + hostBytes.length + 4 + 4 + 8; // +4 chunks, +8 size
+
+            List&lt;byte[]&gt; chunkBytesList = new ArrayList&lt;&gt;(chunks.size());
+            for (String chunk : chunks) {
+                byte[] chunkBytes = getBytes(chunk);
+                chunkBytesList.add(chunkBytes);
+                capacity += 4 + chunkBytes.length;
+            }
+
+            ByteBuffer buffer = ByteBuffer.allocate(capacity);
+            buffer.putInt(bucketBytes.length).put(bucketBytes);
+            buffer.putInt(keyBytes.length).put(keyBytes);
+            buffer.putInt(reqBytes.length).put(reqBytes);
+            buffer.putInt(hostBytes.length).put(hostBytes);
+            buffer.putInt(sender.getPort());
+
+            buffer.putInt(chunks.size());
+            for (byte[] chunkBytes : chunkBytesList) {
+                buffer.putInt(chunkBytes.length).put(chunkBytes);
+            }
+            buffer.putLong(size);
+            return buffer.array();
+        }
+
+        public static MultipartCommitMessage deserialize(byte[] data) {
+            ByteBuffer buffer = ByteBuffer.wrap(data);
+            String bucket = getString(buffer);
+            String key = getString(buffer);
+            String requestID = getString(buffer);
+            String host = getString(buffer);
+            int port = buffer.getInt();
+
+            int numChunks = buffer.getInt();
+            List&lt;String&gt; chunks = new ArrayList&lt;&gt;(numChunks);
+            for (int i = 0; i &lt; numChunks; i++) {
+                chunks.add(getString(buffer));
+            }
+            long size = buffer.getLong();
+            return new MultipartCommitMessage(bucket, key, requestID, new InetSocketAddress(host, port), chunks, size);
+        }
+    }
+
+    public record DeleteMessage(String bucket, String key, String requestID, InetSocketAddress sender) implements Message {
+        @Override
+        public byte[] serialize() {
+            byte[] bucketBytes = getBytes(bucket);
+            byte[] keyBytes = getBytes(key);
+            byte[] reqBytes = getBytes(requestID);
+            byte[] hostBytes = getBytes(sender.getHostString());
+            
+            int capacity = 4 + bucketBytes.length + 
+                           4 + keyBytes.length + 
+                           4 + reqBytes.length + 
+                           4 + hostBytes.length + 
+                           4; // port
+
+            ByteBuffer buffer = ByteBuffer.allocate(capacity);
+            buffer.putInt(bucketBytes.length).put(bucketBytes);
+            buffer.putInt(keyBytes.length).put(keyBytes);
+            buffer.putInt(reqBytes.length).put(reqBytes);
+            buffer.putInt(hostBytes.length).put(hostBytes);
+            buffer.putInt(sender.getPort());
+
+            return buffer.array();
+        }
+
+        public static DeleteMessage deserialize(byte[] data) {
+            ByteBuffer buffer = ByteBuffer.wrap(data);
+            String bucket = getString(buffer);
+            String key = getString(buffer);
+            String requestID = getString(buffer);
+            String host = getString(buffer);
+            int port = buffer.getInt();
+            return new DeleteMessage(bucket, key, requestID, new InetSocketAddress(host, port));
+        }
+    }
+
+    public record CreateBucketMessage(String bucket, String requestID, InetSocketAddress sender) implements Message {
+        @Override
+        public byte[] serialize() {
+            byte[] bucketBytes = getBytes(bucket);
+            byte[] reqBytes = getBytes(requestID);
+            byte[] hostBytes = getBytes(sender.getHostString());
+            
+            int capacity = 4 + bucketBytes.length + 
+                           4 + reqBytes.length + 
+                           4 + hostBytes.length + 
+                           4; // port
+
+            ByteBuffer buffer = ByteBuffer.allocate(capacity);
+            buffer.putInt(bucketBytes.length).put(bucketBytes);
+            buffer.putInt(reqBytes.length).put(reqBytes);
+            buffer.putInt(hostBytes.length).put(hostBytes);
+            buffer.putInt(sender.getPort());
+
+            return buffer.array();
+        }
+
+        public static CreateBucketMessage deserialize(byte[] data) {
+            ByteBuffer buffer = ByteBuffer.wrap(data);
+            String bucket = getString(buffer);
+            String requestID = getString(buffer);
+            String host = getString(buffer);
+            int port = buffer.getInt();
+            return new CreateBucketMessage(bucket, requestID, new InetSocketAddress(host, port));
+        }
+    }
+
+    public record DeleteBucketMessage(String bucket, String requestID, InetSocketAddress sender) implements Message {
+        @Override
+        public byte[] serialize() {
+            byte[] bucketBytes = getBytes(bucket);
+            byte[] reqBytes = getBytes(requestID);
+            byte[] hostBytes = getBytes(sender.getHostString());
+            
+            int capacity = 4 + bucketBytes.length + 
+                           4 + reqBytes.length + 
+                           4 + hostBytes.length + 
+                           4; // port
+
+            ByteBuffer buffer = ByteBuffer.allocate(capacity);
+            buffer.putInt(bucketBytes.length).put(bucketBytes);
+            buffer.putInt(reqBytes.length).put(reqBytes);
+            buffer.putInt(hostBytes.length).put(hostBytes);
+            buffer.putInt(sender.getPort());
+
+            return buffer.array();
+        }
+
+        public static DeleteBucketMessage deserialize(byte[] data) {
+            ByteBuffer buffer = ByteBuffer.wrap(data);
+            String bucket = getString(buffer);
+            String requestID = getString(buffer);
+            String host = getString(buffer);
+            int port = buffer.getInt();
+            return new DeleteBucketMessage(bucket, requestID, new InetSocketAddress(host, port));
+        }
+    }
+}
+
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

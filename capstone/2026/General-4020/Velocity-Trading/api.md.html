@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Velocity-Trading</a> / <span>api.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="api.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="velocity-trading-http-api-reference">Velocity Trading HTTP API Reference</h1>
+<p>All endpoints are REST (JSON over HTTP) unless marked otherwise. Each service is activated by a Spring profile — the same Docker image runs every role; the active profile is selected via <code>SPRING_PROFILES_ACTIVE</code>.</p>
+<p>Several services additionally expose <strong>RSocket</strong> (TCP, port 7000) and <strong>STOMP-over-WebSocket</strong> routes alongside their HTTP surface. Those are listed in each section.</p>
+<hr>
+<h2 id="exchange-service-exchange-profile">Exchange Service (<code>exchange</code> profile)</h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/quotes/{symbol}</code></td>
+<td>Retrieve the current quote for a ticker. Returns <strong>404</strong> if the symbol has no active quote.</td>
+</tr>
+<tr>
+<td><strong>PUT</strong></td>
+<td><code>/quotes/{symbol}</code></td>
+<td>Create or update a quote (used to bootstrap). Body: <code>Quote</code> JSON. Only inserts when no quote exists for the symbol — subsequent updates flow in through normal fill processing.</td>
+</tr>
+<tr>
+<td><strong>POST</strong></td>
+<td><code>/orders</code></td>
+<td>Submit an external order for matching. Body: <code>ExternalOrder</code>. Returns <strong>400</strong> with <code>OrderValidationException</code> if the quote is missing, expired, the limit price doesn't cross, or remaining quote quantity is zero.</td>
+</tr>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/health</code></td>
+<td>Health-check. Returns <code>ServiceHealth</code> (<code>{ healthy, uptime, name }</code>).</td>
+</tr>
+</tbody>
+</table>
+<h3 id="error-handling-exchangeserviceadvice">Error handling (<code>ExchangeServiceAdvice</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>Exception</th>
+<th>HTTP Status</th>
+<th>Triggered by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>QuoteNotFoundException</code></td>
+<td><strong>404 Not Found</strong></td>
+<td><code>GET /quotes/{symbol}</code> for a symbol with no active quote.</td>
+</tr>
+<tr>
+<td><code>OrderValidationException</code></td>
+<td><strong>400 Bad Request</strong></td>
+<td><code>POST /orders</code> with any of: missing quote, expired quote, limit price not crossing, or zero executable quantity.</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="exposure-reservation-service-exposure-reservation-profile">Exposure Reservation Service (<code>exposure-reservation</code> profile)</h2>
+<h3 id="http">HTTP</h3>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>POST</strong></td>
+<td><code>/reservations</code></td>
+<td>Request exposure capacity for a quote on both bid and ask sides. Body: <code>Quote</code>. Returns <code>ReservationResponse</code> (<code>{ id, status, grantedBidQuantity, grantedAskQuantity }</code>) with status <code>GRANTED</code>, <code>PARTIAL</code>, or <code>DENIED</code>. A new request for an existing symbol atomically supersedes the prior reservation.</td>
+</tr>
+<tr>
+<td><strong>POST</strong></td>
+<td><code>/reservations/{symbol}/apply-fill</code></td>
+<td>Apply a fill against an existing reservation (keyed by <strong>symbol</strong>, not id). Body: <code>Fill</code>. Reduces the granted side by <code>min(grantedSide, fill.quantity)</code>. Returns <code>FreedCapacityResponse</code> (<code>{ freedCapacity }</code>).</td>
+</tr>
+<tr>
+<td><strong>POST</strong></td>
+<td><code>/reservations/{symbol}/release</code></td>
+<td>Manually release a reservation when a quote is cancelled or replaced without being filled. No body. Returns <code>FreedCapacityResponse</code>.</td>
+</tr>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/exposure</code></td>
+<td>Current global exposure: <code>{ bidUsage, askUsage, totalCapacity, activeReservationCount }</code>.</td>
+</tr>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/health</code></td>
+<td>Returns <code>ServiceHealth</code>.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="rsocket-tcp-port-7000">RSocket (TCP port 7000)</h3>
+<p>Every HTTP endpoint above has an equivalent RSocket route with the same payload and semantics:</p>
+<table>
+<thead>
+<tr>
+<th>Route</th>
+<th>Pattern</th>
+<th>Equivalent HTTP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>reservations</code></td>
+<td>request-response</td>
+<td><code>POST /reservations</code></td>
+</tr>
+<tr>
+<td><code>reservations.{symbol}.apply-fill</code></td>
+<td>request-response</td>
+<td><code>POST /reservations/{symbol}/apply-fill</code></td>
+</tr>
+<tr>
+<td><code>reservations.{symbol}.release</code></td>
+<td>request-response</td>
+<td><code>POST /reservations/{symbol}/release</code></td>
+</tr>
+<tr>
+<td><code>exposure</code></td>
+<td>request-response</td>
+<td><code>GET /exposure</code></td>
+</tr>
+<tr>
+<td><code>health</code></td>
+<td>request-response</td>
+<td><code>GET /health</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="reservation-status-semantics">Reservation status semantics</h3>
+<p><code>ReservationStatus</code> is computed per-request in <code>ExposureReservationService.determineStatus</code>:</p>
+<ul>
+<li><strong>GRANTED</strong> — both sides granted in full.</li>
+<li><strong>DENIED</strong> — both sides requested &gt; 0 but granted 0.</li>
+<li><strong>PARTIAL</strong> — anything else (one side fully granted, one not; one side denied, the other partial; etc.).</li>
+</ul>
+<hr>
+<h2 id="trading-state-service-trading-state-profile">Trading State Service (<code>trading-state</code> profile)</h2>
+<h3 id="http_1">HTTP</h3>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>POST</strong></td>
+<td><code>/state/fills</code></td>
+<td>Submit a fill to update system-wide positions. Body: <code>Fill</code>. Returns <strong>200</strong> on success, <strong>400</strong> for <code>IllegalArgumentException</code>, <strong>500</strong> for <code>HazelcastException</code>. Side effect: emits a <code>StateSnapshot</code> on the multicast sink (visible to STOMP and RSocket subscribers).</td>
+</tr>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/state/fills</code></td>
+<td>Audit endpoint — returns every recorded <code>Fill</code>. Used by the end-to-end test to verify fill prices, sides, and quantities against the quotes that produced them.</td>
+</tr>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/positions</code></td>
+<td>All current positions (<code>Collection&lt;Position&gt;</code>).</td>
+</tr>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/positions/{symbol}</code></td>
+<td>Single position by symbol; returns <code>Optional&lt;Position&gt;</code>.</td>
+</tr>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/quotes/{symbol}</code></td>
+<td>Same-origin proxy to the Exchange's <code>GET /quotes/{symbol}</code> so the Position UI avoids CORS. Returns <strong>404</strong> if the proxy call fails.</td>
+</tr>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/leader-info</code></td>
+<td>Current <code>trading-state</code> leader endpoint from the ZK-backed <code>ServiceRegistry</code>. Returns <code>{ leaderHost, httpPort, rsocketPort }</code>, or <code>{ leaderHost: "" }</code> if indeterminate. Any replica (leader or standby) returns the same answer.</td>
+</tr>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/health</code></td>
+<td>Returns <code>ServiceHealth</code>.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="rsocket-tcp-port-7000_1">RSocket (TCP port 7000)</h3>
+<table>
+<thead>
+<tr>
+<th>Route</th>
+<th>Pattern</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>state.fills</code></td>
+<td>request-response</td>
+<td>Submit a fill (same logic as <code>POST /state/fills</code>). Rejected with <code>IllegalStateException("not leader")</code> on non-leader replicas.</td>
+</tr>
+<tr>
+<td><code>positions</code></td>
+<td>request-stream</td>
+<td>Emit every current <code>Position</code>, then complete.</td>
+</tr>
+<tr>
+<td><code>positions.{symbol}</code></td>
+<td>request-response</td>
+<td>Get a single <code>Position</code> by symbol.</td>
+</tr>
+<tr>
+<td><code>state.stream</code></td>
+<td>request-stream</td>
+<td>Subscribe to a hot <code>Flux&lt;StateSnapshot&gt;</code> — initial snapshot for every existing position, then live deltas on every new fill. Stream never completes while connected. Rejected on non-leader replicas. Used by <strong>market-maker pods</strong> (<code>PositionTracker</code>).</td>
+</tr>
+</tbody>
+</table>
+<h3 id="stomp-over-websocket-sockjs-endpoint-ws">STOMP over WebSocket (SockJS endpoint <code>/ws</code>)</h3>
+<p>Used by the browser-based Position Display UI (<code>src/main/resources/static/index.html</code>). Fed by the same multicast sink as <code>state.stream</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Destination</th>
+<th>Direction</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/app/positions.snapshot</code></td>
+<td>client → server SUBSCRIBE</td>
+<td>Server replies once with <code>List&lt;StateSnapshot&gt;</code> for every current position so the UI can render an initial table.</td>
+</tr>
+<tr>
+<td><code>/topic/positions</code></td>
+<td>server → client</td>
+<td>Live <code>StateSnapshot</code> per position update. One frame per fill.</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="external-order-publisher-external-publisher-profile">External Order Publisher (<code>external-publisher</code> profile)</h2>
+<p>Test-driven traffic generator. The container boots idle and exposes endpoints the end-to-end test calls to drive the system deterministically. All writes target the current <strong>exchange leader</strong> (resolved via <code>ServiceRegistry</code>); the publisher retries briefly on 503 / <code>ConnectException</code> to absorb in-flight failovers.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>POST</strong></td>
+<td><code>/publisher/seed-quotes</code></td>
+<td>PUT a fixed bootstrap quote per symbol on the exchange (bid 99.50/qty 1000, ask 100.50/qty 1000, 5-minute TTL). Body: <code>List&lt;String&gt;</code> of symbols. Returns the generated <code>List&lt;UUID&gt;</code> of <code>quoteId</code>s so the test can distinguish bootstrap quotes from market-maker–authored quotes later on.</td>
+</tr>
+<tr>
+<td><strong>POST</strong></td>
+<td><code>/publisher/submit-orders?count=N</code></td>
+<td>Submit <code>N</code> orders per symbol with alternating BUY/SELL sides and limit prices that cross both the bootstrap spread (99.50/100.50) and the tighter production spread (99.95/100.05). Body: <code>List&lt;String&gt;</code> of symbols. Returns an <code>Integer</code> count of orders the exchange accepted (HTTP 200); non-200 responses are logged at <code>WARN</code> level and not counted (stale quotes / empty residual depth legitimately reject), and the first such failure in the wave is remembered for <code>/publisher/last-failure</code>.</td>
+</tr>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/publisher/last-failure</code></td>
+<td>Returns a plain-text summary (<code>HTTP &lt;status&gt; &lt;body&gt;</code> or <code>EXCEPTION &lt;type&gt;: &lt;msg&gt;</code>) of the first non-200 / exception that the most recent <code>submit-orders</code> wave saw. Empty string if the publisher has only seen 200s since startup. Used by the error-case-11 end-to-end test to surface the exchange-side reason for an unexpected zero-accepted wave directly in the JUnit assertion message instead of forcing the operator to scrape pod logs.</td>
+</tr>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/health</code></td>
+<td>Returns <code>ServiceHealth</code>.</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="market-maker-node-market-maker-node-profile">Market Maker Node (<code>market-maker-node</code> profile)</h2>
+<p>Each market-maker pod (<code>mm-0..mm-6</code> in the cluster) hosts two operator/test HTTP controllers.</p>
+<h3 id="market-maker-introspection-marketmakerstatuscontroller">Market-Maker introspection (<code>MarketMakerStatusController</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/marketmaker/status</code></td>
+<td>This node's view of its own work: <code>{ assigned: Set&lt;String&gt;, forwardsBySymbol: Map&lt;String, Long&gt; }</code>. <code>assigned</code> is the symbols the coordinator has given this node; <code>forwardsBySymbol</code> counts how many snapshot frames the leader has forwarded for each symbol. Used by the cluster integration test to verify routing.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="cluster-admin-symboladmincontroller-base-path-cluster">Cluster admin (<code>SymbolAdminController</code>, base path <code>/cluster</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/cluster/status</code></td>
+<td>Cluster state as seen from this node: <code>{ nodeId, leader, leaderId, members, symbols }</code>. Available on every node (handy for round-robin debugging).</td>
+</tr>
+<tr>
+<td><strong>POST</strong></td>
+<td><code>/cluster/symbols</code></td>
+<td>Append a symbol; the znode change triggers a rebalance. Body: <code>{ symbol: String }</code>. Returns <code>{ symbol, added, symbols }</code>. <strong>Leader-only</strong>: non-leader returns <strong>503</strong> with body <code>{ error: "not leader", leader, thisNode }</code> and <code>X-Leader</code> response header. Empty/blank symbol returns <strong>400</strong>.</td>
+</tr>
+<tr>
+<td><strong>DELETE</strong></td>
+<td><code>/cluster/symbols/{symbol}</code></td>
+<td>Remove a symbol; znode change triggers a rebalance. Returns <code>{ symbol, removed, symbols }</code>. <strong>Leader-only</strong>: same 503 + <code>X-Leader</code> semantics as POST.</td>
+</tr>
+</tbody>
+</table>
+<h4 id="leader-guard-convention">Leader-guard convention</h4>
+<p>Mutating endpoints under <code>/cluster</code> (and the exchange's mutating endpoints, via <code>LeaderGuardFilter</code>) reply <strong>503 Service Unavailable</strong> when called against a non-leader replica and include an <code>X-Leader</code> header naming the current leader so clients can retry against the correct pod.</p>
+<hr>
+<h2 id="fault-injection-fault-injection-profile-base-path-testfault-injection">Fault Injection (<code>fault-injection</code> profile, base path <code>/test/fault-injection</code>)</h2>
+<p>Test-only surface for <code>FaultInjector</code>. Used by the error-case 10 integration tests (<code>LocalError10MMCrashDuringQuoteReplaceTest</code> / <code>ClusterError10MMCrashDuringQuoteReplaceTest</code>) for the quote-replace crash, and by <code>ClusterError5MMCrashAfterReservationTest</code> for the post-reservation crash. No production code path arms the injector. The two crash scenarios are armed independently (each has its own arm + status pair).</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>POST</strong></td>
+<td><code>/test/fault-injection/arm-quote-replace-crash?symbol=…</code></td>
+<td>Arm this market-maker to crash the next time it processes a quote-replacement cycle for <code>symbol</code>. The crash releases the old reservation first (matching error case 10's documented sequence), then hard-halts the JVM via <code>Runtime#halt</code>. Idempotent — re-arming overwrites the prior armed symbol. Returns <code>ArmedStatus(armedSymbol)</code>.</td>
+</tr>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/test/fault-injection/status</code></td>
+<td>Returns <code>ArmedStatus(armedSymbol)</code> — the currently armed quote-replace symbol, or <code>null</code> if not armed.</td>
+</tr>
+<tr>
+<td><strong>POST</strong></td>
+<td><code>/test/fault-injection/arm-post-reservation-crash?symbol=…</code></td>
+<td>Arm this market-maker to crash <em>after</em> the next reservation grant for <code>symbol</code> but <em>before</em> the resulting quote is written to the local repository — hard-halts via <code>Runtime#halt</code> <strong>without</strong> releasing the just-granted reservation, leaving the orphan that error case 5 asserts on. Independent of <code>arm-quote-replace-crash</code>; idempotent. Returns <code>ArmedStatus(armedSymbol)</code>.</td>
+</tr>
+<tr>
+<td><strong>GET</strong></td>
+<td><code>/test/fault-injection/post-reservation-status</code></td>
+<td>Returns <code>ArmedStatus(armedSymbol)</code> — the currently armed post-reservation symbol, or <code>null</code> if not armed.</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="health-endpoints-across-services">Health endpoints across services</h2>
+<p>Every service exposes <strong><code>GET /health</code></strong> returning a <code>ServiceHealth</code> record. The kubelet readiness/liveness probes hit this path.</p>
+<table>
+<thead>
+<tr>
+<th>Profile</th>
+<th><code>name</code> field returned</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>exchange</code></td>
+<td><code>"Exchange Service"</code></td>
+</tr>
+<tr>
+<td><code>exposure-reservation</code></td>
+<td><code>"Exposure Reservation Service"</code></td>
+</tr>
+<tr>
+<td><code>trading-state</code></td>
+<td><code>"Trading State Service"</code></td>
+</tr>
+<tr>
+<td><code>external-publisher</code></td>
+<td><code>"External Order Publisher"</code></td>
+</tr>
+</tbody>
+</table>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+    <script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs"; mermaid.initialize({ startOnLoad: true, securityLevel: "strict" });</script>
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Velocity-Trading</a> / <a href="index.html">docs</a> / <span>workflows.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="workflows.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="workflows">Workflows</h1>
+<h2 id="submitting-external-orders">Submitting External Orders</h2>
+<pre class="mermaid">sequenceDiagram
+  participant user as User
+  participant exchange as Exchange Service
+  participant state as Trading State Service
+  user-&gt;&gt;exchange: Submit order
+  alt Order Validation Exception
+    exchange-&gt;&gt;user: Report failure
+  else Order is Valid
+    exchange-&gt;&gt;exchange: Generate fill
+    exchange-&gt;&gt;state: Send fill
+    exchange-&gt;&gt;user: Report success
+  end
+</pre>
+<h3 id="order-submitted-against-an-expired-quote">Order submitted against an expired quote</h3>
+<pre class="mermaid">sequenceDiagram
+  participant user as External Order Publisher
+  participant exchange as Exchange Service
+  user-&gt;&gt;exchange: Submit order (POST /orders)
+  exchange-&gt;&gt;exchange: Acquire per-symbol monitor
+  exchange-&gt;&gt;exchange: Look up active quote
+  exchange-&gt;&gt;exchange: Check now &gt;= expiresAt
+  Note over exchange: Quote has expired (boundary is inclusive)
+  exchange-&gt;&gt;user: Reject: &quot;Quote {symbol} is expired&quot;
+</pre>
+<p><strong>Outcome:</strong> <code>FillOrderDispatcher</code> rejects with <code>OrderValidationException</code> whenever <code>System.currentTimeMillis() &gt;= quote.expiresAt()</code> — equality counts as expired. <code>ExchangeServiceAdvice</code> maps the exception to HTTP 400. The publisher may retry once a fresh quote is published.</p>
+<h3 id="order-quantity-exceeds-remaining-quote-quantity-partial-fill">Order quantity exceeds remaining quote quantity (partial fill)</h3>
+<pre class="mermaid">sequenceDiagram
+  participant user as External Order Publisher
+  participant exchange as Exchange Service
+  participant state as Trading State Service
+  user-&gt;&gt;exchange: Submit order (qty=15)
+  exchange-&gt;&gt;exchange: Active quote has remaining qty=10
+  exchange-&gt;&gt;exchange: Partial fill: adjustedQty = min(15, 10) = 10
+  exchange-&gt;&gt;exchange: Quote remaining qty → 0
+  exchange-&gt;&gt;state: Send fill (qty=10)
+  exchange-&gt;&gt;user: Report success (partial fill)
+</pre>
+<p><strong>Outcome:</strong> The order is partially filled against the remaining quote quantity. The fill reflects only the actually executed quantity. The quote's remaining quantity is decremented accordingly.</p>
+<h3 id="concurrent-orders-on-same-quote">Concurrent orders on same quote</h3>
+<pre class="mermaid">sequenceDiagram
+  participant user1 as Publisher Thread 1
+  participant user2 as Publisher Thread 2
+  participant exchange as Exchange Service
+  participant state as Trading State Service
+  user1-&gt;&gt;exchange: Submit BUY order (qty=8)
+  user2-&gt;&gt;exchange: Submit BUY order (qty=8)
+  Note over exchange: Quote askQuantity = 10
+  Note over exchange: Per-symbol monitor (symbolLocks) serializes both threads
+  exchange-&gt;&gt;exchange: Thread 1 acquires lock for symbol
+  exchange-&gt;&gt;exchange: Thread 1: adjustedQty = min(8, 10) = 8
+  exchange-&gt;&gt;exchange: Thread 1: update quote askQty = 2
+  exchange-&gt;&gt;state: Send fill (qty=8)
+  exchange-&gt;&gt;exchange: Thread 1 releases lock
+  exchange-&gt;&gt;exchange: Thread 2 acquires lock, re-reads askQty = 2
+  exchange-&gt;&gt;exchange: Thread 2: adjustedQty = min(8, 2) = 2
+  exchange-&gt;&gt;exchange: Thread 2: update quote askQty = 0
+  exchange-&gt;&gt;state: Send fill (qty=2)
+</pre>
+<p><strong>Outcome:</strong> <code>FillOrderDispatcher</code> serializes all order handling for a given symbol through a per-symbol <code>synchronized</code> monitor (<code>symbolLocks</code>). The second thread always observes the already-decremented remaining quantity, so its fill is clamped to whatever is left (possibly zero, in which case <code>OrderValidationException("Order could not be filled")</code> is thrown). Over-fills cannot occur.</p>
+<hr>
+<h2 id="updating-quote">Updating Quote</h2>
+<pre class="mermaid">sequenceDiagram
+  participant state as Trading State Service
+  participant maker as Market Maker Node
+  participant reservation as Reservation Service
+  participant exchange as Exchange Service
+  state-&gt;&gt;maker: Send position update
+  maker-&gt;&gt;maker: Generate new quote
+  maker-&gt;&gt;reservation: Update reservation
+  reservation-&gt;&gt;maker: Send actual reservation
+  maker-&gt;&gt;exchange: Send updated quote
+</pre>
+<h3 id="reservation-is-partially-granted">Reservation is partially granted</h3>
+<pre class="mermaid">sequenceDiagram
+  participant state as Trading State Service
+  participant maker as Market Maker Node
+  participant reservation as Exposure Reservation Service
+  participant exchange as Exchange Service
+  state-&gt;&gt;maker: Position update (position = -80)
+  maker-&gt;&gt;maker: Generate quote: bid=10, ask=10&lt;br/&gt;(after ±100 per-symbol clamp: bidMax=180, askMax=20)
+  maker-&gt;&gt;reservation: Request reservation (bid=10, ask=10)
+  reservation-&gt;&gt;reservation: Available ask capacity = 5&lt;br/&gt;(firm-wide ask budget nearly exhausted)
+  reservation-&gt;&gt;maker: Partial grant (grantedBid=10, grantedAsk=5, status=PARTIAL)
+  maker-&gt;&gt;maker: Overwrite quote quantities with granted amounts
+  maker-&gt;&gt;exchange: Publish quote (bid=10, ask=5) via shared Hazelcast map
+</pre>
+<p><strong>Outcome:</strong> Every reservation request carries both sides. When the firm-wide budget on one side is short, the reservation service grants only what is available on that side. <code>ProductionQuoteGenerator</code> always overwrites the proposed <code>bidQuantity</code> / <code>askQuantity</code> with <code>reservation.grantedBidQuantity()</code> / <code>grantedAskQuantity()</code> before saving, so the published quote can never exceed what was granted.</p>
+<h3 id="reservation-denied-entirely">Reservation denied entirely</h3>
+<pre class="mermaid">sequenceDiagram
+  participant state as Trading State Service
+  participant maker as Market Maker Node
+  participant reservation as Exposure Reservation Service
+  state-&gt;&gt;maker: Position update
+  maker-&gt;&gt;maker: Generate quote: bid=10, ask=10
+  maker-&gt;&gt;reservation: Request reservation (bid=10, ask=10)
+  reservation-&gt;&gt;reservation: Atomically release any prior reservation for this symbol
+  reservation-&gt;&gt;reservation: Available bid=0, ask=0 (firm-wide budgets exhausted)
+  reservation-&gt;&gt;maker: Response (grantedBid=0, grantedAsk=0, status=DENIED)
+  maker-&gt;&gt;maker: Overwrite quote quantities with granted amounts (0/0)
+  maker-&gt;&gt;exchange: Publish quote (bid qty=0, ask qty=0) via shared Hazelcast map
+  Note over exchange: Any incoming order will be rejected with&lt;br/&gt;&quot;Order could not be filled&quot; (adjustedQty == 0)
+  Note over maker: Next fill-driven or freshness-tick refresh re-attempts
+</pre>
+<p><strong>Outcome:</strong> <code>ProductionQuoteGenerator</code> does <strong>not</strong> branch on <code>status</code> — it unconditionally writes a quote with the granted quantities (zero on both sides here) to the shared quote map. The prior reservation for this symbol was already released atomically inside <code>createReservation</code>. The exchange still sees an active, unexpired quote, but every incoming order fails the <code>adjustedQty == 0</code> check in <code>FillOrderDispatcher</code> and is rejected with <code>"Order could not be filled"</code>. The MM tries again on the next position update or, in a quiet market, on the next <code>QuoteFreshnessKeeper</code> tick.</p>
+<h3 id="stale-position-update-arrives-after-a-newer-one">Stale position update arrives after a newer one</h3>
+<pre class="mermaid">sequenceDiagram
+  participant state as Trading State Service
+  participant maker as Market Maker Node
+  state-&gt;&gt;maker: Position update (version=5)
+  maker-&gt;&gt;maker: Process and publish quote for version 5
+  state-&gt;&gt;maker: Position update (version=4, delayed/reordered)
+  maker-&gt;&gt;maker: Check: incoming(4) &gt; lastSeen(5)? — no
+  maker-&gt;&gt;maker: Discard update
+  Note over maker: Quote from version 5 remains active
+</pre>
+<p><strong>Outcome:</strong> <code>MarketMaker.newVersion</code> only accepts a snapshot when <code>incoming &gt; prev</code>, so <strong>both older and equal-version snapshots are discarded</strong> — a re-delivery of the same version after a <code>state.stream</code> reconnect will not re-trigger quoting either. This prevents stale or duplicated snapshots from overriding the freshest known position.</p>
+<h3 id="quote-expires-before-it-can-be-refreshed">Quote expires before it can be refreshed</h3>
+<pre class="mermaid">sequenceDiagram
+  participant keeper as QuoteFreshnessKeeper (in MM)
+  participant state as Trading State Service
+  participant generator as ProductionQuoteGenerator
+  participant reservation as Exposure Reservation Service
+  participant exchange as Exchange Service
+  Note over exchange: Active quote TTL = 30s
+  Note over keeper: Periodic tick (quote-refresh-interval-ms, default 10s)
+  keeper-&gt;&gt;keeper: For each assigned symbol, check expiresAt - now &lt; quote-stale-threshold-ms (default 15s)
+  keeper-&gt;&gt;state: Fetch latest position (RSocket &quot;positions.{symbol}&quot;)
+  state-&gt;&gt;keeper: Position (or default with version=-1 if absent)
+  keeper-&gt;&gt;generator: generateQuote(position, lastFill=null)
+  generator-&gt;&gt;reservation: RSocket &quot;reservations&quot; (bid+ask)&lt;br/&gt;(atomically supersedes prior reservation for symbol)
+  reservation-&gt;&gt;generator: ReservationResponse (granted, status)
+  generator-&gt;&gt;exchange: Write reserved quote to shared Hazelcast map
+</pre>
+<p><strong>Outcome:</strong> <code>QuoteFreshnessKeeper</code> polls each MM-owned symbol on a fixed interval and refreshes any quote whose <code>expiresAt - now</code> is under <code>marketmaker.quote-stale-threshold-ms</code> (default 15s) — including quotes already past expiry or missing entirely. It bypasses <code>MarketMaker.handlePosition</code> (so the fill-ordering version tracker isn't polluted) and instead fetches a fresh position from the leader and calls <code>QuoteGenerator.generateQuote</code> directly. The new reservation request <strong>atomically supersedes</strong> the prior one for that symbol — no explicit release call is issued in the non-fault path. The explicit <code>reservations.{symbol}.release</code> route only fires from fault-injection paths (<code>ProductionQuoteGenerator</code> Error Case 10), and fills are netted via <code>apply-fill</code> rather than full release.</p>
+<hr>
+<h2 id="streaming-position-data-updates">Streaming Position Data Updates</h2>
+<p>The <code>trading-state</code> service publishes position updates over two independent transports:</p>
+<ul>
+<li><strong>STOMP over SockJS WebSocket</strong> (<code>/ws</code>) — used by the browser-based Position Display UI (<code>static/index.html</code>). Clients receive an initial snapshot via <code>SUBSCRIBE /app/positions.snapshot</code> and live deltas via <code>SUBSCRIBE /topic/positions</code>.</li>
+<li><strong>RSocket request-stream</strong> on route <code>state.stream</code> (TCP port 7000) — used by <strong>market-maker pods</strong> (<code>PositionTracker.java</code>) to consume the same updates internally.</li>
+</ul>
+<p>Both transports are fed from the same <code>Sinks.Many&lt;StateSnapshot&gt;</code> multicast publisher inside <code>TradingStateService</code>, so all subscribers see identical data.</p>
+<pre class="mermaid">sequenceDiagram
+  participant ui as Position UI (browser)
+  participant mm as Market Maker pod
+  participant state as Trading State Service
+  participant exchange as Exchange Service
+  ui-&gt;&gt;state: SockJS+STOMP connect (/ws), SUBSCRIBE /topic/positions
+  mm-&gt;&gt;state: RSocket request-stream (route state.stream)
+  loop Until disconnect
+    exchange-&gt;&gt;state: Send fill
+    state-&gt;&gt;state: Update position, emit StateSnapshot to multicast sink
+    state-&gt;&gt;ui: STOMP frame on /topic/positions
+    state-&gt;&gt;mm: RSocket onNext(StateSnapshot)
+  end
+</pre>
+<h3 id="ui-connects-but-no-positions-exist-yet">UI connects but no positions exist yet</h3>
+<pre class="mermaid">sequenceDiagram
+  participant ui as Position Display UI
+  participant state as Trading State Service
+  ui-&gt;&gt;state: SockJS+STOMP connect (/ws)
+  ui-&gt;&gt;state: SUBSCRIBE /app/positions.snapshot
+  state-&gt;&gt;state: No positions in repository
+  state-&gt;&gt;ui: Empty initial snapshot (JSON [])
+  ui-&gt;&gt;state: SUBSCRIBE /topic/positions
+  Note over ui: UI shows empty state
+  Note over state: Later, first fill arrives
+  state-&gt;&gt;state: Create first position, emit StateSnapshot
+  state-&gt;&gt;ui: STOMP frame on /topic/positions
+  Note over ui: UI flashes new row
+</pre>
+<p><strong>Outcome:</strong> The UI handles the empty state gracefully and updates dynamically as positions are created.</p>
+<h3 id="multiple-ui-clients-connected-simultaneously">Multiple UI clients connected simultaneously</h3>
+<pre class="mermaid">sequenceDiagram
+  participant ui1 as UI Client 1
+  participant ui2 as UI Client 2
+  participant state as Trading State Service
+  ui1-&gt;&gt;state: SockJS+STOMP connect, SUBSCRIBE /topic/positions
+  ui2-&gt;&gt;state: SockJS+STOMP connect, SUBSCRIBE /topic/positions
+  state-&gt;&gt;ui1: Initial snapshot via /app/positions.snapshot
+  state-&gt;&gt;ui2: Initial snapshot via /app/positions.snapshot
+  Note over state: Fill arrives, position updated
+  state-&gt;&gt;state: Emit StateSnapshot to multicast sink
+  state-&gt;&gt;ui1: STOMP frame on /topic/positions
+  state-&gt;&gt;ui2: STOMP frame on /topic/positions
+</pre>
+<p><strong>Outcome:</strong> The multicast <code>Sinks.Many&lt;StateSnapshot&gt;</code> fans out to every active STOMP subscriber (and every RSocket subscriber on <code>state.stream</code>). All UI clients see consistent, real-time position data.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2025 archive</a> / <a href="../index.html">ClusterCorePlayground</a> / <a href="index.html">storage_interface</a> / <span>test_mark_node_dead.py</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">186 lines · 6.8 KB · <a href="test_mark_node_dead.py">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;
+Test script for verifying the mark_node_dead method in the storage service wrapper.
+This script tests the functionality to mark a node as dead in both TestStorage and EtcdStorage implementations.
+&quot;&quot;&quot;
+
+import os
+import sys
+import json
+import time
+import argparse
+import random
+
+# Add current and parent directory to path
+current_dir = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(current_dir)
+parent_dir = os.path.dirname(current_dir)
+sys.path.append(parent_dir)
+
+from storage_interface.storage_service_wrapper import StorageFactory, StorageService
+from models.resources import Resources
+
+def setup_test_node(storage, node_id):
+    &quot;&quot;&quot;
+    Setup test data for a node in the storage system.
+    Creates metrics, service data, and other information needed for testing mark_node_dead.
+    
+    Args:
+        storage: StorageService instance
+        node_id: ID of the node to set up
+    &quot;&quot;&quot;
+    print(f&quot;\n=== Setting up test data for node {node_id} ===&quot;)
+    
+    # Create node metrics data
+    node_metrics = {
+        &quot;cpu&quot;: 30,
+        &quot;ram&quot;: 4096,
+        &quot;disk&quot;: 100,
+    }
+    
+    # Create node specs
+    node_specs = {
+        &quot;cpu&quot;: 64,
+        &quot;ram&quot;: 16384,
+        &quot;disk&quot;: 1000,
+    }
+    
+    # Set up the node status as &quot;HEALTHY&quot;
+    storage.put(f&quot;/nodes/{node_id}/status&quot;, &quot;HEALTHY&quot;)
+    print(f&quot;Set node status: /nodes/{node_id}/status = HEALTHY&quot;)
+    
+    # Set up node metrics
+    storage.put(f&quot;/nodeMetrics/{node_id}/current_usage&quot;, node_metrics)
+    print(f&quot;Set node metrics: /nodeMetrics/{node_id}/current_usage = {node_metrics}&quot;)
+    
+    # Set up service metrics for the node (simulating 3 services)
+    for i in range(1, 4):
+        service_id = f&quot;service-{i}-{node_id}&quot;
+        service_metrics = {
+            &quot;cpu&quot;: random.randint(5, 25),
+            &quot;ram&quot;: random.randint(128, 1024),
+            &quot;disk&quot;: random.randint(10, 50),
+        }
+        storage.put(f&quot;/serviceMetrics/{node_id}/{service_id}&quot;, service_metrics)
+        print(f&quot;Set service metrics: /serviceMetrics/{node_id}/{service_id} = {service_metrics}&quot;)
+    
+    # Set up last heartbeat timestamp
+    storage.put(f&quot;/nodeMetrics/{node_id}/last_heartbeat&quot;, str(int(time.time() * 1000)))
+    print(f&quot;Set last heartbeat: /nodeMetrics/{node_id}/last_heartbeat = {int(time.time() * 1000)}&quot;)
+    
+    print(&quot;Test data setup complete&quot;)
+    return True
+
+def verify_node_dead(storage, node_id):
+    &quot;&quot;&quot;
+    Verify that a node has been marked as dead properly.
+    
+    Args:
+        storage: StorageService instance
+        node_id: ID of the node to verify
+        
+    Returns:
+        bool: True if node is properly marked as dead, False otherwise
+    &quot;&quot;&quot;
+    print(f&quot;\n=== Verifying node {node_id} is marked as dead ===&quot;)
+    
+    # Check node status
+    node_status = storage.get(f&quot;/nodes/{node_id}/status&quot;)
+    print(f&quot;Node status: {node_status}&quot;)
+    
+    # Check if nodeMetrics are deleted
+    node_metrics = storage.get_prefix(f&quot;/nodeMetrics/{node_id}&quot;)
+    print(f&quot;Node metrics found: {len(node_metrics)} keys&quot;)
+    
+    # Check if serviceMetrics are deleted
+    service_metrics = storage.get_prefix(f&quot;/serviceMetrics/{node_id}&quot;)
+    print(f&quot;Service metrics found: {len(service_metrics)} keys&quot;)
+    
+    # Verify results
+    if node_status == &quot;dead&quot; and len(node_metrics) == 0 and len(service_metrics) == 0:
+        print(&quot;✅ Node successfully marked as dead&quot;)
+        return True
+    else:
+        print(&quot;❌ Failed to properly mark node as dead&quot;)
+        print(f&quot;Status should be &#x27;dead&#x27;, got: {node_status}&quot;)
+        print(f&quot;Node metrics should be empty, found {len(node_metrics)} keys&quot;)
+        print(f&quot;Service metrics should be empty, found {len(service_metrics)} keys&quot;)
+        return False
+
+def test_mark_node_dead(storage_type=&#x27;test&#x27;, etcd_host=&#x27;localhost&#x27;, etcd_port=2379):
+    &quot;&quot;&quot;
+    Test the mark_node_dead method of the StorageService.
+    
+    Args:
+        storage_type (str): The type of storage to test (&#x27;test&#x27; or &#x27;etcd&#x27;)
+        etcd_host (str): The host for etcd connection (only used if storage_type is &#x27;etcd&#x27;)
+        etcd_port (int): The port for etcd connection (only used if storage_type is &#x27;etcd&#x27;)
+    &quot;&quot;&quot;
+    print(f&quot;=== Starting test_mark_node_dead with {storage_type.upper()} storage ===&quot;)
+    
+    # Create a storage instance based on the specified type
+    if storage_type.lower() == &#x27;etcd&#x27;:
+        print(f&quot;Connecting to etcd at {etcd_host}:{etcd_port}...&quot;)
+        storage = StorageFactory.create(&#x27;etcd&#x27;, host=etcd_host, port=etcd_port)
+    else:
+        storage = StorageFactory.create(&#x27;test&#x27;)
+    
+    # Create a unique node ID for testing
+    node_id = f&quot;test-node-{int(time.time())}&quot;
+    print(f&quot;Using test node ID: {node_id}&quot;)
+    
+    # Set up test data for the node
+    setup_result = setup_test_node(storage, node_id)
+    if not setup_result:
+        print(&quot;❌ Failed to set up test data, aborting test&quot;)
+        return False
+    
+    # Call mark_node_dead
+    print(f&quot;\n=== Marking node {node_id} as dead ===&quot;)
+    result = storage.mark_node_dead(node_id)
+    
+    if result:
+        print(&quot;✅ Storage returned success for mark_node_dead operation&quot;)
+    else:
+        print(&quot;❌ Storage returned failure for mark_node_dead operation&quot;)
+        return False
+    
+    # Verify the node was properly marked as dead
+    verification_result = verify_node_dead(storage, node_id)
+    
+    # Clean up test data if using etcd (to avoid cluttering the real database)
+    if storage_type.lower() == &#x27;etcd&#x27;:
+        print(f&quot;\n=== Cleaning up test data ===&quot;)
+        storage.delete(f&quot;/nodes/{node_id}/status&quot;)
+        print(&quot;Cleanup completed&quot;)
+    
+    if verification_result:
+        print(&quot;\n=== Test completed successfully ===&quot;)
+        return True
+    else:
+        print(&quot;\n=== Test failed ===&quot;)
+        return False
+
+if __name__ == &quot;__main__&quot;:
+    parser = argparse.ArgumentParser(description=&#x27;Test the storage service mark_node_dead method&#x27;)
+    parser.add_argument(&#x27;--storage&#x27;, choices=[&#x27;test&#x27;, &#x27;etcd&#x27;], default=&#x27;test&#x27;, 
+                        help=&#x27;Storage type to test (test or etcd)&#x27;)
+    parser.add_argument(&#x27;--host&#x27;, default=&#x27;localhost&#x27;, 
+                        help=&#x27;Etcd host (only used with --storage=etcd)&#x27;)
+    parser.add_argument(&#x27;--port&#x27;, type=int, default=2379, 
+                        help=&#x27;Etcd port (only used with --storage=etcd)&#x27;)
+    
+    args = parser.parse_args()
+    
+    # Run test with specified storage
+    test_result = test_mark_node_dead(args.storage, args.host, args.port)
+    
+    # If testing both storage types is requested
+    if args.storage == &#x27;test&#x27; and test_result:
+        answer = input(&quot;\nDo you want to test EtcdStorage as well? (y/n): &quot;)
+        if answer.lower() == &#x27;y&#x27;:
+            test_mark_node_dead(&#x27;etcd&#x27;, args.host, args.port)
+    elif args.storage == &#x27;etcd&#x27; and test_result:
+        answer = input(&quot;\nDo you want to test TestStorage as well? (y/n): &quot;)
+        if answer.lower() == &#x27;y&#x27;:
+            test_mark_node_dead(&#x27;test&#x27;)</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

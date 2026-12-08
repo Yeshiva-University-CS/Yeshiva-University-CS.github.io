@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2026 archive</a> / <a href="index.html">Video-Streaming</a> / <span>docker_compose.swarm.external.yaml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">325 lines · 10.7 KB · <a href="docker_compose.swarm.external.yaml">View raw file</a></p>
+            <pre class="code-view"><code>version: &#x27;3.8&#x27;
+services:
+  upload-service:
+    image: video-streaming-app:latest
+    environment:
+        PG_URL: ${PG_URL}
+        PG_USER: ${PG_USER}
+        PG_PASSWORD: ${PG_PASSWORD}
+        MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+        MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+        MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+        MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME}
+        MINIO_REGION: ${MINIO_REGION}
+        RABBITMQ_HOST: ${RABBITMQ_HOST}
+        RABBITMQ_PORT: ${RABBITMQ_PORT}
+        RABBITMQ_USER: ${RABBITMQ_USER}
+        RABBITMQ_PASS: ${RABBITMQ_PASS}
+        RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+        RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE}
+        RABBITMQ_STATUS_QUEUE: ${RABBITMQ_STATUS_QUEUE}
+        RABBITMQ_STATUS_BINDING: ${RABBITMQ_STATUS_BINDING}
+        RABBITMQ_TASK_QUEUE: ${RABBITMQ_TASK_QUEUE}
+        RABBITMQ_TASK_BINDING: ${RABBITMQ_TASK_BINDING}
+        SERVICE_MODE: upload
+        STATUS_PORT: ${STATUS_PORT}
+    command:
+      - /bin/sh
+      - -c
+      - |
+          python3 - &lt;&lt;&#x27;PY&#x27;
+          import os, socket, time
+          host = os.environ[&quot;RABBITMQ_HOST&quot;]
+          port = int(os.environ[&quot;RABBITMQ_PORT&quot;])
+          deadline = time.time() + 120
+          while time.time() &lt; deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print(&quot;rabbitmq ready&quot;)
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit(&quot;rabbitmq not reachable&quot;)
+          PY
+          python3 - &lt;&lt;&#x27;PY&#x27;
+          import os, socket, time
+          from urllib.parse import urlparse
+          jdbc_url = os.environ[&quot;PG_URL&quot;]
+          parsed = urlparse(jdbc_url[5:] if jdbc_url.startswith(&quot;jdbc:&quot;) else jdbc_url)
+          host = parsed.hostname
+          port = parsed.port or 5432
+          deadline = time.time() + 120
+          while time.time() &lt; deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print(&quot;postgres ready&quot;)
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit(&quot;postgres not reachable&quot;)
+          PY
+          exec java -jar /app/upload-service.jar
+    healthcheck:
+      test:
+        [
+          &quot;CMD-SHELL&quot;,
+          &quot;python3 -c \&quot;import urllib.request; urllib.request.urlopen(&#x27;http://localhost:8080/health&#x27;, timeout=2)\&quot; || exit 1&quot;
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    ports:
+      - &quot;8080:8080&quot;
+    deploy:
+      replicas: 3
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+      update_config:
+        order: start-first
+      rollback_config:
+        order: start-first
+
+  status-service:
+    image: video-streaming-app:latest
+    environment:
+        PG_URL: ${PG_URL}
+        PG_USER: ${PG_USER}
+        PG_PASSWORD: ${PG_PASSWORD}
+        MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+        MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+        MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+        MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME}
+        MINIO_REGION: ${MINIO_REGION}
+        RABBITMQ_HOST: ${RABBITMQ_HOST}
+        RABBITMQ_PORT: ${RABBITMQ_PORT}
+        RABBITMQ_USER: ${RABBITMQ_USER}
+        RABBITMQ_PASS: ${RABBITMQ_PASS}
+        RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+        RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE}
+        RABBITMQ_STATUS_QUEUE: ${RABBITMQ_STATUS_QUEUE}
+        RABBITMQ_STATUS_BINDING: ${RABBITMQ_STATUS_BINDING}
+        RABBITMQ_TASK_QUEUE: ${RABBITMQ_TASK_QUEUE}
+        RABBITMQ_TASK_BINDING: ${RABBITMQ_TASK_BINDING}
+        SERVICE_MODE: status
+        STATUS_PORT: ${STATUS_PORT}
+    command:
+      - /bin/sh
+      - -c
+      - |
+          python3 - &lt;&lt;&#x27;PY&#x27;
+          import os, socket, time
+          host = os.environ[&quot;RABBITMQ_HOST&quot;]
+          port = int(os.environ[&quot;RABBITMQ_PORT&quot;])
+          deadline = time.time() + 120
+          while time.time() &lt; deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print(&quot;rabbitmq ready&quot;)
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit(&quot;rabbitmq not reachable&quot;)
+          PY
+          python3 - &lt;&lt;&#x27;PY&#x27;
+          import os, socket, time
+          from urllib.parse import urlparse
+          jdbc_url = os.environ[&quot;PG_URL&quot;]
+          parsed = urlparse(jdbc_url[5:] if jdbc_url.startswith(&quot;jdbc:&quot;) else jdbc_url)
+          host = parsed.hostname
+          port = parsed.port or 5432
+          deadline = time.time() + 120
+          while time.time() &lt; deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print(&quot;postgres ready&quot;)
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit(&quot;postgres not reachable&quot;)
+          PY
+          exec java -jar /app/upload-service.jar
+    ports:
+      - &quot;8081:8081&quot;
+    deploy:
+      replicas: 3
+
+  streaming-service:
+    image: video-streaming-app:latest
+    environment:
+      PG_URL: ${PG_URL}
+      PG_USER: ${PG_USER}
+      PG_PASSWORD: ${PG_PASSWORD}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME}
+      MINIO_REGION: ${MINIO_REGION}
+      STREAMING_PORT: ${STREAMING_PORT}
+    command:
+      - /bin/sh
+      - -c
+      - |
+          python3 - &lt;&lt;&#x27;PY&#x27;
+          import os, socket, time
+          from urllib.parse import urlparse
+          jdbc_url = os.environ[&quot;PG_URL&quot;]
+          parsed = urlparse(jdbc_url[5:] if jdbc_url.startswith(&quot;jdbc:&quot;) else jdbc_url)
+          host = parsed.hostname
+          port = parsed.port or 5432
+          deadline = time.time() + 120
+          while time.time() &lt; deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print(&quot;postgres ready&quot;)
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit(&quot;postgres not reachable&quot;)
+          PY
+          python3 - &lt;&lt;&#x27;PY&#x27;
+          import os, socket, time
+          from urllib.parse import urlparse
+          endpoint = os.environ[&quot;MINIO_ENDPOINT&quot;]
+          parsed = urlparse(endpoint)
+          host = parsed.hostname
+          port = parsed.port or (443 if parsed.scheme == &quot;https&quot; else 9000)
+          deadline = time.time() + 120
+          while time.time() &lt; deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print(&quot;minio ready&quot;)
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit(&quot;minio not reachable&quot;)
+          PY
+          exec java -jar /app/streaming-service.jar
+    ports:
+      - &quot;8083:8083&quot;
+    deploy:
+      replicas: 3
+
+  processing-service:
+    image: video-streaming-app:latest
+    environment:
+      PG_URL: ${PG_URL}
+      PG_USER: ${PG_USER}
+      PG_PASSWORD: ${PG_PASSWORD}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME}
+      MINIO_REGION: ${MINIO_REGION}
+      RABBITMQ_HOST: ${RABBITMQ_HOST}
+      RABBITMQ_PORT: ${RABBITMQ_PORT}
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASS: ${RABBITMQ_PASS}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE}
+      RABBITMQ_STATUS_QUEUE: ${RABBITMQ_STATUS_QUEUE_PROCESSING}
+      RABBITMQ_STATUS_BINDING: ${RABBITMQ_STATUS_BINDING}
+      RABBITMQ_TASK_QUEUE: ${RABBITMQ_TASK_QUEUE}
+      RABBITMQ_TASK_BINDING: ${RABBITMQ_TASK_BINDING}
+      SERVICE_MODE: processing
+      PROCESSING_PORT: ${PROCESSING_PORT}
+    command:
+      - /bin/sh
+      - -c
+      - |
+          python3 - &lt;&lt;&#x27;PY&#x27;
+          import os, socket, time
+          host = os.environ[&quot;RABBITMQ_HOST&quot;]
+          port = int(os.environ[&quot;RABBITMQ_PORT&quot;])
+          deadline = time.time() + 120
+          while time.time() &lt; deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print(&quot;rabbitmq ready&quot;)
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit(&quot;rabbitmq not reachable&quot;)
+          PY
+          python3 - &lt;&lt;&#x27;PY&#x27;
+          import os, socket, time
+          from urllib.parse import urlparse
+          endpoint = os.environ[&quot;MINIO_ENDPOINT&quot;]
+          parsed = urlparse(endpoint)
+          host = parsed.hostname
+          port = parsed.port or (443 if parsed.scheme == &quot;https&quot; else 9000)
+          deadline = time.time() + 120
+          while time.time() &lt; deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print(&quot;minio ready&quot;)
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit(&quot;minio not reachable&quot;)
+          PY
+          exec java -jar /app/processing-service.jar
+    ports:
+      - &quot;8082:8082&quot;
+    deploy:
+      replicas: 3
+
+  node-watcher:
+    image: video-streaming-app:latest
+    environment:
+      PG_USER: ${PG_USER}
+      PG_PASSWORD: ${PG_PASSWORD}
+      PG_DB: ${PG_DB}
+      PG_URL: ${PG_URL}
+      RABBITMQ_HOST: ${RABBITMQ_HOST}
+      RABBITMQ_PORT: ${RABBITMQ_PORT}
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASS: ${RABBITMQ_PASS}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE}
+      WATCH_CONTAINER_NAME_PREFIX: ${WATCH_CONTAINER_NAME_PREFIX}
+      FAILURE_REASON: ${FAILURE_REASON}
+      UPDATE_DB_STATUS: ${UPDATE_DB_STATUS}
+      PYTHONUNBUFFERED: ${PYTHONUNBUFFERED}
+      DEBUG_EVENTS: ${DEBUG_EVENTS}
+      DEDUP_WINDOW_SECONDS: ${DEDUP_WINDOW_SECONDS}
+    command:
+      - /bin/sh
+      - -c
+      - |
+          python3 - &lt;&lt;&#x27;PY&#x27;
+          import os, socket, time
+          host = os.environ[&quot;RABBITMQ_HOST&quot;]
+          port = int(os.environ[&quot;RABBITMQ_PORT&quot;])
+          deadline = time.time() + 120
+          while time.time() &lt; deadline:
+              try:
+                  with socket.create_connection((host, port), timeout=2):
+                      print(&quot;rabbitmq ready&quot;)
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit(&quot;rabbitmq not reachable&quot;)
+          PY
+          python3 /app/node-watcher/watcher.py
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    deploy:
+      mode: global
+
+networks:
+  default:
+    external: true
+    name: video_default
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

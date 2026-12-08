@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">edu</a> / <a href="../../index.html">yu</a> / <a href="../index.html">velocitytrading</a> / <a href="index.html">exchange</a> / <span>ExchangeServiceTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">143 lines · 5.0 KB · <a href="ExchangeServiceTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.exchange;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.yu.velocitytrading.memory.Repository;
+import edu.yu.velocitytrading.model.*;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/**
+ * HTTP-layer tests for ExchangeService.
+ *
+ * Verifies:
+ *   - GET  /health returns service info
+ *   - GET  /quotes/{symbol} returns quote or 404
+ *   - PUT  /quotes/{symbol} stores a quote
+ *   - POST /orders delegates to OrderDispatcher
+ *   - POST /orders returns 400 on validation failure
+ *   - POST /orders returns 404 on missing quote
+ */
+@WebMvcTest(ExchangeService.class)
+@ActiveProfiles(&quot;exchange&quot;)
+class ExchangeServiceTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @MockitoBean
+    private Repository&lt;String, Quote&gt; quoteRepository;
+
+    @MockitoBean
+    private OrderDispatcher orderDispatcher;
+
+    @MockitoBean
+private ReservationRequester reservationRequester;
+
+    // Health
+
+    @Test
+    void healthEndpointReturnsOk() throws Exception {
+        mockMvc.perform(get(&quot;/health&quot;))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.status&quot;).value(true))
+                .andExpect(jsonPath(&quot;$.name&quot;).value(&quot;Exchange Service&quot;));
+    }
+
+    // GET /quotes/{symbol}
+
+    @Test
+    void getQuoteReturnsQuoteWhenExists() throws Exception {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10);
+        when(quoteRepository.get(&quot;AAPL&quot;)).thenReturn(Optional.of(quote));
+
+        mockMvc.perform(get(&quot;/quotes/AAPL&quot;))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(&quot;$.symbol&quot;).value(&quot;AAPL&quot;))
+                .andExpect(jsonPath(&quot;$.bidPrice&quot;).value(99.0))
+                .andExpect(jsonPath(&quot;$.askPrice&quot;).value(101.0))
+                .andExpect(jsonPath(&quot;$.bidQuantity&quot;).value(10))
+                .andExpect(jsonPath(&quot;$.askQuantity&quot;).value(10));
+    }
+
+    @Test
+    void getQuoteReturns404WhenMissing() throws Exception {
+        when(quoteRepository.get(&quot;NOPE&quot;)).thenReturn(Optional.empty());
+
+        mockMvc.perform(get(&quot;/quotes/NOPE&quot;))
+                .andExpect(status().isNotFound());
+    }
+
+    // PUT /quotes/{symbol}
+
+    @Test
+    void putQuoteStoresQuote() throws Exception {
+        Quote quote = makeQuote(&quot;AAPL&quot;, 99.0, 10, 101.0, 10);
+
+        mockMvc.perform(put(&quot;/quotes/AAPL&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(quote)))
+                .andExpect(status().isOk());
+
+        verify(quoteRepository).put(any(Quote.class));
+    }
+
+    // POST /orders
+
+    @Test
+    void submitOrderDelegatesToDispatcher() throws Exception {
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 101.0, Side.BUY);
+
+        mockMvc.perform(post(&quot;/orders&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(order)))
+                .andExpect(status().isOk());
+
+        verify(orderDispatcher).dispatchOrder(any(ExternalOrder.class));
+    }
+
+    @Test
+    void submitOrderReturns400WhenValidationFails() throws Exception {
+        doThrow(new OrderValidationException(&quot;bad order&quot;))
+                .when(orderDispatcher).dispatchOrder(any());
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;AAPL&quot;, 5, 101.0, Side.BUY);
+
+        mockMvc.perform(post(&quot;/orders&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(order)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void submitOrderReturns404WhenQuoteMissing() throws Exception {
+        doThrow(new QuoteNotFoundException(&quot;NOPE&quot;))
+                .when(orderDispatcher).dispatchOrder(any());
+
+        ExternalOrder order = new ExternalOrder(UUID.randomUUID(), &quot;NOPE&quot;, 5, 101.0, Side.BUY);
+
+        mockMvc.perform(post(&quot;/orders&quot;)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(order)))
+                .andExpect(status().isNotFound());
+    }
+
+    private Quote makeQuote(String symbol, double bid, int bidQty, double ask, int askQty) {
+        return new Quote(symbol, bid, bidQty, ask, askQty, UUID.randomUUID(),
+                System.currentTimeMillis() + 30_000);
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../main.js"></script>
+</body>
+
+</html>

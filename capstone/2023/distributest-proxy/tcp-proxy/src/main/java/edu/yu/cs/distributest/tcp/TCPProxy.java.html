@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>distributest-proxy · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository YCCS-DS-Capstone-Group-A/distributest-proxy from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="distributest-proxy · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository YCCS-DS-Capstone-Group-A/distributest-proxy from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../../index.html">distributest-proxy</a> / <a href="../../../../../../../../index.html">tcp-proxy</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">cs</a> / <a href="../index.html">distributest</a> / <a href="index.html">tcp</a> / <span>TCPProxy.java</span></p>
+            <p class="archive-notice">Archived copy of <code>YCCS-DS-Capstone-Group-A/distributest-proxy</code>, commit <code>1377a54b2d6f</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">121 lines · 4.3 KB · <a href="TCPProxy.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.cs.distributest.tcp;
+
+import edu.yu.cs.distributest.api.DTInetMessage;
+import edu.yu.cs.distributest.api.DTMessage;
+import edu.yu.cs.distributest.api.Destination;
+import edu.yu.cs.distributest.api.InetDestination;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.util.concurrent.Executor;
+import java.util.*;
+
+import static java.util.Map.entry;
+
+public class TCPProxy {
+    private static final Logger logger = LogManager.getLogger(TCPProxy.class);
+    private final int myPort;
+
+    private final String otherHost;
+    private final int otherPort;
+
+    private final Executor executor;
+
+    private Map&lt;Destination, InetSocketAddress&gt; proxies = Map.ofEntries(
+
+            entry(new InetDestination(&quot;server&quot;, 9000),
+                    new InetSocketAddress(&quot;server&quot;, 9090)),
+
+            entry(new InetDestination(&quot;client&quot;, 9000),
+                    new InetSocketAddress(&quot;client&quot;, 9090)),
+
+            entry(new InetDestination(&quot;server&quot;, 9090),
+                    new InetSocketAddress(&quot;server&quot;, 9000)),
+
+            entry(new InetDestination(&quot;client&quot;, 9090),
+                    new InetSocketAddress(&quot;client&quot;, 9000))
+    );
+
+
+    public TCPProxy(int myPort, String otherHost, int otherPort, Executor executor) {
+        this.myPort = myPort;
+        this.otherHost = otherHost;
+        this.otherPort = otherPort;
+        this.executor = executor;
+    }
+
+
+    public void listen(){
+        // start the proxy
+        try(ServerSocket serverSocket = new ServerSocket(this.myPort)){
+            logger.info(&quot;TCP Proxy listening...&quot;);
+            while(true) {
+                // intercept both incoming and outgoing connection
+                Socket client = serverSocket.accept();
+                try {
+                    InputStream in = client.getInputStream();
+                    OutputStream out = client.getOutputStream();
+
+                    logger.info(&quot;Received Connection From: {}&quot;, client);
+
+                    // get the size of message
+                    byte[] lenBytes = in.readNBytes(4);
+                    ByteBuffer buffer = ByteBuffer.wrap(lenBytes);
+                    int len = buffer.getInt();
+
+                    // get message
+                    byte[] response = new byte[len];
+                    in.read(response);
+                    DTMessage msg = new DTInetMessage(response);
+                    logger.info(&quot;Intercepted Payload: {}&quot;, msg);
+
+                    Destination dst = msg.getDestination();
+
+                    InetSocketAddress target = new InetSocketAddress(dst.getHost(), dst.getPort()); //proxies.get(dst);
+
+                    logger.info(&quot;Target: resolve={}, host={}, port={}&quot;,
+                            target.isUnresolved(), target.getHostName(), target.getPort());
+
+                    // connect to other server
+                    Socket otherServer = new Socket(target.getHostName(), target.getPort());
+                    logger.debug(&quot;Connected to target {}&quot;, otherServer);
+
+                    InputStream otherIn = otherServer.getInputStream();
+                    OutputStream otherOut = otherServer.getOutputStream();
+
+                    otherOut.write(msg.getNetworkPayload());
+                    logger.debug(&quot;Send message to target&quot;);
+
+                    byte[] otherLenBytes = otherIn.readNBytes(4);
+                    ByteBuffer otherBuffer = ByteBuffer.wrap(otherLenBytes);
+                    int otherLen = otherBuffer.getInt();
+
+                    byte[] otherResponse = new byte[otherLen];
+                    otherIn.read(otherResponse);
+                    DTMessage otherMsg = new DTInetMessage(response);
+                    logger.info(&quot;Intercepted Payload Response: {}&quot;, otherMsg);
+
+                    // write other server response back to client
+                    out.write(otherMsg.getNetworkPayload());
+
+                    in.close();
+                    out.close();
+                    client.close();
+                }catch (IOException e){
+                    throw new RuntimeException(e);
+                }
+            }
+
+        }catch (IOException e){
+            logger.warn(&quot;Could not connect to proxy&#x27;s port&quot;);
+            throw new RuntimeException(e);
+        }
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

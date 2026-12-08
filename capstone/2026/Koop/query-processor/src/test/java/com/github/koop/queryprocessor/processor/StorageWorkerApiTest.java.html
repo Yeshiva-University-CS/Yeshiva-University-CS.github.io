@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Koop · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Koop · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Koop from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Koop</a> / <a href="../../../../../../../../index.html">query-processor</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">github</a> / <a href="../../index.html">koop</a> / <a href="../index.html">queryprocessor</a> / <a href="index.html">processor</a> / <span>StorageWorkerApiTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Koop" target="_blank" rel="noopener">S26-Distributed-Capstone/Koop</a>, commit <code>9f373ee4ab48</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">1249 lines · 55.3 KB · <a href="StorageWorkerApiTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.github.koop.queryprocessor.processor;
+
+import com.github.koop.common.messages.Message;
+import com.github.koop.common.messages.Message.FileCommitMessage;
+import com.github.koop.common.pubsub.CommitTopics;
+import com.github.koop.common.pubsub.MemoryPubSub;
+import com.github.koop.common.pubsub.PubSubClient;
+import com.github.koop.common.metadata.MemoryFetcher;
+import com.github.koop.common.metadata.MetadataClient;
+import com.github.koop.common.metadata.PartitionSpreadConfiguration;
+import com.github.koop.common.metadata.PartitionSpreadConfiguration.PartitionSpread;
+import com.github.koop.common.metadata.ErasureSetConfiguration;
+import com.github.koop.common.metadata.ErasureSetConfiguration.Machine;
+import com.github.koop.common.metadata.ErasureSetConfiguration.ErasureSet;
+
+import org.junit.jupiter.api.*;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.net.InetSocketAddress;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Integration and unit tests for the StorageWorker&#x27;s core 2-phase commit and retrieval logic.
+ * These tests utilize an in-memory PubSub system and a fake storage node server array
+ * to simulate distributed network behavior, quorum calculations, and erasure coding.
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+public class StorageWorkerApiTest {
+
+    // Big enough to span multiple stripes (stripe = K * 1MB = 6MB).
+    private static final int DATA_SIZE = 15 * 1024 * 1024;
+
+    private List&lt;AckingFakeStorageNodeServer&gt; nodes;
+    private StorageWorker worker;
+    private StorageWorker liveWorker;
+    private MemoryFetcher memoryFetcher;
+    private NodeHealthTracker healthTracker;
+
+    // -------------------------------------------------------------------------
+    // Setup / teardown
+    // -------------------------------------------------------------------------
+
+    /**
+     * Initializes the fake distributed cluster. Sets up the mock storage nodes,
+     * injects the cluster configuration into the MetadataClient, and boots the StorageWorkers.
+     */
+    @BeforeAll
+    void setup() throws Exception {
+        PubSubClient sharedPubSub = new PubSubClient(new MemoryPubSub());
+        sharedPubSub.start();
+
+        nodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) nodes.add(new AckingFakeStorageNodeServer(sharedPubSub));
+
+        List&lt;InetSocketAddress&gt; set = nodes.stream()
+                .map(AckingFakeStorageNodeServer::address).toList();
+
+        memoryFetcher = new MemoryFetcher();
+        MetadataClient metadataClient = new MetadataClient(memoryFetcher);
+        metadataClient.start();
+        memoryFetcher.update(buildErasureSetConfiguration(set, set, set));
+        memoryFetcher.update(buildPartitionSpreadConfiguration());
+
+        healthTracker = new NodeHealthTracker();
+        CommitCoordinator coordinator = new CommitCoordinator(sharedPubSub, 0);
+        worker = new StorageWorker(metadataClient, coordinator, healthTracker);
+
+        liveWorker = new StorageWorker(metadataClient, new CommitCoordinator(sharedPubSub, 0), healthTracker);
+    }
+
+    /**
+     * Clears internal state (like ACK counts) on the fake nodes before each test.
+     */
+    @BeforeEach
+    void resetNodes() {
+        for (AckingFakeStorageNodeServer n : nodes) n.reset();
+        healthTracker.clear();
+        // Restore original routing in case a prior test mutated memoryFetcher
+        // (e.g. liveConfigUpdate_*). Without this, the shared worker&#x27;s routing
+        // may point at closed fakes from a previous test.
+        List&lt;InetSocketAddress&gt; originalSet = nodes.stream()
+                .map(AckingFakeStorageNodeServer::address).toList();
+        memoryFetcher.update(buildErasureSetConfiguration(originalSet, originalSet, originalSet));
+        memoryFetcher.update(buildPartitionSpreadConfiguration());
+    }
+
+    /**
+     * Gracefully shuts down the workers and fake nodes after all tests complete.
+     */
+    @AfterAll
+    void teardown() throws Exception {
+        worker.shutdown();
+        liveWorker.shutdown();
+        for (AckingFakeStorageNodeServer n : nodes) n.close();
+    }
+
+    // -------------------------------------------------------------------------
+    // Existing round-trip tests
+    // -------------------------------------------------------------------------
+
+    /**
+     * Verifies that a file can be successfully uploaded (PUT) and downloaded (GET) 
+     * without data corruption.
+     */
+    @Test
+    void putThenGet_roundTrip() throws Exception {
+        byte[] data = randomBytes(DATA_SIZE);
+
+        boolean ok = worker.put(UUID.randomUUID(), &quot;b&quot;, &quot;fileA&quot;, data.length,
+                new ByteArrayInputStream(data));
+        assertTrue(ok, &quot;put should succeed&quot;);
+
+        StorageWorker.RetrievedObject obj = worker.get(UUID.randomUUID(), &quot;b&quot;, &quot;fileA&quot;);
+        assertNotNull(obj);
+        try (InputStream in = obj.stream()) {
+            assertArrayEquals(data, in.readAllBytes());
+        }
+    }
+
+    /**
+     * Verifies that the erasure coder can successfully reconstruct a file even when
+     * 3 out of 9 storage nodes are offline.
+     */
+    @Test
+    void get_withThreeNodeFailures_stillWorks() throws Exception {
+        byte[] data = randomBytes(DATA_SIZE);
+        assertTrue(worker.put(UUID.randomUUID(), &quot;b&quot;, &quot;fileB&quot;, data.length,
+                new ByteArrayInputStream(data)));
+
+        nodes.get(0).setEnabled(false);
+        nodes.get(1).setEnabled(false);
+        nodes.get(2).setEnabled(false);
+
+        StorageWorker.RetrievedObject obj = worker.get(UUID.randomUUID(), &quot;b&quot;, &quot;fileB&quot;);
+        assertNotNull(obj);
+        try (InputStream in = obj.stream()) {
+            assertArrayEquals(data, in.readAllBytes());
+        }
+    }
+
+    /**
+     * Verifies that the erasure coder fails to reconstruct a file (as mathematically expected)
+     * when 4 out of 9 storage nodes are offline (exceeding the parity tolerance).
+     */
+    @Test
+    void get_withFourNodeFailures_fails() throws Exception {
+        byte[] data = randomBytes(DATA_SIZE);
+        assertTrue(worker.put(UUID.randomUUID(), &quot;b&quot;, &quot;fileC&quot;, data.length,
+                new ByteArrayInputStream(data)));
+
+        nodes.get(0).setEnabled(false);
+        nodes.get(1).setEnabled(false);
+        nodes.get(2).setEnabled(false);
+        nodes.get(3).setEnabled(false);
+
+        byte[] got = new byte[0];
+        StorageWorker.RetrievedObject obj = worker.get(UUID.randomUUID(), &quot;b&quot;, &quot;fileC&quot;);
+        if (obj != null) {
+            try (InputStream in = obj.stream()) {
+                got = in.readAllBytes();
+            }
+        }
+
+        assertNotEquals(data.length, got.length,
+                &quot;should not reconstruct full object under 4 failures&quot;);
+        if (got.length == data.length) {
+            assertFalse(Arrays.equals(data, got),
+                    &quot;if full length returned, content must not match&quot;);
+        }
+    }
+
+    /**
+     * Validates that the StorageWorker respects dynamic updates pushed via the MetadataClient
+     * and correctly routes requests to new nodes when the cluster topology changes.
+     */
+    @Test
+    void liveConfigUpdate_newNodesUsedOnNextRequest() throws Exception {
+        PubSubClient sharedPubSub = new PubSubClient(new MemoryPubSub());
+        sharedPubSub.start();
+
+        List&lt;AckingFakeStorageNodeServer&gt; newNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) newNodes.add(new AckingFakeStorageNodeServer(sharedPubSub));
+
+        try {
+            List&lt;InetSocketAddress&gt; newSet = newNodes.stream()
+                    .map(AckingFakeStorageNodeServer::address).toList();
+
+            memoryFetcher.update(buildErasureSetConfiguration(newSet, newSet, newSet));
+            memoryFetcher.update(buildPartitionSpreadConfiguration());
+
+            MemoryFetcher freshFetcher = new MemoryFetcher();
+            MetadataClient freshMetadata = new MetadataClient(freshFetcher);
+            CommitCoordinator freshCoordinator = new CommitCoordinator(sharedPubSub, 0);
+            StorageWorker freshLiveWorker = new StorageWorker(freshMetadata, freshCoordinator);
+
+            freshMetadata.start();
+            freshFetcher.update(buildErasureSetConfiguration(newSet, newSet, newSet));
+            freshFetcher.update(buildPartitionSpreadConfiguration());
+
+            byte[] data = randomBytes(DATA_SIZE);
+            assertTrue(freshLiveWorker.put(UUID.randomUUID(), &quot;b&quot;, &quot;fileD&quot;, data.length,
+                    new ByteArrayInputStream(data)), &quot;put to updated nodes should succeed&quot;);
+
+            StorageWorker.RetrievedObject obj = freshLiveWorker.get(UUID.randomUUID(), &quot;b&quot;, &quot;fileD&quot;);
+            assertNotNull(obj);
+            try (InputStream in = obj.stream()) {
+                assertArrayEquals(data, in.readAllBytes(),
+                        &quot;should read back from updated nodes&quot;);
+            }
+            freshLiveWorker.shutdown();
+        } finally {
+            for (AckingFakeStorageNodeServer n : newNodes) n.close();
+        }
+    }
+
+    /**
+     * Checks the standard production initialization path to ensure proper instantiation
+     * and full round-trip capabilities (PUT, GET, DELETE).
+     */
+    @Test
+    void productionConstructor_putGetDelete_roundTrip() throws Exception {
+        PubSubClient sharedPubSub = new PubSubClient(new MemoryPubSub());
+        sharedPubSub.start();
+
+        List&lt;AckingFakeStorageNodeServer&gt; prodNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) prodNodes.add(new AckingFakeStorageNodeServer(sharedPubSub));
+
+        try {
+            List&lt;InetSocketAddress&gt; set = prodNodes.stream()
+                    .map(AckingFakeStorageNodeServer::address).toList();
+
+            MetadataClient client = createConfiguredClient(set);
+            CommitCoordinator coordinator = new CommitCoordinator(sharedPubSub, 0);
+            StorageWorker prodWorker = new StorageWorker(client, coordinator);
+
+            byte[] data = randomBytes(DATA_SIZE);
+
+            assertTrue(prodWorker.put(UUID.randomUUID(), &quot;prod&quot;, &quot;fileP&quot;, data.length,
+                            new ByteArrayInputStream(data)),
+                    &quot;production constructor: put should succeed&quot;);
+
+            StorageWorker.RetrievedObject obj = prodWorker.get(UUID.randomUUID(), &quot;prod&quot;, &quot;fileP&quot;);
+            assertNotNull(obj);
+            try (InputStream in = obj.stream()) {
+                assertArrayEquals(data, in.readAllBytes(),
+                        &quot;production constructor: round-trip data must match&quot;);
+            }
+
+            assertTrue(prodWorker.delete(UUID.randomUUID(), &quot;prod&quot;, &quot;fileP&quot;),
+                    &quot;production constructor: delete should succeed&quot;);
+
+            StorageWorker.RetrievedObject afterDelete = prodWorker.get(UUID.randomUUID(), &quot;prod&quot;, &quot;fileP&quot;);
+            assertNull(afterDelete, &quot;production constructor: get should return null after delete&quot;);
+
+            prodWorker.shutdown();
+        } finally {
+            for (AckingFakeStorageNodeServer n : prodNodes) n.close();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Commit-protocol tests
+    // -------------------------------------------------------------------------
+
+    /**
+     * Ensures that the Phase 2 commit broadcasts the FileCommitMessage to the correct
+     * partition-specific Kafka topic.
+     */
+    @Test
+    void commitPublishedToPartitionTopic() throws Exception {
+        PubSubClient spy = new PubSubClient(new MemoryPubSub());
+        spy.start();
+
+        List&lt;AckingFakeStorageNodeServer&gt; spyNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) spyNodes.add(new AckingFakeStorageNodeServer(spy));
+
+        List&lt;InetSocketAddress&gt; set = spyNodes.stream()
+                .map(AckingFakeStorageNodeServer::address).toList();
+
+        CopyOnWriteArrayList&lt;String&gt; receivedTopics = new CopyOnWriteArrayList&lt;&gt;();
+        CopyOnWriteArrayList&lt;Message&gt; receivedMessages = new CopyOnWriteArrayList&lt;&gt;();
+
+        for (int p = 0; p &lt; 6; p++) {
+            String topic = CommitTopics.forPartition(p);
+            spy.sub(topic, (t, offset, bytes) -&gt; {
+                receivedTopics.add(t);
+                receivedMessages.add(Message.deserializeMessage(bytes));
+            });
+        }
+
+        MetadataClient client = createConfiguredClient(set);
+        CommitCoordinator coordinator = new CommitCoordinator(spy, 0);
+        StorageWorker spyWorker = new StorageWorker(client, coordinator);
+
+        try {
+            byte[] data = randomBytes(1024);
+            UUID requestId = UUID.randomUUID();
+            boolean ok = spyWorker.put(requestId, &quot;bucket&quot;, &quot;topicTest&quot;,
+                    data.length, new ByteArrayInputStream(data));
+            assertTrue(ok, &quot;put should succeed&quot;);
+
+            assertEquals(1, receivedMessages.size(),
+                    &quot;expected exactly one commit message&quot;);
+
+            assertInstanceOf(FileCommitMessage.class, receivedMessages.get(0));
+            FileCommitMessage msg = (FileCommitMessage) receivedMessages.get(0);
+            assertEquals(&quot;bucket&quot;, msg.bucket());
+            assertEquals(&quot;topicTest&quot;, msg.key());
+            assertEquals(requestId.toString(), msg.requestID());
+
+            String publishedTopic = receivedTopics.get(0);
+            assertTrue(publishedTopic.startsWith(&quot;partition-&quot;),
+                    &quot;topic should be partition-based, got: &quot; + publishedTopic);
+
+            int partitionNum = Integer.parseInt(publishedTopic.substring(&quot;partition-&quot;.length()));
+            assertEquals(CommitTopics.forPartition(partitionNum), publishedTopic);
+        } finally {
+            spyWorker.shutdown();
+            for (AckingFakeStorageNodeServer n : spyNodes) n.close();
+        }
+    }
+
+    /**
+     * Verifies that the StorageWorker fails the commit and returns false if the
+     * required number of nodes (writeQuorum) do not acknowledge the operation.
+     */
+    @Test
+    void commitPhase_failsWhenBelowQuorum() throws Exception {
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+
+        List&lt;AckingFakeStorageNodeServer&gt; quorumNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) quorumNodes.add(new AckingFakeStorageNodeServer(bus));
+
+        List&lt;InetSocketAddress&gt; set = quorumNodes.stream()
+                .map(AckingFakeStorageNodeServer::address).toList();
+
+        // 3 nodes are completely dead. Only 6 remain. (Write Quorum is 7).
+        quorumNodes.get(0).setEnabled(false);
+        quorumNodes.get(1).setEnabled(false);
+        quorumNodes.get(2).setEnabled(false);
+        quorumNodes.get(0).setUploadEnabled(true);
+        quorumNodes.get(1).setUploadEnabled(true);
+        quorumNodes.get(2).setUploadEnabled(true);
+
+        MetadataClient client = createConfiguredClient(set);
+        CommitCoordinator fastCoordinator = new CommitCoordinator(bus, 0, /*timeoutSeconds=*/ 3);
+        StorageWorker quorumWorker = new StorageWorker(client, fastCoordinator);
+
+        try {
+            byte[] data = randomBytes(1024);
+            boolean ok = quorumWorker.put(UUID.randomUUID(), &quot;b&quot;, &quot;quorumFail&quot;,
+                    data.length, new ByteArrayInputStream(data));
+            assertFalse(ok,
+                    &quot;put should fail when only 6/9 nodes ACK the commit (writeQuorum=m+1=7)&quot;);
+        } finally {
+            quorumWorker.shutdown();
+            for (AckingFakeStorageNodeServer n : quorumNodes) n.close();
+        }
+    }
+
+    /**
+     * Validates that if a few nodes fail during the Phase 1 upload, but recover and ACK 
+     * during Phase 2, the system handles the eventual consistency gracefully.
+     */
+    @Test
+    void commitPhase_succeedsWithUploadFailureThatLaterAcks() throws Exception {
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+
+        List&lt;AckingFakeStorageNodeServer&gt; nodes2 = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) nodes2.add(new AckingFakeStorageNodeServer(bus));
+
+        List&lt;InetSocketAddress&gt; set = nodes2.stream()
+                .map(AckingFakeStorageNodeServer::address).toList();
+
+        nodes2.get(7).setUploadEnabled(false);
+        nodes2.get(8).setUploadEnabled(false);
+
+        MetadataClient client = createConfiguredClient(set);
+        CommitCoordinator coordinator = new CommitCoordinator(bus, 0);
+        StorageWorker w = new StorageWorker(client, coordinator);
+
+        try {
+            byte[] data = randomBytes(DATA_SIZE);
+            boolean ok = w.put(UUID.randomUUID(), &quot;b&quot;, &quot;partialUpload&quot;,
+                    data.length, new ByteArrayInputStream(data));
+            assertTrue(ok,
+                    &quot;put should succeed: 8 shards uploaded, all 9 nodes ACK after commit&quot;);
+
+            StorageWorker.RetrievedObject obj = w.get(UUID.randomUUID(), &quot;b&quot;, &quot;partialUpload&quot;);
+            assertNotNull(obj);
+            try (InputStream in = obj.stream()) {
+                assertArrayEquals(data, in.readAllBytes());
+            }
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : nodes2) n.close();
+        }
+    }
+
+    /**
+     * Tests that the CommitCoordinator successfully registers exactly one ACK from 
+     * each active storage node, avoiding duplicates.
+     */
+    @Test
+    void commitPhase_eachEnabledNodeAcksExactlyOnce() throws Exception {
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+
+        List&lt;AckingFakeStorageNodeServer&gt; ackNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) ackNodes.add(new AckingFakeStorageNodeServer(bus));
+
+        List&lt;InetSocketAddress&gt; set = ackNodes.stream()
+                .map(AckingFakeStorageNodeServer::address).toList();
+
+        MetadataClient client = createConfiguredClient(set);
+        CommitCoordinator coordinator = new CommitCoordinator(bus, 0);
+        StorageWorker w = new StorageWorker(client, coordinator);
+
+        try {
+            UUID id = UUID.randomUUID();
+            byte[] data = randomBytes(1024);
+            assertTrue(w.put(id, &quot;b&quot;, &quot;ackCount&quot;, data.length,
+                    new ByteArrayInputStream(data)));
+
+            int totalAcks = ackNodes.stream().mapToInt(AckingFakeStorageNodeServer::acksSent).sum();
+            assertEquals(9, totalAcks,
+                    &quot;all 9 enabled nodes should each have sent exactly 1 ACK&quot;);
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : ackNodes) n.close();
+        }
+    }
+
+    /**
+     * Spin up multiple virtual threads to perform concurrent PUTs and verify that 
+     * the CommitCoordinator isolates and tracks ACKs accurately per-transaction.
+     */
+    @Test
+    void concurrentPuts_allSucceed() throws Exception {
+        int concurrency = 5;
+        List&lt;Thread&gt; threads = new ArrayList&lt;&gt;();
+        List&lt;Throwable&gt; errors = new CopyOnWriteArrayList&lt;&gt;();
+
+        for (int i = 0; i &lt; concurrency; i++) {
+            final String key = &quot;concurrent-&quot; + i;
+            threads.add(Thread.ofVirtual().start(() -&gt; {
+                try {
+                    byte[] data = randomBytes(DATA_SIZE);
+                    boolean ok = worker.put(UUID.randomUUID(), &quot;b&quot;, key,
+                            data.length, new ByteArrayInputStream(data));
+                    if (!ok) errors.add(new AssertionError(&quot;put failed for key &quot; + key));
+                    else {
+                        StorageWorker.RetrievedObject obj = worker.get(UUID.randomUUID(), &quot;b&quot;, key);
+                        if (obj != null) {
+                            try (InputStream in = obj.stream()) {
+                                byte[] got = in.readAllBytes();
+                                if (!Arrays.equals(data, got))
+                                    errors.add(new AssertionError(&quot;data mismatch for key &quot; + key));
+                            }
+                        } else {
+                            errors.add(new AssertionError(&quot;get returned null for key &quot; + key));
+                        }
+                    }
+                } catch (Exception e) {
+                    errors.add(e);
+                }
+            }));
+        }
+
+        for (Thread t : threads) t.join(60_000);
+        assertTrue(errors.isEmpty(), &quot;concurrent puts produced errors: &quot; + errors);
+    }
+
+    // -------------------------------------------------------------------------
+    // Bucket operation tests
+    // -------------------------------------------------------------------------
+
+    private &lt;T extends Message&gt; void spyOnPartitions(
+            PubSubClient bus, Class&lt;T&gt; type,
+            CopyOnWriteArrayList&lt;String&gt; topics,
+            CopyOnWriteArrayList&lt;Message&gt; messages) {
+        for (int p = 0; p &lt; 6; p++) {
+            bus.sub(CommitTopics.forPartition(p), (t, offset, bytes) -&gt; {
+                Message msg = Message.deserializeMessage(bytes);
+                if (type.isInstance(msg)) {
+                    if (topics != null) topics.add(t);
+                    messages.add(msg);
+                }
+            });
+        }
+    }
+
+    /**
+     * Validates that bucket creation triggers a Kafka message to the correct partition topic.
+     */
+    @Test
+    void createBucket_succeedsAndPublishesToPartitionTopic() throws Exception {
+        CopyOnWriteArrayList&lt;String&gt; receivedTopics = new CopyOnWriteArrayList&lt;&gt;();
+        CopyOnWriteArrayList&lt;Message&gt; receivedMessages = new CopyOnWriteArrayList&lt;&gt;();
+
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+        List&lt;AckingFakeStorageNodeServer&gt; bucketNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) bucketNodes.add(new AckingFakeStorageNodeServer(bus));
+        List&lt;InetSocketAddress&gt; set = bucketNodes.stream().map(AckingFakeStorageNodeServer::address).toList();
+        spyOnPartitions(bus, Message.CreateBucketMessage.class, receivedTopics, receivedMessages);
+
+        MetadataClient client = createConfiguredClient(set);
+        CommitCoordinator coordinator = new CommitCoordinator(bus, 0);
+        StorageWorker w = new StorageWorker(client, coordinator);
+        try {
+            UUID requestId = UUID.randomUUID();
+            assertTrue(w.createBucket(requestId, &quot;my-bucket&quot;), &quot;createBucket should succeed&quot;);
+
+            assertEquals(1, receivedMessages.size(), &quot;exactly one CreateBucketMessage should be published&quot;);
+            Message.CreateBucketMessage msg = (Message.CreateBucketMessage) receivedMessages.get(0);
+            assertEquals(&quot;my-bucket&quot;, msg.bucket());
+            assertEquals(requestId.toString(), msg.requestID());
+            assertTrue(receivedTopics.get(0).startsWith(&quot;partition-&quot;),
+                    &quot;should publish to a partition topic, got: &quot; + receivedTopics.get(0));
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : bucketNodes) n.close();
+        }
+    }
+
+    /**
+     * Validates that bucket deletion triggers a Kafka message to the correct partition topic.
+     */
+    @Test
+    void deleteBucket_succeedsAndPublishesToPartitionTopic() throws Exception {
+        CopyOnWriteArrayList&lt;Message&gt; receivedMessages = new CopyOnWriteArrayList&lt;&gt;();
+
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+        List&lt;AckingFakeStorageNodeServer&gt; bucketNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) bucketNodes.add(new AckingFakeStorageNodeServer(bus));
+        List&lt;InetSocketAddress&gt; set = bucketNodes.stream().map(AckingFakeStorageNodeServer::address).toList();
+        spyOnPartitions(bus, Message.DeleteBucketMessage.class, null, receivedMessages);
+
+        MetadataClient client = createConfiguredClient(set);
+        CommitCoordinator coordinator = new CommitCoordinator(bus, 0);
+        StorageWorker w = new StorageWorker(client, coordinator);
+        try {
+            UUID requestId = UUID.randomUUID();
+            assertTrue(w.deleteBucket(requestId, &quot;my-bucket&quot;), &quot;deleteBucket should succeed&quot;);
+
+            assertEquals(1, receivedMessages.size(), &quot;exactly one DeleteBucketMessage should be published&quot;);
+            Message.DeleteBucketMessage msg = (Message.DeleteBucketMessage) receivedMessages.get(0);
+            assertEquals(&quot;my-bucket&quot;, msg.bucket());
+            assertEquals(requestId.toString(), msg.requestID());
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : bucketNodes) n.close();
+        }
+    }
+
+    /**
+     * Ensures bucket creation requires quorum approval to succeed.
+     */
+    @Test
+    void createBucket_failsWhenBelowQuorum() throws Exception {
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+        List&lt;AckingFakeStorageNodeServer&gt; bucketNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) bucketNodes.add(new AckingFakeStorageNodeServer(bus));
+        for (int i = 0; i &lt; 6; i++) bucketNodes.get(i).setEnabled(false);
+        List&lt;InetSocketAddress&gt; set = bucketNodes.stream().map(AckingFakeStorageNodeServer::address).toList();
+
+        MetadataClient client = createConfiguredClient(set);
+        CommitCoordinator fastCoordinator = new CommitCoordinator(bus, 0, /*timeoutSeconds=*/ 3);
+        StorageWorker w = new StorageWorker(client, fastCoordinator);
+        try {
+            assertFalse(w.createBucket(UUID.randomUUID(), &quot;no-quorum-bucket&quot;),
+                    &quot;createBucket should fail when only 3/9 nodes ACK (deleteQuorum=k+1=4)&quot;);
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : bucketNodes) n.close();
+        }
+    }
+
+    /**
+     * Simulates the entire lifecycle of a bucket from creation to population, deletion, and purging.
+     */
+    @Test
+    void bucketLifecycle_createPutDeleteObjectDeleteBucket() throws Exception {
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+        List&lt;AckingFakeStorageNodeServer&gt; lifecycleNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) lifecycleNodes.add(new AckingFakeStorageNodeServer(bus));
+        List&lt;InetSocketAddress&gt; set = lifecycleNodes.stream().map(AckingFakeStorageNodeServer::address).toList();
+
+        MetadataClient client = createConfiguredClient(set);
+        CommitCoordinator coordinator = new CommitCoordinator(bus, 0);
+        StorageWorker w = new StorageWorker(client, coordinator);
+        try {
+            assertTrue(w.createBucket(UUID.randomUUID(), &quot;lifecycle-bucket&quot;), &quot;createBucket should succeed&quot;);
+
+            byte[] data = randomBytes(DATA_SIZE);
+            assertTrue(w.put(UUID.randomUUID(), &quot;lifecycle-bucket&quot;, &quot;obj1&quot;,
+                    data.length, new ByteArrayInputStream(data)), &quot;put should succeed&quot;);
+
+            StorageWorker.RetrievedObject obj = w.get(UUID.randomUUID(), &quot;lifecycle-bucket&quot;, &quot;obj1&quot;);
+            assertNotNull(obj);
+            try (InputStream in = obj.stream()) {
+                assertArrayEquals(data, in.readAllBytes(), &quot;get should return original data&quot;);
+            }
+
+            assertTrue(w.delete(UUID.randomUUID(), &quot;lifecycle-bucket&quot;, &quot;obj1&quot;), &quot;delete should succeed&quot;);
+
+            StorageWorker.RetrievedObject deletedObj = w.get(UUID.randomUUID(), &quot;lifecycle-bucket&quot;, &quot;obj1&quot;);
+            assertNull(deletedObj, &quot;data should not be retrievable after delete&quot;);
+
+            assertTrue(w.deleteBucket(UUID.randomUUID(), &quot;lifecycle-bucket&quot;), &quot;deleteBucket should succeed&quot;);
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : lifecycleNodes) n.close();
+        }
+    }
+
+    /**
+     * Verifies that deleting an object broadcasts a DeleteMessage via Kafka and waits
+     * for the appropriate quorum response.
+     */
+    @Test
+    void delete_publishesToPartitionTopicAndAwaitsQuorum() throws Exception {
+        CopyOnWriteArrayList&lt;String&gt; receivedTopics = new CopyOnWriteArrayList&lt;&gt;();
+        CopyOnWriteArrayList&lt;Message&gt; receivedMessages = new CopyOnWriteArrayList&lt;&gt;();
+
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+        List&lt;AckingFakeStorageNodeServer&gt; deleteNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) deleteNodes.add(new AckingFakeStorageNodeServer(bus));
+        List&lt;InetSocketAddress&gt; set = deleteNodes.stream().map(AckingFakeStorageNodeServer::address).toList();
+        spyOnPartitions(bus, Message.DeleteMessage.class, receivedTopics, receivedMessages);
+
+        MetadataClient client = createConfiguredClient(set);
+        CommitCoordinator coordinator = new CommitCoordinator(bus, 0);
+        StorageWorker w = new StorageWorker(client, coordinator);
+        try {
+            byte[] data = randomBytes(1024);
+            assertTrue(w.put(UUID.randomUUID(), &quot;b&quot;, &quot;toDelete&quot;, data.length, new ByteArrayInputStream(data)));
+
+            UUID deleteId = UUID.randomUUID();
+            assertTrue(w.delete(deleteId, &quot;b&quot;, &quot;toDelete&quot;), &quot;delete should succeed&quot;);
+
+            assertEquals(1, receivedMessages.size(), &quot;exactly one DeleteMessage should be published&quot;);
+            Message.DeleteMessage msg = (Message.DeleteMessage) receivedMessages.get(0);
+            assertEquals(&quot;b&quot;, msg.bucket());
+            assertEquals(&quot;toDelete&quot;, msg.key());
+            assertEquals(deleteId.toString(), msg.requestID());
+            assertTrue(receivedTopics.get(0).startsWith(&quot;partition-&quot;),
+                    &quot;delete should publish to a partition topic, got: &quot; + receivedTopics.get(0));
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : deleteNodes) n.close();
+        }
+    }
+
+    /**
+     * Validates that simultaneous bucket creation/deletion operations are thread-safe.
+     */
+    @Test
+    void concurrentBucketOps_allSucceed() throws Exception {
+        int concurrency = 4;
+        List&lt;Thread&gt; threads = new ArrayList&lt;&gt;();
+        List&lt;Throwable&gt; errors = new CopyOnWriteArrayList&lt;&gt;();
+
+        for (int i = 0; i &lt; concurrency; i++) {
+            final String bucket = &quot;concurrent-bucket-&quot; + i;
+            threads.add(Thread.ofVirtual().start(() -&gt; {
+                try {
+                    assertTrue(worker.createBucket(UUID.randomUUID(), bucket),
+                            &quot;createBucket failed for &quot; + bucket);
+                    assertTrue(worker.deleteBucket(UUID.randomUUID(), bucket),
+                            &quot;deleteBucket failed for &quot; + bucket);
+                } catch (Exception e) {
+                    errors.add(e);
+                }
+            }));
+        }
+
+        for (Thread t : threads) t.join(60_000);
+        assertTrue(errors.isEmpty(), &quot;concurrent bucket ops produced errors: &quot; + errors);
+    }
+
+    // -------------------------------------------------------------------------
+    // bucketExists / listObjects tests
+    // -------------------------------------------------------------------------
+
+    /**
+     * Verifies `bucketExists` properly fans out and returns true when a bucket is available.
+     */
+    @Test
+    void bucketExists_returnsTrueAfterCreate() throws Exception {
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+        List&lt;AckingFakeStorageNodeServer&gt; beNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) beNodes.add(new AckingFakeStorageNodeServer(bus));
+        List&lt;InetSocketAddress&gt; set = beNodes.stream().map(AckingFakeStorageNodeServer::address).toList();
+
+        MetadataClient client = createConfiguredClient(set);
+        StorageWorker w = new StorageWorker(client, new CommitCoordinator(bus, 0));
+        try {
+            assertTrue(w.createBucket(UUID.randomUUID(), &quot;exists-bucket&quot;), &quot;createBucket should succeed&quot;);
+            assertTrue(w.bucketExists(&quot;exists-bucket&quot;), &quot;bucketExists should be true after create&quot;);
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : beNodes) n.close();
+        }
+    }
+
+    @Test
+    void bucketExists_returnsFalseForNonExistentBucket() throws Exception {
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+        List&lt;AckingFakeStorageNodeServer&gt; beNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) beNodes.add(new AckingFakeStorageNodeServer(bus));
+        List&lt;InetSocketAddress&gt; set = beNodes.stream().map(AckingFakeStorageNodeServer::address).toList();
+
+        MetadataClient client = createConfiguredClient(set);
+        StorageWorker w = new StorageWorker(client, new CommitCoordinator(bus, 0));
+        try {
+            assertFalse(w.bucketExists(&quot;never-created&quot;), &quot;bucketExists should be false&quot;);
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : beNodes) n.close();
+        }
+    }
+
+    /**
+     * Verifies that bucketExists correctly processes X-Bucket-Version headers to handle
+     * read-after-write consistency, properly prioritizing active vs tombstone states.
+     */
+    @Test
+    void bucketExists_resolvesTombstonesAndVersionTieBreakers() throws Exception {
+        record NodeResponse(int status, long version) {}
+        java.util.Map&lt;Integer, NodeResponse&gt; mockResponses = new java.util.concurrent.ConcurrentHashMap&lt;&gt;();
+
+        // Spin up 3 temporary Javalin servers using the Javalin 7 config.routes pattern
+        io.javalin.Javalin node1 = io.javalin.Javalin.create(config -&gt; {
+            config.routes.head(&quot;/bucket/{bucket}&quot;, ctx -&gt; {
+                NodeResponse r = mockResponses.getOrDefault(ctx.port(), new NodeResponse(404, 0));
+                ctx.header(&quot;X-Bucket-Version&quot;, String.valueOf(r.version()));
+                ctx.status(r.status());
+            });
+        }).start(0);
+
+        io.javalin.Javalin node2 = io.javalin.Javalin.create(config -&gt; {
+            config.routes.head(&quot;/bucket/{bucket}&quot;, ctx -&gt; {
+                NodeResponse r = mockResponses.getOrDefault(ctx.port(), new NodeResponse(404, 0));
+                ctx.header(&quot;X-Bucket-Version&quot;, String.valueOf(r.version()));
+                ctx.status(r.status());
+            });
+        }).start(0);
+
+        io.javalin.Javalin node3 = io.javalin.Javalin.create(config -&gt; {
+            config.routes.head(&quot;/bucket/{bucket}&quot;, ctx -&gt; {
+                NodeResponse r = mockResponses.getOrDefault(ctx.port(), new NodeResponse(404, 0));
+                ctx.header(&quot;X-Bucket-Version&quot;, String.valueOf(r.version()));
+                ctx.status(r.status());
+            });
+        }).start(0);
+
+        try {
+            int p1 = node1.port();
+            int p2 = node2.port();
+            int p3 = node3.port();
+
+            List&lt;InetSocketAddress&gt; addrs = List.of(
+                    new InetSocketAddress(&quot;127.0.0.1&quot;, p1),
+                    new InetSocketAddress(&quot;127.0.0.1&quot;, p2),
+                    new InetSocketAddress(&quot;127.0.0.1&quot;, p3)
+            );
+
+            // Use the existing helper to point a new StorageWorker at our 3 special test nodes
+            MetadataClient customClient = createConfiguredClient(addrs);
+            PubSubClient tempBus = new PubSubClient(new MemoryPubSub());
+            tempBus.start();
+            StorageWorker versionAwareWorker = new StorageWorker(customClient, new CommitCoordinator(tempBus, 0));
+
+            // Scenario 1: Tie-breaker prefers 200 over 410 when versions are identical
+            mockResponses.put(p1, new NodeResponse(200, 5));
+            mockResponses.put(p2, new NodeResponse(410, 5));
+            mockResponses.put(p3, new NodeResponse(404, 0));
+            assertTrue(versionAwareWorker.bucketExists(&quot;test-bucket&quot;),
+                    &quot;Tie-breaker should prefer Active (200) over Tombstone (410) for matching versions&quot;);
+
+            // Scenario 2: Tombstone wins with higher version (lagging nodes think it&#x27;s active)
+            mockResponses.put(p1, new NodeResponse(200, 1));
+            mockResponses.put(p2, new NodeResponse(200, 1));
+            mockResponses.put(p3, new NodeResponse(410, 2));
+            assertFalse(versionAwareWorker.bucketExists(&quot;test-bucket&quot;),
+                    &quot;Tombstone (410) with higher version should override lagging active nodes&quot;);
+
+            // Scenario 3: Active wins with higher version (re-creation after delete)
+            mockResponses.put(p1, new NodeResponse(410, 2));
+            mockResponses.put(p2, new NodeResponse(410, 2));
+            mockResponses.put(p3, new NodeResponse(200, 3));
+            assertTrue(versionAwareWorker.bucketExists(&quot;test-bucket&quot;),
+                    &quot;Active (200) with higher version should override older tombstones&quot;);
+
+            versionAwareWorker.shutdown();
+        } finally {
+            node1.stop();
+            node2.stop();
+            node3.stop();
+        }
+    }
+
+    @Test
+    void listObjects_returnsEmptyForEmptyBucket() throws Exception {
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+        List&lt;AckingFakeStorageNodeServer&gt; loNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) loNodes.add(new AckingFakeStorageNodeServer(bus));
+        List&lt;InetSocketAddress&gt; set = loNodes.stream().map(AckingFakeStorageNodeServer::address).toList();
+
+        MetadataClient client = createConfiguredClient(set);
+        StorageWorker w = new StorageWorker(client, new CommitCoordinator(bus, 0));
+        try {
+            assertTrue(w.createBucket(UUID.randomUUID(), &quot;empty-bucket&quot;));
+            List&lt;StorageWorker.ObjectInfo&gt; objects = w.listObjects(&quot;empty-bucket&quot;, &quot;&quot;, 1000);
+            assertNotNull(objects);
+            assertTrue(objects.isEmpty(), &quot;expected empty list, got: &quot; + objects);
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : loNodes) n.close();
+        }
+    }
+
+    /**
+     * Verifies that listObjects can fan out across multiple partitions, collect the lists,
+     * and compile a final, sorted array of file names.
+     */
+    @Test
+    void listObjects_returnsStoredObjects() throws Exception {
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+        List&lt;AckingFakeStorageNodeServer&gt; loNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) loNodes.add(new AckingFakeStorageNodeServer(bus));
+        List&lt;InetSocketAddress&gt; set = loNodes.stream().map(AckingFakeStorageNodeServer::address).toList();
+
+        MetadataClient client = createConfiguredClient(set);
+        StorageWorker w = new StorageWorker(client, new CommitCoordinator(bus, 0));
+        try {
+            assertTrue(w.createBucket(UUID.randomUUID(), &quot;list-bucket&quot;));
+
+            byte[] data = randomBytes(1024);
+            assertTrue(w.put(UUID.randomUUID(), &quot;list-bucket&quot;, &quot;alpha&quot;, data.length,
+                    new ByteArrayInputStream(data)));
+            assertTrue(w.put(UUID.randomUUID(), &quot;list-bucket&quot;, &quot;beta&quot;, data.length,
+                    new ByteArrayInputStream(data)));
+            assertTrue(w.put(UUID.randomUUID(), &quot;list-bucket&quot;, &quot;gamma&quot;, data.length,
+                    new ByteArrayInputStream(data)));
+
+            List&lt;StorageWorker.ObjectInfo&gt; objects = w.listObjects(&quot;list-bucket&quot;, &quot;&quot;, 1000);
+            List&lt;String&gt; keys = objects.stream().map(StorageWorker.ObjectInfo::key).sorted().toList();
+            assertEquals(List.of(&quot;list-bucket/alpha&quot;, &quot;list-bucket/beta&quot;, &quot;list-bucket/gamma&quot;), keys);
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : loNodes) n.close();
+        }
+    }
+
+    /**
+     * Tests the fault tolerance of the JSON metadata parser. If a node returns corrupted data
+     * during a list request, it shouldn&#x27;t crash the entire list process.
+     */
+    @Test
+    void parseObjectListJson_returnsEmptyOnMalformedInput() throws Exception {
+        java.lang.reflect.Method method = StorageWorker.class.getDeclaredMethod(
+                &quot;parseObjectListJson&quot;, String.class);
+        method.setAccessible(true);
+
+        // Malformed JSON — not valid JSON at all
+        @SuppressWarnings(&quot;unchecked&quot;)
+        List&lt;StorageWorker.ObjectInfo&gt; result1 =
+                (List&lt;StorageWorker.ObjectInfo&gt;) method.invoke(null, &quot;THIS IS NOT JSON!!!&quot;);
+        assertNotNull(result1, &quot;Should return non-null on malformed input&quot;);
+        assertTrue(result1.isEmpty(), &quot;Should return empty list on malformed JSON, got: &quot; + result1);
+
+        // Truncated JSON — partial array
+        @SuppressWarnings(&quot;unchecked&quot;)
+        List&lt;StorageWorker.ObjectInfo&gt; result2 =
+                (List&lt;StorageWorker.ObjectInfo&gt;) method.invoke(null, &quot;[{\&quot;key\&quot;:\&quot;test&quot;);
+        assertNotNull(result2, &quot;Should return non-null on truncated input&quot;);
+        assertTrue(result2.isEmpty(), &quot;Should return empty list on truncated JSON, got: &quot; + result2);
+
+        // Null input
+        @SuppressWarnings(&quot;unchecked&quot;)
+        List&lt;StorageWorker.ObjectInfo&gt; result3 =
+                (List&lt;StorageWorker.ObjectInfo&gt;) method.invoke(null, (String) null);
+        assertNotNull(result3, &quot;Should return non-null on null input&quot;);
+        assertTrue(result3.isEmpty(), &quot;Should return empty list on null input&quot;);
+
+        // Empty string
+        @SuppressWarnings(&quot;unchecked&quot;)
+        List&lt;StorageWorker.ObjectInfo&gt; result4 =
+                (List&lt;StorageWorker.ObjectInfo&gt;) method.invoke(null, &quot;&quot;);
+        assertNotNull(result4, &quot;Should return non-null on empty input&quot;);
+        assertTrue(result4.isEmpty(), &quot;Should return empty list on empty input&quot;);
+    }
+
+    @Test
+    void listObjects_returnsEmptyForNonExistentBucket() throws Exception {
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+        List&lt;AckingFakeStorageNodeServer&gt; loNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) loNodes.add(new AckingFakeStorageNodeServer(bus));
+        List&lt;InetSocketAddress&gt; set = loNodes.stream().map(AckingFakeStorageNodeServer::address).toList();
+
+        MetadataClient client = createConfiguredClient(set);
+        StorageWorker w = new StorageWorker(client, new CommitCoordinator(bus, 0));
+        try {
+            List&lt;StorageWorker.ObjectInfo&gt; objects = w.listObjects(&quot;never-created-bucket&quot;, &quot;&quot;, 1000);
+            assertNotNull(objects, &quot;Should return non-null even for non-existent bucket&quot;);
+            assertTrue(objects.isEmpty(),
+                    &quot;Should return empty list for non-existent bucket, got: &quot; + objects);
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : loNodes) n.close();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Timeout and unresponsive node tests
+    // -------------------------------------------------------------------------
+
+    /**
+     * Validates that a PUT request will time out and gracefully fail if the commit
+     * phase stalls indefinitely due to unresponsive storage nodes.
+     */
+    @Test
+    void put_failsWhenCommitTimesOut() throws Exception {
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+
+        List&lt;AckingFakeStorageNodeServer&gt; timeoutNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) timeoutNodes.add(new AckingFakeStorageNodeServer(bus));
+        List&lt;InetSocketAddress&gt; set = timeoutNodes.stream()
+                .map(AckingFakeStorageNodeServer::address).toList();
+
+        for (AckingFakeStorageNodeServer n : timeoutNodes) n.setEnabled(false);
+        for (AckingFakeStorageNodeServer n : timeoutNodes) n.setUploadEnabled(true);
+
+        MetadataClient client = createConfiguredClient(set);
+        CommitCoordinator fastCoordinator = new CommitCoordinator(bus, 0, /*timeoutSeconds=*/ 2);
+        StorageWorker w = new StorageWorker(client, fastCoordinator);
+
+        try {
+            byte[] data = randomBytes(1024);
+            long start = System.currentTimeMillis();
+            boolean ok = w.put(UUID.randomUUID(), &quot;b&quot;, &quot;timeoutTest&quot;,
+                    data.length, new ByteArrayInputStream(data));
+            long elapsed = System.currentTimeMillis() - start;
+
+            assertFalse(ok, &quot;put should fail when commit times out with no ACKs&quot;);
+            assertTrue(elapsed &lt; 10_000,
+                    &quot;should fail within reasonable time, not hang indefinitely (took &quot; + elapsed + &quot;ms)&quot;);
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : timeoutNodes) n.close();
+        }
+    }
+
+    @Test
+    void delete_failsWhenBelowQuorum() throws Exception {
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+
+        List&lt;AckingFakeStorageNodeServer&gt; deleteNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) deleteNodes.add(new AckingFakeStorageNodeServer(bus));
+        List&lt;InetSocketAddress&gt; set = deleteNodes.stream()
+                .map(AckingFakeStorageNodeServer::address).toList();
+
+        for (int i = 0; i &lt; 6; i++) deleteNodes.get(i).setEnabled(false);
+
+        MetadataClient client = createConfiguredClient(set);
+        CommitCoordinator fastCoordinator = new CommitCoordinator(bus, 0, /*timeoutSeconds=*/ 2);
+        StorageWorker w = new StorageWorker(client, fastCoordinator);
+
+        try {
+            assertFalse(w.delete(UUID.randomUUID(), &quot;b&quot;, &quot;deleteTimeout&quot;),
+                    &quot;delete should fail when only 3/9 nodes ACK (deleteQuorum=k+1=4)&quot;);
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : deleteNodes) n.close();
+        }
+    }
+
+    /**
+     * Validates that if all nodes are completely unreachable during Phase 1 (Upload),
+     * the system aborts early without locking up.
+     */
+    @Test
+    void put_phase1FailsWhenAllNodesUnreachable() throws Exception {
+        PubSubClient bus = new PubSubClient(new MemoryPubSub());
+        bus.start();
+
+        List&lt;AckingFakeStorageNodeServer&gt; unreachableNodes = new ArrayList&lt;&gt;();
+        for (int i = 0; i &lt; 9; i++) unreachableNodes.add(new AckingFakeStorageNodeServer(bus));
+        List&lt;InetSocketAddress&gt; set = unreachableNodes.stream()
+                .map(AckingFakeStorageNodeServer::address).toList();
+
+        for (AckingFakeStorageNodeServer n : unreachableNodes) n.setUploadEnabled(false);
+
+        MetadataClient client = createConfiguredClient(set);
+        CommitCoordinator coordinator = new CommitCoordinator(bus, 0, /*timeoutSeconds=*/ 2);
+        StorageWorker w = new StorageWorker(client, coordinator);
+
+        try {
+            byte[] data = randomBytes(1024);
+            boolean ok = w.put(UUID.randomUUID(), &quot;b&quot;, &quot;phase1Fail&quot;,
+                    data.length, new ByteArrayInputStream(data));
+            assertFalse(ok,
+                    &quot;put should fail in Phase 1 when no nodes accept shard uploads&quot;);
+        } finally {
+            w.shutdown();
+            for (AckingFakeStorageNodeServer n : unreachableNodes) n.close();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Discovery cache (NodeHealthTracker) integration
+    // -------------------------------------------------------------------------
+
+    /** Marks a node DOWN by recording two consecutive failures (the default threshold). */
+    private void markDown(InetSocketAddress addr) {
+        healthTracker.recordFailure(addr);
+        healthTracker.recordFailure(addr);
+    }
+
+    @Test
+    void put_skipsDownNodes_stillSucceeds() throws Exception {
+        // Pre-mark 2 nodes as DOWN. All servers are functional; the skip is purely
+        // tracker-driven. writeQuorum=7 → 7 of 9 healthy is enough.
+        markDown(nodes.get(0).address());
+        markDown(nodes.get(1).address());
+
+        byte[] data = randomBytes(DATA_SIZE);
+        boolean ok = worker.put(UUID.randomUUID(), &quot;b&quot;, &quot;skipDown&quot;,
+                data.length, new ByteArrayInputStream(data));
+        assertTrue(ok, &quot;put should succeed despite 2 nodes pre-marked DOWN&quot;);
+
+        assertEquals(0, nodes.get(0).putCount(),
+                &quot;DOWN node 0 must not receive a PUT request&quot;);
+        assertEquals(0, nodes.get(1).putCount(),
+                &quot;DOWN node 1 must not receive a PUT request&quot;);
+        for (int i = 2; i &lt; nodes.size(); i++) {
+            assertTrue(nodes.get(i).putCount() &gt; 0,
+                    &quot;Healthy node &quot; + i + &quot; should receive a PUT&quot;);
+        }
+    }
+
+    @Test
+    void get_skipsDownNodes_withinFaultTolerance() throws Exception {
+        // Write fresh, then mark 3 nodes DOWN (within K=3). GET should succeed using
+        // the remaining 6 nodes (m=6) and the DOWN nodes should not be contacted.
+        byte[] data = randomBytes(DATA_SIZE);
+        assertTrue(worker.put(UUID.randomUUID(), &quot;b&quot;, &quot;skipReadDown&quot;,
+                data.length, new ByteArrayInputStream(data)));
+
+        // Reset request counters after the put so the get-side asserts are clean.
+        for (AckingFakeStorageNodeServer n : nodes) n.resetCounters();
+        healthTracker.clear();
+
+        markDown(nodes.get(0).address());
+        markDown(nodes.get(1).address());
+        markDown(nodes.get(2).address());
+
+        StorageWorker.RetrievedObject obj = worker.get(UUID.randomUUID(), &quot;b&quot;, &quot;skipReadDown&quot;);
+        assertNotNull(obj);
+        try (InputStream in = obj.stream()) {
+            assertArrayEquals(data, in.readAllBytes());
+        }
+
+        assertEquals(0, nodes.get(0).getCount(), &quot;DOWN node 0 must not receive a GET&quot;);
+        assertEquals(0, nodes.get(1).getCount(), &quot;DOWN node 1 must not receive a GET&quot;);
+        assertEquals(0, nodes.get(2).getCount(), &quot;DOWN node 2 must not receive a GET&quot;);
+    }
+
+    @Test
+    void put_skipsDownNode_doesNotStallErasureProducer() throws Exception {
+        // Regression test for the &quot;skipped shard leaks its pipe&quot; bug.
+        //
+        // ErasureCoder.shard() returns n shard InputStreams fed by a single virtual-thread
+        // producer through bounded queues (capacity capped at 8 chunks). If a node is
+        // marked DOWN and we skip sending its shard *without closing the corresponding
+        // InputStream*, that pipe never drains. Once it fills to capacity, the producer
+        // blocks at enqueue(...) for the pipe&#x27;s 10-second offer timeout — and because the
+        // producer is single-threaded across all pipes, the healthy shards&#x27; pipes don&#x27;t
+        // get fed during that window either.
+        //
+        // The trigger: enqueues per pipe = 1 (length prefix) + numStripes + 1 (EOF). Capacity
+        // = min(8, numStripes + 2). With m=6 and SHARD_SIZE=1MB, numStripes=ceil(len/6MB).
+        // 50MB → numStripes=9 → 11 enqueues against an 8-slot queue → unambiguous stall
+        // if the skipped pipe isn&#x27;t closed.
+        //
+        // Healthy puts of this size on the in-process fakes complete in ~1-2 seconds.
+        // The 7-second threshold is well above that but well below the 10-second stall.
+        markDown(nodes.get(0).address());
+
+        byte[] data = randomBytes(50 * 1024 * 1024);
+        assertTimeoutPreemptively(Duration.ofSeconds(7),
+                () -&gt; {
+                    boolean ok = worker.put(UUID.randomUUID(), &quot;b&quot;, &quot;noStallOnSkip&quot;,
+                            data.length, new ByteArrayInputStream(data));
+                    assertTrue(ok, &quot;put should succeed with 8 of 9 healthy nodes&quot;);
+                },
+                &quot;put stalled — skipped shard&#x27;s pipe likely filled to capacity &quot;
+                        + &quot;(10s ThreadSafePipe.enqueue offer timeout)&quot;);
+
+        assertEquals(0, nodes.get(0).putCount(),
+                &quot;DOWN node 0 must not receive a PUT request&quot;);
+    }
+
+    @Test
+    void get_failsWhenTooManyDown() throws Exception {
+        // Write fresh while all nodes are healthy.
+        byte[] data = randomBytes(DATA_SIZE);
+        assertTrue(worker.put(UUID.randomUUID(), &quot;b&quot;, &quot;tooManyDown&quot;,
+                data.length, new ByteArrayInputStream(data)));
+
+        for (AckingFakeStorageNodeServer n : nodes) n.resetCounters();
+        healthTracker.clear();
+
+        // Mark 5 of 9 nodes DOWN. Healthy=4 &lt; m=6, so reconstruction is impossible.
+        // No safety net: DOWN nodes are skipped and the client gets a failed read.
+        for (int i = 0; i &lt; 5; i++) markDown(nodes.get(i).address());
+
+        StorageWorker.RetrievedObject obj = worker.get(UUID.randomUUID(), &quot;b&quot;, &quot;tooManyDown&quot;);
+        boolean failedFast = obj == null;
+        if (!failedFast) {
+            try (InputStream in = obj.stream()) {
+                byte[] read = in.readAllBytes();
+                assertNotEquals(data.length, read.length,
+                        &quot;GET must not return the full object when fewer than m healthy nodes remain&quot;);
+            }
+        }
+
+        for (int i = 0; i &lt; 5; i++) {
+            assertEquals(0, nodes.get(i).getCount(),
+                    &quot;DOWN node &quot; + i + &quot; must not be contacted (no safety net)&quot;);
+        }
+    }
+
+    @Test
+    void healthTracker_updatedOnRequestOutcome() throws Exception {
+        // Disable node 0 so its uploads fail; healthy nodes record successes.
+        nodes.get(0).setEnabled(false);
+
+        byte[] data = randomBytes(DATA_SIZE);
+        // Even though node 0 fails, writeQuorum=7 is still met by the other 8.
+        assertTrue(worker.put(UUID.randomUUID(), &quot;b&quot;, &quot;trackOutcome&quot;,
+                data.length, new ByteArrayInputStream(data)));
+
+        InetSocketAddress dead = nodes.get(0).address();
+        assertNotNull(healthTracker.getHealth(dead),
+                &quot;Failed node must be tracked after a put attempt&quot;);
+        // One put fans 503 to node 0 once → SUSPECT (still healthy=true)
+        assertEquals(NodeHealthTracker.NodeStatus.SUSPECT, healthTracker.getHealth(dead).status());
+
+        // A second put produces another failure → DOWN (default threshold = 2).
+        assertTrue(worker.put(UUID.randomUUID(), &quot;b&quot;, &quot;trackOutcome2&quot;,
+                data.length, new ByteArrayInputStream(data)));
+        assertEquals(NodeHealthTracker.NodeStatus.DOWN, healthTracker.getHealth(dead).status());
+
+        // Healthy nodes should be recorded as HEALTHY.
+        for (int i = 1; i &lt; nodes.size(); i++) {
+            InetSocketAddress addr = nodes.get(i).address();
+            assertNotNull(healthTracker.getHealth(addr),
+                    &quot;Healthy node &quot; + i + &quot; should be tracked&quot;);
+            assertEquals(NodeHealthTracker.NodeStatus.HEALTHY,
+                    healthTracker.getHealth(addr).status(),
+                    &quot;Healthy node &quot; + i + &quot; should be HEALTHY&quot;);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------------------------
+
+    private static byte[] randomBytes(int size) {
+        byte[] b = new byte[size];
+        new SecureRandom().nextBytes(b);
+        return b;
+    }
+
+    private static MetadataClient createConfiguredClient(List&lt;InetSocketAddress&gt; set) {
+        MemoryFetcher fetcher = new MemoryFetcher();
+        MetadataClient client = new MetadataClient(fetcher);
+        client.start();
+        fetcher.update(buildErasureSetConfiguration(set, set, set));
+        fetcher.update(buildPartitionSpreadConfiguration());
+        return client;
+    }
+
+    private static ErasureSetConfiguration buildErasureSetConfiguration(
+            List&lt;InetSocketAddress&gt; set1,
+            List&lt;InetSocketAddress&gt; set2,
+            List&lt;InetSocketAddress&gt; set3) {
+        ErasureSetConfiguration config = new ErasureSetConfiguration();
+        config.setErasureSets(List.of(
+                toErasureSet(1, set1),
+                toErasureSet(2, set2),
+                toErasureSet(3, set3)));
+        return config;
+    }
+
+    private static PartitionSpreadConfiguration buildPartitionSpreadConfiguration() {
+        PartitionSpreadConfiguration ps = new PartitionSpreadConfiguration();
+        List&lt;PartitionSpread&gt; spreads = new ArrayList&lt;&gt;();
+        for (int s = 0; s &lt; 3; s++) {
+            PartitionSpread spread = new PartitionSpread();
+            spread.setErasureSet(s + 1);
+            spread.setPartitions(List.of(s * 2, s * 2 + 1));
+            spreads.add(spread);
+        }
+        ps.setPartitionSpread(spreads);
+        return ps;
+    }
+
+    private static ErasureSet toErasureSet(int number, List&lt;InetSocketAddress&gt; addresses) {
+        ErasureSet es = new ErasureSet();
+        es.setNumber(number);
+        es.setN(9);
+        es.setM(6);
+        es.setWriteQuorum(7);
+        es.setMachines(addresses.stream().map(addr -&gt; {
+            Machine m = new Machine();
+            m.setIp(addr.getHostString());
+            m.setPort(addr.getPort());
+            return m;
+        }).toList());
+        return es;
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

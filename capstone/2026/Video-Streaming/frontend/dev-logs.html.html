@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="repo-files.html">frontend</a> / <span>dev-logs.html</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">523 lines · 15.0 KB · <a href="dev-logs.html">View raw file</a></p>
+            <pre class="code-view"><code>&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+  &lt;meta charset=&quot;utf-8&quot; /&gt;
+  &lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot; /&gt;
+  &lt;title&gt;Dev Logs — Video Streaming&lt;/title&gt;
+  &lt;style&gt;
+    :root {
+      --bg: #f4efe7;
+      --panel: #fffaf3;
+      --panel-2: #f0e4d4;
+      --text: #1f1a15;
+      --muted: #786b5d;
+      --line: rgba(31, 26, 21, 0.1);
+      --accent: #c96d44;
+      --accent-2: #dba55a;
+      --accent-3: #4f8a78;
+      --success-bg: rgba(79, 138, 120, 0.12);
+      --success-text: #2d6655;
+      --warn-bg: rgba(219, 165, 90, 0.14);
+      --warn-text: #7a5a1e;
+      --danger-bg: rgba(201, 109, 68, 0.12);
+      --danger-text: #8a4324;
+      --sans: &quot;Avenir Next&quot;, &quot;Segoe UI&quot;, sans-serif;
+      --serif: &quot;Iowan Old Style&quot;, Georgia, serif;
+      --shadow: rgba(62, 42, 24, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: linear-gradient(180deg, #f7f2ea 0%, var(--bg) 100%);
+      color: var(--text);
+      font-family: var(--sans);
+    }
+
+    .shell {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 48px 20px;
+    }
+
+    /* ── Header ────────────────────────────────────── */
+    .page-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+
+    .page-header h1 {
+      margin: 0;
+      font-family: var(--serif);
+      font-size: 2.8rem;
+      font-weight: 600;
+      letter-spacing: -0.04em;
+    }
+
+    .page-header h1 {
+      padding: 20px;
+      border-radius: 28px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      box-shadow: 0 24px 60px var(--shadow);
+    }
+
+    /* ── Toolbar ───────────────────────────────────── */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .toolbar label {
+      font-size: 0.88rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .toolbar select {
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--text);
+      font: inherit;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    .toolbar select:focus {
+      outline: none;
+      border-color: rgba(201, 109, 68, 0.45);
+      box-shadow: 0 0 0 4px rgba(201, 109, 68, 0.12);
+    }
+
+    button {
+      padding: 10px 16px;
+      border: 0;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      color: #fffaf3;
+      font: inherit;
+      font-weight: 700;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    button.secondary {
+      background: var(--panel-2);
+      color: var(--text);
+    }
+
+    button.active-toggle {
+      background: var(--accent-3);
+      color: #fff;
+    }
+
+    .spacer { flex: 1; }
+
+    .live-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-3);
+      margin-right: 4px;
+      animation: pulse 1.6s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    .status-text {
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    /* ── Log list ──────────────────────────────────── */
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 75vh;
+      overflow-y: auto;
+      scroll-behavior: smooth;
+    }
+
+    .log-empty {
+      padding: 40px 20px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .log-empty .empty-icon {
+      font-size: 2.4rem;
+      margin-bottom: 8px;
+      opacity: 0.5;
+    }
+
+    /* ── Individual log entry ──────────────────────── */
+    .log-entry {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 0 14px;
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: #fff;
+      border: 1px solid var(--line);
+      transition: border-color 0.18s ease, background 0.18s ease;
+      animation: slideIn 0.25s ease-out;
+    }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .log-entry:hover {
+      border-color: rgba(31, 26, 21, 0.18);
+    }
+
+    .log-entry.level-info {
+      border-left: 4px solid var(--accent-3);
+    }
+    .log-entry.level-warn {
+      border-left: 4px solid var(--accent-2);
+      background: var(--warn-bg);
+    }
+    .log-entry.level-error {
+      border-left: 4px solid var(--accent);
+      background: var(--danger-bg);
+    }
+
+    /* Left column: level badge */
+    .log-level {
+      grid-row: 1 / 3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
+      font-weight: 800;
+      font-size: 0.72rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+
+    .level-info .log-level {
+      background: var(--success-bg);
+      color: var(--success-text);
+    }
+    .level-warn .log-level {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+    }
+    .level-error .log-level {
+      background: var(--danger-bg);
+      color: var(--danger-text);
+    }
+
+    /* Right column: meta + message */
+    .log-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .log-service {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 0.78rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .log-time {
+      font-size: 0.78rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .log-message {
+      margin: 0;
+      font-size: 0.92rem;
+      line-height: 1.5;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .level-error .log-message { color: var(--danger-text); }
+    .level-warn .log-message { color: var(--warn-text); }
+
+    /* ── Error banner ──────────────────────────────── */
+    .error-banner {
+      margin-bottom: 18px;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: var(--danger-bg);
+      color: var(--danger-text);
+      border: 1px solid rgba(201, 109, 68, 0.15);
+      font-weight: 700;
+      font-size: 0.92rem;
+    }
+
+    .hidden { display: none !important; }
+
+    /* ── Responsive ────────────────────────────────── */
+    @media (max-width: 760px) {
+      .shell { padding: 20px 14px; }
+      .panel { padding: 14px; border-radius: 22px; }
+      .page-header h1 { font-size: 2rem; }
+      .toolbar { gap: 8px; }
+      .log-level { width: 44px; height: 44px; font-size: 0.66rem; }
+    }
+  &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;main class=&quot;shell&quot;&gt;
+    &lt;header class=&quot;page-header&quot;&gt;
+      &lt;h1&gt;Dev Logs&lt;/h1&gt;
+    &lt;/header&gt;
+
+    &lt;section class=&quot;panel&quot;&gt;
+      &lt;!-- Toolbar --&gt;
+      &lt;div class=&quot;toolbar&quot;&gt;
+        &lt;div class=&quot;toolbar-group&quot;&gt;
+          &lt;label for=&quot;limitSelect&quot;&gt;Show&lt;/label&gt;
+          &lt;select id=&quot;limitSelect&quot;&gt;
+            &lt;option value=&quot;10&quot;&gt;10&lt;/option&gt;
+            &lt;option value=&quot;20&quot; selected&gt;20&lt;/option&gt;
+            &lt;option value=&quot;50&quot;&gt;50&lt;/option&gt;
+            &lt;option value=&quot;100&quot;&gt;100&lt;/option&gt;
+            &lt;option value=&quot;250&quot;&gt;250&lt;/option&gt;
+            &lt;option value=&quot;500&quot;&gt;500&lt;/option&gt;
+            &lt;option value=&quot;1000&quot;&gt;All&lt;/option&gt;
+          &lt;/select&gt;
+        &lt;/div&gt;
+
+        &lt;div class=&quot;toolbar-group&quot;&gt;
+          &lt;label for=&quot;levelFilter&quot;&gt;Level&lt;/label&gt;
+          &lt;select id=&quot;levelFilter&quot;&gt;
+            &lt;option value=&quot;ALL&quot;&gt;All&lt;/option&gt;
+            &lt;option value=&quot;INFO&quot;&gt;Info&lt;/option&gt;
+            &lt;option value=&quot;WARN&quot;&gt;Warn&lt;/option&gt;
+            &lt;option value=&quot;ERROR&quot;&gt;Error&lt;/option&gt;
+          &lt;/select&gt;
+        &lt;/div&gt;
+
+        &lt;div class=&quot;toolbar-group&quot;&gt;
+          &lt;label for=&quot;serviceFilter&quot;&gt;Service&lt;/label&gt;
+          &lt;select id=&quot;serviceFilter&quot;&gt;
+            &lt;option value=&quot;ALL&quot;&gt;All&lt;/option&gt;
+          &lt;/select&gt;
+        &lt;/div&gt;
+
+        &lt;button id=&quot;refreshBtn&quot; class=&quot;secondary&quot; type=&quot;button&quot;&gt;Refresh&lt;/button&gt;
+        &lt;button id=&quot;autoRefreshBtn&quot; type=&quot;button&quot; class=&quot;secondary&quot;&gt;Auto ▸&lt;/button&gt;
+
+        &lt;span class=&quot;spacer&quot;&gt;&lt;/span&gt;
+
+        &lt;span id=&quot;statusIndicator&quot; class=&quot;status-text&quot;&gt;&lt;/span&gt;
+      &lt;/div&gt;
+
+      &lt;!-- Error banner --&gt;
+      &lt;div id=&quot;errorBanner&quot; class=&quot;error-banner hidden&quot;&gt;&lt;/div&gt;
+
+      &lt;!-- Log entries --&gt;
+      &lt;div id=&quot;logList&quot; class=&quot;log-list&quot;&gt;
+        &lt;div class=&quot;log-empty&quot;&gt;
+          &lt;div class=&quot;empty-icon&quot;&gt;📋&lt;/div&gt;
+          &lt;div&gt;No logs yet. Press &lt;strong&gt;Refresh&lt;/strong&gt; or enable &lt;strong&gt;Auto&lt;/strong&gt;.&lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/section&gt;
+  &lt;/main&gt;
+
+  &lt;script&gt;
+    const logList = document.getElementById(&quot;logList&quot;);
+    const limitSelect = document.getElementById(&quot;limitSelect&quot;);
+    const levelFilter = document.getElementById(&quot;levelFilter&quot;);
+    const serviceFilter = document.getElementById(&quot;serviceFilter&quot;);
+    const refreshBtn = document.getElementById(&quot;refreshBtn&quot;);
+    const autoRefreshBtn = document.getElementById(&quot;autoRefreshBtn&quot;);
+    const statusIndicator = document.getElementById(&quot;statusIndicator&quot;);
+    const errorBanner = document.getElementById(&quot;errorBanner&quot;);
+
+    let autoRefreshId = null;
+    const AUTO_REFRESH_MS = 3000;
+    let knownServices = new Set();
+    let allLogs = [];
+    let totalInQueue = 0;
+
+    /* ── Fetch logs ─────────────────────────────────── */
+    async function fetchLogs() {
+      const limit = limitSelect.value;
+      try {
+        const resp = await fetch(`/dev-logs?format=json&amp;limit=${limit}`);
+        if (!resp.ok) {
+          const body = await resp.text();
+          throw new Error(`HTTP ${resp.status}: ${body}`);
+        }
+        const data = await resp.json();
+        allLogs = data.logs || [];
+        totalInQueue = data.total || allLogs.length;
+        updateServiceFilterOptions(allLogs);
+        renderLogs();
+        hideError();
+        updateStatus(`showing ${allLogs.length} of ${totalInQueue} in queue`);
+      } catch (err) {
+        showError(`Failed to fetch logs — ${err.message}`);
+        updateStatus(&quot;Error&quot;);
+      }
+    }
+
+    /* ── Render ──────────────────────────────────────── */
+    function renderLogs() {
+      const level = levelFilter.value;
+      const service = serviceFilter.value;
+
+      const filtered = allLogs.filter(log =&gt; {
+        if (level !== &quot;ALL&quot; &amp;&amp; log.level !== level) return false;
+        if (service !== &quot;ALL&quot; &amp;&amp; log.service !== service) return false;
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        logList.innerHTML =
+          `&lt;div class=&quot;log-empty&quot;&gt;` +
+            `&lt;div class=&quot;empty-icon&quot;&gt;📋&lt;/div&gt;` +
+            `&lt;div&gt;${allLogs.length &gt; 0 ? &quot;No logs match the current filters.&quot; : &quot;No logs in the queue.&quot;}&lt;/div&gt;` +
+          `&lt;/div&gt;`;
+        return;
+      }
+
+      logList.innerHTML = filtered.map(renderEntry).join(&quot;&quot;);
+      logList.scrollTop = logList.scrollHeight;
+    }
+
+    function renderEntry(log) {
+      const levelClass = `level-${(log.level || &quot;info&quot;).toLowerCase()}`;
+      const time = formatTime(log.emittedAt);
+      const escapedMsg = escapeHtml(log.message || log.formattedMessage || &quot;&quot;);
+      const escapedService = escapeHtml(log.service || &quot;unknown&quot;);
+
+      return (
+        `&lt;div class=&quot;log-entry ${levelClass}&quot;&gt;` +
+          `&lt;div class=&quot;log-level&quot;&gt;${escapeHtml(log.level || &quot;INFO&quot;)}&lt;/div&gt;` +
+          `&lt;div class=&quot;log-meta&quot;&gt;` +
+            `&lt;span class=&quot;log-service&quot;&gt;${escapedService}&lt;/span&gt;` +
+            `&lt;span class=&quot;log-time&quot;&gt;${time}&lt;/span&gt;` +
+          `&lt;/div&gt;` +
+          `&lt;p class=&quot;log-message&quot;&gt;${escapedMsg}&lt;/p&gt;` +
+        `&lt;/div&gt;`
+      );
+    }
+
+    function formatTime(iso) {
+      if (!iso) return &quot;&quot;;
+      try {
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return iso;
+        return d.toLocaleString(undefined, {
+          month: &quot;short&quot;, day: &quot;numeric&quot;,
+          hour: &quot;2-digit&quot;, minute: &quot;2-digit&quot;, second: &quot;2-digit&quot;,
+          hour12: false
+        });
+      } catch (_) {
+        return iso;
+      }
+    }
+
+    function escapeHtml(s) {
+      const el = document.createElement(&quot;span&quot;);
+      el.textContent = s;
+      return el.innerHTML;
+    }
+
+    /* ── Service filter discovery ─────────────────── */
+    function updateServiceFilterOptions(logs) {
+      logs.forEach(l =&gt; { if (l.service) knownServices.add(l.service); });
+      const current = serviceFilter.value;
+      const opts = [&quot;ALL&quot;, ...Array.from(knownServices).sort()];
+
+      serviceFilter.innerHTML = opts.map(s =&gt; {
+        const label = s === &quot;ALL&quot; ? &quot;All&quot; : s;
+        const selected = s === current ? &quot; selected&quot; : &quot;&quot;;
+        return `&lt;option value=&quot;${escapeHtml(s)}&quot;${selected}&gt;${escapeHtml(label)}&lt;/option&gt;`;
+      }).join(&quot;&quot;);
+    }
+
+    /* ── Auto-refresh ────────────────────────────────── */
+    function toggleAutoRefresh() {
+      if (autoRefreshId) {
+        clearInterval(autoRefreshId);
+        autoRefreshId = null;
+        autoRefreshBtn.textContent = &quot;Auto ▸&quot;;
+        autoRefreshBtn.classList.remove(&quot;active-toggle&quot;);
+        updateStatus(&quot;Auto-refresh paused&quot;);
+      } else {
+        fetchLogs();
+        autoRefreshId = setInterval(fetchLogs, AUTO_REFRESH_MS);
+        autoRefreshBtn.textContent = &quot;Auto ■&quot;;
+        autoRefreshBtn.classList.add(&quot;active-toggle&quot;);
+        updateStatus(&quot;Auto-refreshing…&quot;);
+      }
+    }
+
+    /* ── Status / error helpers ──────────────────────── */
+    function updateStatus(msg) {
+      if (!statusIndicator) return;
+      const isLive = autoRefreshId !== null;
+      statusIndicator.innerHTML = isLive
+        ? `&lt;span class=&quot;live-dot&quot;&gt;&lt;/span&gt; ${escapeHtml(msg)}`
+        : escapeHtml(msg);
+    }
+
+    function showError(msg) {
+      if (!errorBanner) return;
+      errorBanner.textContent = msg;
+      errorBanner.classList.remove(&quot;hidden&quot;);
+    }
+
+    function hideError() {
+      if (!errorBanner) return;
+      errorBanner.classList.add(&quot;hidden&quot;);
+    }
+
+    /* ── Event wiring ────────────────────────────────── */
+    refreshBtn.addEventListener(&quot;click&quot;, fetchLogs);
+    autoRefreshBtn.addEventListener(&quot;click&quot;, toggleAutoRefresh);
+    levelFilter.addEventListener(&quot;change&quot;, renderLogs);
+    serviceFilter.addEventListener(&quot;change&quot;, renderLogs);
+    limitSelect.addEventListener(&quot;change&quot;, fetchLogs);
+
+    /* Initial fetch */
+    fetchLogs();
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

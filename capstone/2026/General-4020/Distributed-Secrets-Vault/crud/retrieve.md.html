@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+    <script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs"; mermaid.initialize({ startOnLoad: true, securityLevel: "strict" });</script>
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">General-4020</a> / <a href="../index.html">Distributed-Secrets-Vault</a> / <a href="index.html">crud</a> / <span>retrieve.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="retrieve.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="retrieve-secrets">Retrieve Secret(s)</h1>
+<p>A client may retrieve secrets in three ways:</p>
+<ul>
+<li><strong>Latest version</strong> — omit the version parameter; the cluster resolves and returns the most recent version</li>
+<li><strong>Specific version</strong> — supply an explicit version number to retrieve an exact historical snapshot</li>
+<li><strong>All versions</strong> — request every stored version, receiving a map of version → secret value</li>
+</ul>
+<p>In every case the receiving node collects at least k shards (the reconstruction threshold) from itself and peer nodes, rebuilds the plaintext exclusively in memory, and returns the value to the client. The plaintext is never written to durable storage.</p>
+<hr>
+<h2 id="table-of-contents">Table of Contents</h2>
+<p><strong>Happy Path</strong></p>
+<ul>
+<li><a href="#1-retrieve-latest-version">1. Retrieve Latest Version</a></li>
+<li><a href="#2-retrieve-specific-version">2. Retrieve Specific Version</a></li>
+<li><a href="#3-retrieve-all-versions">3. Retrieve All Versions</a></li>
+</ul>
+<p><strong>Error Cases</strong></p>
+<ul>
+<li><a href="#4-secret-not-found">4. Secret Not Found</a></li>
+<li><a href="#5-version-not-found">5. Version Not Found</a></li>
+<li><a href="#6-insufficient-shards">6. Insufficient Shards</a></li>
+<li><a href="#7-ingress-unavailable">7. Ingress Unavailable</a></li>
+<li><a href="#8-node-unavailable">8. Node Unavailable</a></li>
+<li><a href="#9-local-shard-read-failure">9. Local Shard Read Failure</a></li>
+<li><a href="#10-version-enumeration-failure">10. Version Enumeration Failure</a></li>
+<li><a href="#11-shard-reconstruction-failure">11. Shard Reconstruction Failure</a></li>
+</ul>
+<hr>
+<h2 id="1-retrieve-latest-version">1. Retrieve Latest Version</h2>
+<ul>
+<li>Client sends a GET request for a secret key without specifying a version</li>
+<li>Traefik ingress forwards the request to any DSV Worker (Coordinating Node)</li>
+<li>Coordinating Node consults replicated key metadata to resolve the current latest version number</li>
+<li>Node loads its own local shard for <code>user:key:latest-version</code> from durable storage</li>
+<li>Node requests k-1 additional shards from peer nodes via ScaleCube</li>
+<li>Node reconstructs the plaintext secret in memory using Shamir's algorithm (k of n shards)</li>
+<li>Secret value is returned to the client; plaintext is cleared from memory immediately</li>
+<li><strong>Response</strong>: <code>200 OK</code></li>
+</ul>
+<pre class="mermaid">sequenceDiagram
+    participant User
+    participant Ingress as Traefik Ingress
+    participant Node as Coordinating Node
+    participant Peers as Peer Nodes
+
+    User-&gt;&gt;Ingress: GET /secret/{key}
+    Ingress-&gt;&gt;Node: Forward HTTP request
+    Node-&gt;&gt;Node: Resolve latest version from replicated metadata for {key}
+    Node-&gt;&gt;Node: Load local shard for user:key:version from storage
+    Node-&gt;&gt;Peers: Request k-1 shards for user:key:version
+    Peers--&gt;&gt;Node: Return shards (encrypted in transit)
+    Node-&gt;&gt;Node: Reconstruct plaintext in memory&lt;br/&gt;using Shamir's algorithm (k of n shards)
+    Node--&gt;&gt;Ingress: Return secret value + version
+    Ingress--&gt;&gt;User: Secret value + version
+</pre>
+<hr>
+<h2 id="2-retrieve-specific-version">2. Retrieve Specific Version</h2>
+<ul>
+<li>Client sends a GET request for a secret key with an explicit version number</li>
+<li>Traefik ingress forwards the request to any DSV Worker (Coordinating Node)</li>
+<li>Coordinating Node skips version resolution — it uses the requested version directly</li>
+<li>Node loads its own local shard for <code>user:key:requested-version</code> from durable storage</li>
+<li>Node requests k-1 additional shards from peer nodes via ScaleCube for the same version</li>
+<li>Node reconstructs the plaintext secret in memory using Shamir's algorithm (k of n shards)</li>
+<li>Secret value for the requested version is returned to the client; plaintext is cleared from memory</li>
+<li><strong>Response</strong>: <code>200 OK</code></li>
+</ul>
+<pre class="mermaid">sequenceDiagram
+    participant User
+    participant Ingress as Traefik Ingress
+    participant Node as Coordinating Node
+    participant Peers as Peer Nodes
+
+    User-&gt;&gt;Ingress: GET /secret/{key}?version={v}
+    Ingress-&gt;&gt;Node: Forward HTTP request
+    Node-&gt;&gt;Node: Load local shard for user:key:v from storage
+    Node-&gt;&gt;Peers: Request k-1 shards for user:key:v
+    Peers--&gt;&gt;Node: Return shards (encrypted in transit)
+    Node-&gt;&gt;Node: Reconstruct plaintext in memory&lt;br/&gt;using Shamir's algorithm (k of n shards)
+    Node-&gt;&gt;Node: Clear plaintext from memory
+    Node--&gt;&gt;Ingress: Return secret value + version
+    Ingress--&gt;&gt;User: Secret value (version: v)
+</pre>
+<hr>
+<h2 id="3-retrieve-all-versions">3. Retrieve All Versions</h2>
+<ul>
+<li>Client sends a GET request for a secret key requesting all versions</li>
+<li>Traefik ingress forwards the request to any DSV Worker (Coordinating Node)</li>
+<li>Coordinating Node queries its local storage to enumerate all known versions of <code>user:key</code></li>
+<li>For each version, the node loads its local shard and requests k-1 shards from peers via ScaleCube</li>
+<li>Each version's plaintext is reconstructed independently in memory and added to the result map</li>
+<li>Plaintext for each version is cleared from memory as soon as it is added to the map</li>
+<li>Node returns the complete map of version → secret value to the client</li>
+<li><strong>Response</strong>: <code>200 OK</code></li>
+</ul>
+<pre class="mermaid">sequenceDiagram
+    participant User
+    participant Ingress as Traefik Ingress
+    participant Node as Coordinating Node
+    participant Peers as Peer Nodes
+
+    User-&gt;&gt;Ingress: GET /secret/{key}/versions
+    Ingress-&gt;&gt;Node: Forward HTTP request
+    Node-&gt;&gt;Node: Enumerate all stored versions for user:key
+    loop For each version V
+        Node-&gt;&gt;Node: Load local shard for user:key:V from storage
+        Node-&gt;&gt;Peers: Request k-1 shards for user:key:V
+        Peers--&gt;&gt;Node: Return shards (encrypted in transit)
+        Node-&gt;&gt;Node: Reconstruct plaintext in memory&lt;br/&gt;using Shamir's algorithm (k of n shards)
+        Node-&gt;&gt;Node: Add V → secret value to result map&lt;br/&gt;Clear plaintext from memory
+    end
+    Node--&gt;&gt;Ingress: Return map {version → secret value}
+    Ingress--&gt;&gt;User: Map of all versions to secret values
+</pre>
+<hr>
+<h2 id="4-secret-not-found">4. Secret Not Found</h2>
+<ul>
+<li><strong>When it happens</strong>: The key has no recorded versions for the provided user space.</li>
+<li><strong>Handling</strong>:<ul>
+<li>Receiving node checks local metadata first, then consults peers only if metadata is uncertain.</li>
+<li>If no node can confirm any version for the key, return <code>404 Not Found</code> with a stable error code.</li>
+<li>Cache the negative lookup briefly to reduce repeated fan-out.</li>
+</ul>
+</li>
+<li><strong>Response</strong>: <code>404 Not Found</code></li>
+</ul>
+<hr>
+<h2 id="5-version-not-found">5. Version Not Found</h2>
+<ul>
+<li><strong>When it happens</strong>: The key exists, but the requested version does not.</li>
+<li><strong>Handling</strong>:<ul>
+<li>Validate the requested version against version metadata (local + quorum) before shard fetch.</li>
+<li>If the version is missing in a majority of metadata sources, return <code>404 Not Found</code>.</li>
+<li>Include the latest known version in the response body (not headers) when safe to help clients recover.</li>
+<li>Avoid reconstruct attempts for unknown versions to reduce load.</li>
+</ul>
+</li>
+<li><strong>Response</strong>: <code>404 Not Found</code></li>
+</ul>
+<hr>
+<h2 id="6-insufficient-shards">6. Insufficient Shards</h2>
+<ul>
+<li><strong>When it happens</strong>: Fewer than k shards are available due to node loss, partition, or read failures.</li>
+<li><strong>Handling</strong>:<ul>
+<li>Attempt reads from additional peers until the shard budget is exhausted or k shards are collected.</li>
+<li>If k shards cannot be assembled, return <code>503 Service Unavailable</code> with a retryable error code.</li>
+<li>Include a <code>Retry-After</code> hint based on recent cluster health.</li>
+<li>Record a quorum health event for operator visibility.</li>
+</ul>
+</li>
+<li><strong>Response</strong>: <code>503 Service Unavailable</code></li>
+</ul>
+<hr>
+<h2 id="7-ingress-unavailable">7. Ingress Unavailable</h2>
+<ul>
+<li><strong>When it happens</strong>: The Traefik ingress is unreachable or returns errors to the client.</li>
+<li><strong>Handling</strong>:<ul>
+<li>Clients should retry with exponential backoff and jitter.</li>
+<li>Ingress instances should be stateless and horizontally scaled behind a load balancer.</li>
+<li>Use health checks and circuit breakers to avoid routing to unhealthy ingress pods.</li>
+<li>Return <code>503 Service Unavailable</code> when the ingress is overloaded.</li>
+</ul>
+</li>
+<li><strong>Response</strong>: <code>503 Service Unavailable</code></li>
+</ul>
+<hr>
+<h2 id="8-node-unavailable">8. Node Unavailable</h2>
+<ul>
+<li><strong>When it happens</strong>: The target node is down or unreachable.</li>
+<li><strong>Handling</strong>:<ul>
+<li>Ingress retries on another node; routing is leaderless.</li>
+<li>Node-to-node shard requests use timeouts and fall back to other peers.</li>
+<li>If a receiving node cannot reach enough peers to reach k shards, treat as insufficient shards.</li>
+<li>Track node health and quarantine flapping nodes temporarily.</li>
+</ul>
+</li>
+<li><strong>Response</strong>: <code>503 Service Unavailable</code></li>
+</ul>
+<hr>
+<h2 id="9-local-shard-read-failure">9. Local Shard Read Failure</h2>
+<ul>
+<li><strong>When it happens</strong>: Local storage returns an error or corrupted shard data.</li>
+<li><strong>Handling</strong>:<ul>
+<li>Retry the local read once if the error is transient.</li>
+<li>If still failing, fetch a replacement shard from a peer if redundancy allows.</li>
+<li>If k shards can still be assembled, proceed; otherwise return <code>503 Service Unavailable</code>.</li>
+<li>Mark the local shard as suspect and trigger background repair.</li>
+</ul>
+</li>
+<li><strong>Response</strong>: <code>503 Service Unavailable</code></li>
+</ul>
+<hr>
+<h2 id="10-version-enumeration-failure">10. Version Enumeration Failure</h2>
+<ul>
+<li><strong>When it happens</strong>: The node cannot list versions due to metadata or storage errors.</li>
+<li><strong>Handling</strong>:<ul>
+<li>Retry with bounded backoff and, if configured, query peer metadata.</li>
+<li>If enumeration still fails, return <code>503 Service Unavailable</code> with a retryable error code.</li>
+<li>Do not partially return results unless explicitly requested by the client.</li>
+<li>Emit an error metric tagged by storage backend.</li>
+</ul>
+</li>
+<li><strong>Response</strong>: <code>503 Service Unavailable</code></li>
+</ul>
+<hr>
+<h2 id="11-shard-reconstruction-failure">11. Shard Reconstruction Failure</h2>
+<ul>
+<li><strong>When it happens</strong>: Collected shards fail integrity checks or reconstruction cannot complete.</li>
+<li><strong>Handling</strong>:<ul>
+<li>Validate shard checksums and reject mismatched shards.</li>
+<li>Attempt to replace bad shards by querying additional peers.</li>
+<li>If reconstruction still fails, return <code>500 Internal Server Error</code> for integrity failures or <code>503</code> if insufficient good shards.</li>
+<li>Log and quarantine offending shards for investigation.</li>
+</ul>
+</li>
+<li><strong>Response</strong>: <code>500 Internal Server Error</code> or <code>503 Service Unavailable</code></li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2026 archive</a> / <a href="../../index.html">Video-Streaming</a> / <a href="../index.html">k8s</a> / <a href="index.html">templates</a> / <span>configmap.yaml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">56 lines · 3.2 KB · <a href="configmap.yaml">View raw file</a></p>
+            <pre class="code-view"><code>apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+data:
+  MINIO_ENDPOINT: &quot;http://{{ .Release.Name }}-minio:9000&quot;
+  MINIO_PUBLIC_ENDPOINT: {{ if .Values.minio.loadBalancerIP }}&quot;http://{{ .Values.minio.loadBalancerIP }}:9000&quot;{{ else }}{{ .Values.config.minioPublicEndpoint | quote }}{{ end }}
+  MINIO_BUCKET_NAME: {{ .Values.config.minioBucketName | quote }}
+  MINIO_REGION: {{ .Values.config.minioRegion | quote }}
+  CHUNK_DURATION_SECONDS: {{ .Values.config.chunkDuration | quote }}
+  PG_DB: {{ .Values.config.pgDb | quote }}
+  # When pgbouncer.enabled=true, services connect to PgBouncer which multiplexes
+  # connections onto a small fixed pool toward Postgres.
+  PG_URL: {{ if .Values.pgbouncer.enabled -}}
+    &quot;jdbc:postgresql://{{ .Release.Name }}-pgbouncer:5432/{{ .Values.config.pgDb }}&quot;
+  {{- else -}}
+    &quot;jdbc:postgresql://{{ .Release.Name }}-postgres:5432/{{ .Values.config.pgDb }}&quot;
+  {{- end }}
+  RABBITMQ_HOST: &quot;{{ .Release.Name }}-rabbitmq&quot;
+  RABBITMQ_PORT: {{ .Values.config.rabbitmqPort | quote }}
+  RABBITMQ_MANAGEMENT_PORT: {{ .Values.autoscaler.rabbitmqManagementPort | quote }}
+  RABBITMQ_VHOST: {{ .Values.config.rabbitmqVhost | quote }}
+  RABBITMQ_EXCHANGE: {{ .Values.config.rabbitmqExchange | quote }}
+  RABBITMQ_STATUS_QUEUE: {{ .Values.config.rabbitmqStatusQueue | quote }}
+  RABBITMQ_STATUS_BINDING: {{ .Values.config.rabbitmqStatusBinding | quote }}
+  RABBITMQ_STATUS_QUEUE_PROCESSING: {{ .Values.config.rabbitmqStatusQueueProcessing | quote }}
+  RABBITMQ_TASK_QUEUE: {{ .Values.config.rabbitmqTaskQueue | quote }}
+  RABBITMQ_TASK_BINDING: {{ .Values.config.rabbitmqTaskBinding | quote }}
+  STATUS_PORT: {{ .Values.config.statusPort | quote }}
+  PROCESSING_PORT: {{ .Values.config.processingPort | quote }}
+  STREAMING_PORT: {{ .Values.config.streamingPort | quote }}
+  {{- if .Values.config.workerPoolSize }}
+  WORKER_POOL_SIZE: {{ .Values.config.workerPoolSize | quote }}
+  {{- end }}
+  {{- if .Values.config.uploadThreadPoolSize }}
+  UPLOAD_THREAD_POOL_SIZE: {{ .Values.config.uploadThreadPoolSize | quote }}
+  {{- end }}
+  {{- if .Values.config.maxInFlightSegmentUploads }}
+  MAX_IN_FLIGHT_SEGMENT_UPLOADS: {{ .Values.config.maxInFlightSegmentUploads | quote }}
+  {{- end }}
+  {{- if .Values.config.pgPoolSize }}
+  PG_POOL_SIZE: {{ .Values.config.pgPoolSize | quote }}
+  {{- end }}
+  PROCESSING_RECOVERY_RECONCILIATION_MILLIS: {{ .Values.config.processingRecoveryReconciliationMillis | quote }}
+  PROCESSING_RECOVERY_QUEUED_STALE_MILLIS: {{ .Values.config.processingRecoveryQueuedStaleMillis | quote }}
+  LOCAL_UPLOAD_WORKER_COUNT: {{ .Values.config.localUploadWorkerCount | quote }}
+  THREADS_PER_WORKER: {{ .Values.config.threadsPerWorker | quote }}
+  FFMPEG_PRESET: {{ .Values.config.ffmpegPreset | quote }}
+  PROCESSING_SPOOL_ROOT: {{ .Values.config.processingSpoolRoot | quote }}
+  STORAGE_RETRY_INITIAL_DELAY_MS: {{ .Values.config.storageRetryInitialDelayMs | quote }}
+  STORAGE_RETRY_MAX_DELAY_MS: {{ .Values.config.storageRetryMaxDelayMs | quote }}
+  STORAGE_RETRY_MAX_ATTEMPTS: {{ .Values.config.storageRetryMaxAttempts | quote }}
+  DEV_LOG_MAX_PEEK: {{ .Values.config.devLogMaxPeek | quote }}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

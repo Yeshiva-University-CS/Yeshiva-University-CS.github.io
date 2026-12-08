@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistriBox · 2023 Capstone Archive</title>
+    <meta name="description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistriBox · 2023 Capstone Archive">
+    <meta property="og:description" content="Archived repository yolshin/DistriBox from the 2023 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2023 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2023 archive</a> / <a href="../../../../../../../../index.html">DistriBox</a> / <a href="../../../../../../../index.html">fds</a> / <a href="../../../../../../index.html">src</a> / <a href="../../../../../index.html">test</a> / <a href="../../../../index.html">java</a> / <a href="../../../index.html">com</a> / <a href="../../index.html">distribox</a> / <a href="../index.html">fds</a> / <a href="index.html">controllers</a> / <span>FilesControllerTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/yolshin/DistriBox" target="_blank" rel="noopener">yolshin/DistriBox</a>, commit <code>45ca88343c25</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">172 lines · 6.6 KB · <a href="FilesControllerTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distribox.fds.controllers;
+
+import com.distribox.fds.SharedTests;
+import com.distribox.fds.entities.File;
+import com.distribox.fds.entities.Server;
+import com.distribox.fds.entities.User;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.context.annotation.PropertySource;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.RequestEntity;
+import org.springframework.http.ResponseEntity;
+
+import java.net.http.HttpClient;
+import java.util.*;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@PropertySource(&quot;classpath:application.properties&quot;)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+public class FilesControllerTest extends SharedTests {
+
+	private static final Logger log = LoggerFactory.getLogger(FilesControllerTest.class);
+	@Autowired
+	private ServersController serversController;
+
+	@Autowired
+	private FilesController filesController;
+	@Autowired
+	public TestRestTemplate restTemplate;
+
+	@Value(value=&quot;${local.server.port}&quot;)
+	public int port;
+
+	@Test
+	public void contextLoads() {
+		assertNotNull(serversController);
+	}
+
+	@Test
+	public void saveFileTest() {
+		Map&lt;String, Object&gt; body = new HashMap&lt;&gt;();
+		String filepath = &quot;/saveFileTest/file1.txt&quot;;
+		body.put(&quot;filepath&quot;, filepath);
+		body.put(&quot;userid&quot;, &quot;sftUser&quot;);
+		List&lt;String&gt; serverids = serverList().stream().map(Server::getId).toList();
+		body.put(&quot;serverids&quot;, serverids);
+		Map&lt;String, String&gt; response = restTemplate.postForObject(&quot;http://localhost:&quot; + port + &quot;/saveFile&quot;, body,
+				Map.class);
+		String filePath2 = response.get(&quot;filepath&quot;);
+		assertNotNull(filePath2);
+		User u = usersRepository.findByUserid(&quot;sftUser&quot;);
+		Set&lt;String&gt; filepaths = u.files.stream().map(f -&gt; f.filepath).collect(Collectors.toSet());
+		assertFalse(filepaths.contains(filepath));
+		ResponseEntity&lt;String&gt; savedResponse = restTemplate.postForEntity(&quot;http://localhost:&quot; + port +
+						&quot;/savedFile?filePath=&quot; + filePath2, null, String.class);
+		assertTrue(savedResponse.getStatusCode().is2xxSuccessful());
+		RequestEntity&lt;String&gt; re = RequestEntity.method(HttpMethod.POST, &quot;http://localhost:&quot; + port +
+						&quot;/getFile&quot;)
+				.body(&quot;filePath=&quot; + filePath2);
+		ResponseEntity&lt;String&gt; responseEntity = restTemplate.exchange(re, String.class);
+		assertTrue(responseEntity.getStatusCode().is2xxSuccessful());
+	}
+
+	@Test
+	public void addServersToFileTest() {
+		String filePath = &quot;benFile&quot;;
+		List&lt;String&gt; serverids = List.of(&quot;s2&quot;);
+		Map&lt;String, Object&gt; body = new HashMap&lt;&gt;();
+		body.put(&quot;filepath&quot;, filePath);
+		body.put(&quot;userid&quot;, &quot;benE&quot;);
+		body.put(&quot;serverids&quot;, serverids);
+		ResponseEntity&lt;Map&gt; response = restTemplate.postForEntity(&quot;http://localhost:&quot; + port + &quot;/saveFile&quot;, body,
+				Map.class);
+		assertTrue(response.getStatusCode().is2xxSuccessful());
+		String[] expectedIds = {&quot;s1&quot;, &quot;s2&quot;};
+		ResponseEntity&lt;String&gt; ackResponse = restTemplate.postForEntity(&quot;http://localhost:&quot; + port +
+				&quot;/savedFile?filePath=&quot; + filePath, null, String.class);
+		assertTrue(ackResponse.getStatusCode().is2xxSuccessful());
+		File file = filesRepository.findByFilepath(filePath).get();
+		List&lt;String&gt; actualIds = file.getServers().stream().map(Server::getId).toList();
+		assertArrayEquals(actualIds.toArray(), expectedIds);
+	}
+
+	@Test
+	public void addServersToFileWithoutAckFist() {
+
+		String filePath = &quot;myFile&quot;;
+		Map&lt;String, Object&gt; body = new HashMap&lt;&gt;();
+		body.put(&quot;filepath&quot;, filePath);
+		body.put(&quot;userid&quot;, &quot;benE&quot;);
+		body.put(&quot;serverids&quot;, List.of(&quot;s1&quot;));
+		//Add server, but don&#x27;t send ack yet
+		ResponseEntity&lt;Map&gt; response = restTemplate.postForEntity(&quot;http://localhost:&quot; + port + &quot;/saveFile&quot;, body,
+				Map.class);
+		assertTrue(response.getStatusCode().is2xxSuccessful());
+		body.put(&quot;serverids&quot;, List.of(&quot;s2&quot;));
+		//Add another server to the file
+		response = restTemplate.postForEntity(&quot;http://localhost:&quot; + port + &quot;/saveFile&quot;, body,
+				Map.class);
+		assertTrue(response.getStatusCode().is2xxSuccessful());
+		String[] expectedIds = {&quot;s1&quot;, &quot;s2&quot;};
+		//Finally, send the ACK
+		ResponseEntity&lt;String&gt; ackResponse = restTemplate.postForEntity(&quot;http://localhost:&quot; + port +
+				&quot;/savedFile?filePath=&quot; + filePath, null, String.class);
+		assertTrue(ackResponse.getStatusCode().is2xxSuccessful());
+		File file = filesRepository.findByFilepath(filePath).get();
+		List&lt;String&gt; actualIds = file.getServers().stream().map(Server::getId).toList();
+		assertArrayEquals(actualIds.toArray(), expectedIds);
+	}
+
+	@Test
+	public void removeServerTest() {
+		String filePath = &quot;file1&quot;;
+		File file = filesRepository.findByFilepath(filePath).get();
+		assertEquals(2, file.getServers().size());
+		String serverid = &quot;s2&quot;;
+		Server s2 = serversRepository.findById(serverid).get();
+		assertTrue(file.getServers().contains(s2));
+		RequestEntity&lt;Map&gt; re = RequestEntity.method(HttpMethod.DELETE, &quot;http://localhost:&quot; + port +
+						&quot;/removeServerFromFile&quot;)
+						.body(Map.of(&quot;filePath&quot;, filePath,
+									&quot;serverid&quot;, serverid));
+
+		ResponseEntity&lt;String&gt; response = restTemplate.exchange(re, String.class);
+		assertTrue(response.getStatusCode().is2xxSuccessful());
+		file = filesRepository.findByFilepath(filePath).get();
+		s2 = serversRepository.findById(serverid).get();
+		assertFalse(file.getServers().contains(s2));
+	}
+
+	@Test
+	public void noFilepath() {
+		String userId = &quot;mberk&quot;;
+		List&lt;String&gt; serverids = List.of(&quot;s1&quot;);
+		Map&lt;String, Object&gt; body = new HashMap&lt;&gt;();
+		body.put(&quot;userid&quot;, userId);
+		body.put(&quot;serverids&quot;, serverids);
+		ResponseEntity&lt;Map&gt; response = restTemplate.postForEntity(&quot;http://localhost:&quot; + port + &quot;/saveFile&quot;, body,
+				Map.class);
+		assertTrue(response.getStatusCode().is4xxClientError());
+	}
+
+	@Test
+	public void noUserid() {
+		List&lt;String&gt; serverids = List.of(&quot;s1&quot;);
+		Map&lt;String, Object&gt; body = new HashMap&lt;&gt;();
+		body.put(&quot;filepath&quot;, &quot;/mberk/noUserId&quot;);
+		body.put(&quot;serverids&quot;, serverids);
+		ResponseEntity&lt;Map&gt; response = restTemplate.postForEntity(&quot;http://localhost:&quot; + port + &quot;/saveFile&quot;, body,
+				Map.class);
+		assertTrue(response.getStatusCode().is4xxClientError());
+	}
+
+	@Test
+	public void noServerids() {
+		Map&lt;String, Object&gt; body = new HashMap&lt;&gt;();
+		body.put(&quot;filepath&quot;, &quot;/mberk/noUserId&quot;);
+		body.put(&quot;userid&quot;, &quot;mberk&quot;);
+		ResponseEntity&lt;Map&gt; response = restTemplate.postForEntity(&quot;http://localhost:&quot; + port + &quot;/saveFile&quot;, body,
+				Map.class);
+		assertTrue(response.getStatusCode().is4xxClientError());
+	}
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

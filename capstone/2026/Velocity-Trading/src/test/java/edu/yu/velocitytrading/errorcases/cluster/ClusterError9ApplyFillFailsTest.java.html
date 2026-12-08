@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Velocity-Trading · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Velocity-Trading · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Velocity-Trading from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../index.html">Velocity-Trading</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">test</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">edu</a> / <a href="../../../index.html">yu</a> / <a href="../../index.html">velocitytrading</a> / <a href="../index.html">errorcases</a> / <a href="index.html">cluster</a> / <span>ClusterError9ApplyFillFailsTest.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Velocity-Trading" target="_blank" rel="noopener">S26-Distributed-Capstone/Velocity-Trading</a>, commit <code>abd3c6fd0e92</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">608 lines · 31.1 KB · <a href="ClusterError9ApplyFillFailsTest.java">View raw file</a></p>
+            <pre class="code-view"><code>package edu.yu.velocitytrading.errorcases.cluster;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.*;
+import edu.yu.velocitytrading.model.*;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+
+import java.io.*;
+import java.net.URI;
+import java.net.http.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * k3s/Kubernetes variant for error case 9: an order is matching at the
+ * exchange, but the {@code apply-fill} call against {@code exposure-reservation}
+ * (which converts reserved capacity into actual position) fails or times out.
+ *
+ * &lt;p&gt;Per {@code docs/error-cases.md#error-case-9}, apply-fill is invoked by the
+ * EXCHANGE — {@code FillOrderDispatcher.releaseReservedExposure} on the RSocket
+ * route {@code reservations.{symbol}.apply-fill}, keyed by symbol — as the FIRST
+ * mutating step of {@code dispatchOrder}, before the quote is decremented or any
+ * {@code Fill} is sent to trading-state. So when apply-fill fails the dispatch
+ * short-circuits: the order is rejected ({@code OrderValidationException}), no
+ * fill is generated, and the position/quote are left unchanged. There is no
+ * &quot;over-reservation&quot; — that earlier narrative assumed the fill was recorded
+ * first, which this codebase never does (apply-fill precedes the fill).
+ *
+ * &lt;p&gt;Triggering an apply-fill failure without a dedicated fault-injection hook
+ * means crashing the {@code exposure-reservation} service itself. Scaling
+ * {@code sts/exposure-reservation} to 0 takes that RSocket path out exactly as
+ * the documented failure does. The trade-off is that creating fresh reservations
+ * is also broken during the downtime — that&#x27;s why this test asserts on the
+ * durability of pre-existing reservations rather than trying to observe a single
+ * fill&#x27;s apply-fill round-trip.
+ *
+ * &lt;p&gt;What this proves:
+ * &lt;ol&gt;
+ *   &lt;li&gt;While exposure-reservation is down, every order that would otherwise
+ *       match is rejected at the apply-fill RPC — zero fills slip through
+ *       (the {@code outageAccepted == 0} assertion).&lt;/li&gt;
+ *   &lt;li&gt;Reservation state (per-symbol capacity) survives a hard
+ *       {@code exposure-reservation} crash via the postgres-backed Hazelcast
+ *       MapStore, and the firm-wide bid/ask caps still hold on the
+ *       post-restart {@code /exposure} read.&lt;/li&gt;
+ *   &lt;li&gt;End-to-end recovery: after restart, MMs successfully create new
+ *       reservations, the exchange&#x27;s apply-fill calls succeed, and order
+ *       traffic produces fresh fills.&lt;/li&gt;
+ * &lt;/ol&gt;
+ *
+ * &lt;p&gt;Scope: this test bounces ONLY {@code sts/exposure-reservation} — every
+ * other tier stays up. The broader full-system restart already covered by
+ * {@link ClusterError11RecoveryAfterFullSystemRestartTest} would mask the
+ * apply-fill-specific failure mode under generic restart noise.
+ *
+ * &lt;p&gt;Pre-conditions:
+ * &lt;ol&gt;
+ *   &lt;li&gt;Build offline image bundle and import on every k3s node.&lt;/li&gt;
+ *   &lt;li&gt;{@code kubectl apply -k k8s/}.&lt;/li&gt;
+ * &lt;/ol&gt;
+ *
+ * &lt;p&gt;Opt-in: {@code -Dcluster.k8s.it=true}.
+ *
+ * &lt;p&gt;Tunables (system properties):
+ * &lt;ul&gt;
+ *   &lt;li&gt;{@code cluster.k8s.host}      host that exposes NodePorts (default: localhost)&lt;/li&gt;
+ *   &lt;li&gt;{@code cluster.k8s.namespace} k8s namespace (default: market-maker)&lt;/li&gt;
+ *   &lt;li&gt;{@code kubectl}               kubectl binary path (default: kubectl)&lt;/li&gt;
+ *   &lt;li&gt;{@code kubectl.ssh}           ssh prefix (default: ssh sack@192.168.8.11)&lt;/li&gt;
+ *   &lt;li&gt;{@code kubectl.remote}        remote kubectl command (default: doas env KUBECONFIG=... kubectl)&lt;/li&gt;
+ * &lt;/ul&gt;
+ */
+@EnabledIfSystemProperty(named = &quot;cluster.k8s.it&quot;, matches = &quot;true&quot;)
+class ClusterError9ApplyFillFailsTest {
+
+    /** NodePort -&gt; StatefulSet pod name, for the 7 MM nodes. */
+    private static final SortedMap&lt;Integer, String&gt; MM_PORT_TO_POD;
+    static {
+        SortedMap&lt;Integer, String&gt; m = new TreeMap&lt;&gt;();
+        m.put(30081, &quot;mm-0&quot;);
+        m.put(30082, &quot;mm-1&quot;);
+        m.put(30083, &quot;mm-2&quot;);
+        m.put(30084, &quot;mm-3&quot;);
+        m.put(30085, &quot;mm-4&quot;);
+        m.put(30086, &quot;mm-5&quot;);
+        m.put(30087, &quot;mm-6&quot;);
+        MM_PORT_TO_POD = Collections.unmodifiableSortedMap(m);
+    }
+
+    private static final Set&lt;String&gt; SEED_SYMBOLS = new TreeSet&lt;&gt;(List.of(
+            &quot;AAPL&quot;, &quot;MSFT&quot;, &quot;GOOG&quot;, &quot;TSLA&quot;, &quot;NVDA&quot;, &quot;AMZN&quot;, &quot;META&quot;));
+
+    private static final int WARMUP_WAVES = 5;
+    private static final long WAVE_INTERVAL_MS = 1500;
+    private static final int ORDERS_PER_SYMBOL_PER_WAVE = 2;
+
+    // NodePorts defined in k8s/*.yaml — mirror the other k8s tests.
+    private static final int TRADING_STATE_PORT = 30180;
+    private static final int EXCHANGE_PORT      = 30181;
+    private static final int EXPOSURE_RES_PORT  = 30182;
+    private static final int PUBLISHER_PORT     = 30183;
+
+    /** The exposure-reservation StatefulSet HA replica count from k8s/. */
+    private static final int RES_FULL_REPLICAS = 3;
+    /** Length of the simulated apply-fill outage. Must comfortably exceed the
+     *  30s quote TTL so that every pre-outage quote has expired by recovery,
+     *  forcing MMs to republish fresh quotes (and thus issue fresh
+     *  createReservation calls) once the service is back. */
+    private static final Duration OUTAGE_DURATION = Duration.ofSeconds(45);
+
+    private static final String HOST = System.getProperty(&quot;cluster.k8s.host&quot;, &quot;localhost&quot;);
+    private static final String NS   = System.getProperty(&quot;cluster.k8s.namespace&quot;, &quot;market-maker&quot;);
+    private static final String KUBECTL = System.getProperty(&quot;kubectl&quot;, &quot;kubectl&quot;);
+
+    private static final String KUBECTL_SSH = System.getProperty(&quot;kubectl.ssh&quot;,
+            &quot;ssh sack@192.168.8.11&quot;);
+    private static final String KUBECTL_REMOTE = System.getProperty(&quot;kubectl.remote&quot;,
+            &quot;doas env KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl&quot;);
+
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+    @BeforeAll
+    static void waitForStack() throws Exception {
+        System.out.println(&quot;[ERR9-k8s] host=&quot; + HOST + &quot; namespace=&quot; + NS);
+
+        awaitHealthy(&quot;trading-state&quot;,        TRADING_STATE_PORT, &quot;/health&quot;,               Duration.ofMinutes(5));
+        awaitHealthy(&quot;exposure-reservation&quot;, EXPOSURE_RES_PORT,  &quot;/health&quot;,               Duration.ofMinutes(5));
+        awaitHealthy(&quot;exchange&quot;,             EXCHANGE_PORT,      &quot;/health&quot;,               Duration.ofMinutes(5));
+        awaitHealthy(&quot;external-publisher&quot;,   PUBLISHER_PORT,     &quot;/health&quot;,               Duration.ofMinutes(5));
+        for (Map.Entry&lt;Integer, String&gt; e : MM_PORT_TO_POD.entrySet()) {
+            awaitHealthy(e.getValue(), e.getKey(), &quot;/marketmaker/status&quot;, Duration.ofMinutes(5));
+        }
+
+        System.out.println(&quot;[ERR9-k8s] waiting for 7-node cluster convergence...&quot;);
+        awaitCondition(Duration.ofMinutes(8),
+                ClusterError9ApplyFillFailsTest::allNodesConverged,
+                &quot;cluster did not converge within 8 minutes&quot;);
+        System.out.println(&quot;[ERR9-k8s] full stack up.&quot;);
+    }
+
+    @AfterAll
+    static void restoreReservationService() {
+        // Belt-and-suspenders restore in case the test failed before its
+        // own scale-up. Without this, a failure mid-test would leave the
+        // reservation StatefulSet at 0 replicas and poison subsequent
+        // test runs on the same cluster.
+        try {
+            System.out.println(&quot;[ERR9-k8s] @AfterAll: ensuring sts/exposure-reservation back to &quot;
+                    + RES_FULL_REPLICAS + &quot; replicas&quot;);
+            scaleExposureReservation(RES_FULL_REPLICAS);
+            awaitHealthy(&quot;exposure-reservation&quot;, EXPOSURE_RES_PORT, &quot;/health&quot;, Duration.ofMinutes(5));
+        } catch (Exception e) {
+            System.err.println(&quot;[ERR9-k8s] failed to restore sts/exposure-reservation replica count: &quot; + e);
+        }
+    }
+
+    @Test
+    void applyFillOutageDoesNotLeakOrCorruptReservationsAndPipelineRecovers() throws Exception {
+        // 1. Seed quotes so every symbol has a starting point at the
+        //    exchange, then drive enough orders to ensure each owning MM has
+        //    been through at least one replace cycle and the exposure
+        //    reservation map holds non-trivial per-symbol entries.
+        System.out.println(&quot;[ERR9-k8s] seeding bootstrap quotes...&quot;);
+        List&lt;String&gt; seedList = new ArrayList&lt;&gt;(SEED_SYMBOLS);
+        List&lt;UUID&gt; bootstrapIds = seedQuotes(seedList);
+        assertEquals(SEED_SYMBOLS.size(), new HashSet&lt;&gt;(bootstrapIds).size(),
+                &quot;publisher must return one quoteId per symbol&quot;);
+
+        System.out.println(&quot;[ERR9-k8s] warmup: &quot; + WARMUP_WAVES + &quot; waves...&quot;);
+        for (int wave = 1; wave &lt;= WARMUP_WAVES; wave++) {
+            int accepted = submitOrdersViaPublisher(ORDERS_PER_SYMBOL_PER_WAVE,
+                    new ArrayList&lt;&gt;(SEED_SYMBOLS));
+            System.out.println(&quot;[ERR9-k8s] wave &quot; + wave + &quot;: exchange accepted &quot; + accepted + &quot; orders&quot;);
+            Thread.sleep(WAVE_INTERVAL_MS);
+        }
+
+        // 2. Snapshot pre-crash exposure state. We require at least one active
+        //    reservation here (plus prior fills, proving apply-fill has
+        //    actually been exercised) so the post-crash durability check has
+        //    something meaningful to verify against.
+        ExposureState preCrashExposure = currentExposure();
+        assertNotNull(preCrashExposure, &quot;pre-crash exposure must be readable&quot;);
+        long preFillCount = countFills();
+        assertTrue(preFillCount &gt; 0,
+                &quot;warmup must have produced at least one fill so the system has &quot;
+                        + &quot;actually invoked apply-fill; got &quot; + preFillCount);
+        assertTrue(preCrashExposure.activeReservations() &gt;= 1,
+                &quot;pre-crash there must be at least one active reservation; got &quot; + preCrashExposure);
+        System.out.println(&quot;[ERR9-k8s] pre-crash exposure: &quot; + preCrashExposure
+                + &quot;, fills=&quot; + preFillCount);
+
+        // 3. Take exposure-reservation down. This is the only way to
+        //    force apply-fill RPCs to fail in this codebase — the exchange&#x27;s
+        //    FillOrderDispatcher.releaseReservedExposure call to
+        //    `reservations.{symbol}.apply-fill` will now throw, which in
+        //    turn means dispatchOrder rejects the order before sending a
+        //    Fill. The remaining tiers (trading-state, exchange, mm) are
+        //    untouched so we can keep probing them.
+        System.out.println(&quot;[ERR9-k8s] scaling sts/exposure-reservation to 0 — apply-fill RPCs will now fail&quot;);
+        scaleExposureReservation(0);
+        awaitCondition(Duration.ofMinutes(2),
+                () -&gt; !healthy(EXPOSURE_RES_PORT, &quot;/health&quot;),
+                &quot;exposure-reservation NodePort still answered /health after scale-down&quot;);
+        System.out.println(&quot;[ERR9-k8s] exposure-reservation is down&quot;);
+
+        // 4. Drive order traffic during the outage. Each attempt walks the
+        //    same FillOrderDispatcher path that would call apply-fill and
+        //    must be rejected at the apply-fill step. We use the direct
+        //    crossing-order pattern (read current ask/bid, submit at
+        //    exactly that price — see {@link #submitCrossingOrder}) rather
+        //    than the publisher&#x27;s hardcoded $99/$101 limit orders: the
+        //    publisher&#x27;s prices only cross while MM quotes haven&#x27;t drifted
+        //    far from $100 via inventory skew, but the
+        //    apply-fill-failure invariant must hold against ANY quote
+        //    the exchange is willing to match. A crossing order&#x27;s only
+        //    legitimate rejection path while exposure-reservation is up
+        //    is &quot;no remaining qty on the side&quot;; with the service down,
+        //    every accepted match must additionally fail at the
+        //    apply-fill RPC step.
+        //
+        //    Why we don&#x27;t compare /state/fills before/after: the fills IMap
+        //    is shared in a single Hazelcast cluster that includes the
+        //    exposure-reservation members, so scaling them to 0 triggers
+        //    partition migrations and IMap.getAll() returns a transient
+        //    view (we&#x27;ve seen the count dip by ~2% mid-migration). The
+        //    data is durable (backupCount + MapStore), but the snapshot
+        //    is unreliable while members are rebalancing.
+        System.out.println(&quot;[ERR9-k8s] driving crossing orders against existing quotes while reservation service is down&quot;);
+        long outageDeadline = System.currentTimeMillis() + OUTAGE_DURATION.toMillis();
+        int outageAttempted = 0;
+        int outageAccepted = 0;
+        while (System.currentTimeMillis() &lt; outageDeadline) {
+            for (String symbol : SEED_SYMBOLS) {
+                outageAttempted++;
+                if (submitCrossingOrder(symbol) != null) outageAccepted++;
+            }
+            Thread.sleep(500);
+        }
+        System.out.println(&quot;[ERR9-k8s] outage traffic: attempted=&quot; + outageAttempted
+                + &quot; accepted=&quot; + outageAccepted);
+        assertEquals(0, outageAccepted,
+                &quot;while exposure-reservation was down, every dispatch must short-circuit at the &quot;
+                        + &quot;apply-fill RPC (FillOrderDispatcher.releaseReservedExposure throws &quot;
+                        + &quot;before fillSender.sendFill). attempted=&quot; + outageAttempted
+                        + &quot; accepted=&quot; + outageAccepted);
+
+        // 5. Bring exposure-reservation back. Its Hazelcast members
+        //    eager-load the reservations IMap from postgres via the
+        //    ReservationMapStore; once /health responds, the API surface
+        //    reflects the durable state again.
+        System.out.println(&quot;[ERR9-k8s] scaling sts/exposure-reservation back to &quot; + RES_FULL_REPLICAS);
+        scaleExposureReservation(RES_FULL_REPLICAS);
+        awaitHealthy(&quot;exposure-reservation&quot;, EXPOSURE_RES_PORT, &quot;/health&quot;, Duration.ofMinutes(5));
+
+        // 6. ASSERT — reservation state durable and firm-wide cap honored.
+        //    The case-9 guarantee is that a failed apply-fill never corrupts
+        //    exposure accounting. Concretely, on the post-restart read:
+        //      (a) totalCapacity is unchanged (sanity — config didn&#x27;t drift),
+        //      (b) bidUsage / askUsage are in [0, totalCapacity] (the
+        //          firm-wide bid/ask caps from logic.md §2 hold even after
+        //          the apply-fill outage),
+        //      (c) the per-symbol reservation map is durable: the
+        //          activeReservations count must not have shrunk to zero
+        //          (which would mean ReservationMapStore failed to eager-load
+        //          and the MM tier is starting from scratch).
+        //
+        //    Note: we deliberately do NOT assert post-restart usage &lt;=
+        //    pre-crash usage. Once exposure-reservation comes back, MMs
+        //    whose 30s quote TTLs lapsed during the outage cold-start fresh
+        //    quotes (ProductionQuoteGenerator treats an expired survivor as
+        //    null, per error-cases.md case 11), and the resulting
+        //    createReservation calls grant default-quantity capacity which
+        //    can legitimately exceed the partially-depleted pre-crash
+        //    residuals. The firm-wide cap is what the system actually
+        //    promises, and that&#x27;s what we check.
+        ExposureState postRestartExposure = currentExposure();
+        assertNotNull(postRestartExposure, &quot;post-restart exposure must be readable&quot;);
+        System.out.println(&quot;[ERR9-k8s] post-restart exposure: &quot; + postRestartExposure);
+        assertEquals(preCrashExposure.totalCapacity(), postRestartExposure.totalCapacity(),
+                &quot;totalCapacity must survive the restart unchanged&quot;);
+        assertTrue(postRestartExposure.bidUsage() &gt;= 0
+                        &amp;&amp; postRestartExposure.bidUsage() &lt;= postRestartExposure.totalCapacity(),
+                &quot;post-restart bidUsage out of [0, totalCapacity]: &quot; + postRestartExposure
+                        + &quot; — the firm-wide bid cap was violated&quot;);
+        assertTrue(postRestartExposure.askUsage() &gt;= 0
+                        &amp;&amp; postRestartExposure.askUsage() &lt;= postRestartExposure.totalCapacity(),
+                &quot;post-restart askUsage out of [0, totalCapacity]: &quot; + postRestartExposure
+                        + &quot; — the firm-wide ask cap was violated&quot;);
+        assertTrue(postRestartExposure.activeReservations() &gt; 0,
+                &quot;post-restart activeReservations is 0 (&quot; + postRestartExposure
+                        + &quot;) — ReservationMapStore failed to eager-load from postgres, &quot;
+                        + &quot;MM tier will have to cold-start every symbol from scratch&quot;);
+
+        // 7a. ASSERT — MMs republish fresh quotes after the outage. The
+        //     45s outage exceeded the 30s quote TTL, so every pre-outage
+        //     quote is expired in the exchange&#x27;s IMap. MMs must reconnect
+        //     their RSocket clients to exposure-reservation (reactor-rsocket
+        //     reconnect with backoff — can take 30s+) and the next
+        //     QuoteFreshnessKeeper tick or position update must trigger a
+        //     successful createReservation → quote publish. Until this
+        //     happens, the exchange will reject every order with &quot;Quote
+        //     expired&quot;, which would falsely look like apply-fill is still
+        //     broken. Wait for fresh quotes BEFORE driving recovery
+        //     traffic.
+        System.out.println(&quot;[ERR9-k8s] waiting for MMs to republish fresh quotes post-recovery...&quot;);
+        Set&lt;String&gt; stillExpired = new TreeSet&lt;&gt;(SEED_SYMBOLS);
+        awaitCondition(Duration.ofMinutes(3), () -&gt; {
+            stillExpired.clear();
+            long now = System.currentTimeMillis();
+            for (String symbol : SEED_SYMBOLS) {
+                Quote q = currentExchangeQuote(symbol);
+                if (q == null || q.expiresAt() &lt;= now) {
+                    stillExpired.add(symbol);
+                }
+            }
+            return stillExpired.isEmpty();
+        }, () -&gt; &quot;after exposure-reservation recovery, MMs did not republish fresh quotes &quot;
+                + &quot;for every symbol within 3m — the MM-side RSocket reconnect to the &quot;
+                + &quot;reservation service appears stuck. Still expired: &quot; + stillExpired);
+        System.out.println(&quot;[ERR9-k8s] every symbol has a fresh non-expired exchange quote post-recovery&quot;);
+
+        // 7b. (intentionally omitted) — verifying the exchange→exposure-reservation
+        //     RSocket path recovers within the test window is out of scope.
+        //     The MM-side recovery proven in 7a (every symbol has a fresh
+        //     quoteId in the exchange) already requires a successful
+        //     createReservation RPC against the recovered service, which is
+        //     the case-9 invariant we care about: orders are rejected (not
+        //     mis-filled) while apply-fill is failing, and quoting resumes
+        //     once the service is back — not &quot;the entire pipeline recovers
+        //     automatically in one step&quot;.
+        //
+        //     Full E2E pipeline recovery — including the exchange&#x27;s
+        //     RSocket client reconnecting to exposure-reservation after a
+        //     ~45s burst of failing apply-fill calls and its reactor-rsocket
+        //     backoff timer firing — is observed by
+        //     {@link ClusterError11RecoveryAfterFullSystemRestartTest},
+        //     which restarts every tier together and verifies the full
+        //     post-recovery fill flow. Forcing that scope into case 9
+        //     would make this test depend on the exchange&#x27;s backoff
+        //     configuration, not on the apply-fill invariants under test.
+
+        // 8. ASSERT — exposure stays within bounds under post-recovery
+        //    load. Reading once after the recovery traffic catches any
+        //    apply-fill that the exchange skipped or that returned a bogus
+        //    freed-capacity value, both of which would push usage out of
+        //    its valid range.
+        ExposureState finalExposure = currentExposure();
+        assertNotNull(finalExposure, &quot;final exposure must be readable&quot;);
+        assertTrue(finalExposure.bidUsage() &gt;= 0
+                        &amp;&amp; finalExposure.bidUsage() &lt;= finalExposure.totalCapacity(),
+                &quot;final bidUsage out of [0, totalCapacity]: &quot; + finalExposure);
+        assertTrue(finalExposure.askUsage() &gt;= 0
+                        &amp;&amp; finalExposure.askUsage() &lt;= finalExposure.totalCapacity(),
+                &quot;final askUsage out of [0, totalCapacity]: &quot; + finalExposure);
+        System.out.println(&quot;[ERR9-k8s] final exposure: &quot; + finalExposure);
+    }
+
+    // ---------- helpers ----------
+
+    private static long countFills() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + TRADING_STATE_PORT + &quot;/state/fills&quot;))
+                .timeout(Duration.ofSeconds(10))
+                .GET().build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            fail(&quot;GET /state/fills returned &quot; + resp.statusCode() + &quot;: &quot; + resp.body());
+        }
+        List&lt;Fill&gt; fills = JSON.readValue(resp.body(), new TypeReference&lt;List&lt;Fill&gt;&gt;() {});
+        return fills.size();
+    }
+
+    private static void scaleExposureReservation(int replicas) throws Exception {
+        String out = runKubectl(TimeUnit.SECONDS.toMillis(30),
+                &quot;scale&quot;, &quot;sts/exposure-reservation&quot;, &quot;-n&quot;, NS, &quot;--replicas=&quot; + replicas);
+        System.out.println(&quot;[ERR9-k8s] kubectl scale sts/exposure-reservation --replicas=&quot;
+                + replicas + &quot;: &quot; + out.trim());
+    }
+
+    private static boolean allNodesConverged() {
+        int responding = 0;
+        Set&lt;String&gt; leaders = new HashSet&lt;&gt;();
+        for (int port : MM_PORT_TO_POD.keySet()) {
+            JsonNode status = clusterStatusOrNull(port);
+            if (status == null) return false;
+            responding++;
+            String lid = status.path(&quot;leaderId&quot;).asText(null);
+            if (lid == null) return false;
+            leaders.add(lid);
+            if (status.path(&quot;members&quot;).size() != MM_PORT_TO_POD.size()) return false;
+        }
+        return responding == MM_PORT_TO_POD.size() &amp;&amp; leaders.size() == 1;
+    }
+
+    private static JsonNode clusterStatusOrNull(int port) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + port + &quot;/cluster/status&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readTree(resp.body());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void awaitHealthy(String workload, int port, String path, Duration timeout) throws Exception {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            if (healthy(port, path)) {
+                System.out.println(&quot;[ERR9-k8s] &quot; + workload + &quot; healthy on &quot; + HOST + &quot;:&quot; + port);
+                return;
+            }
+            Thread.sleep(2000);
+        }
+        throw new AssertionError(workload + &quot; not healthy within &quot; + timeout);
+    }
+
+    private static boolean healthy(int port, String path) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + port + path))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            return resp.statusCode() == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static List&lt;UUID&gt; seedQuotes(List&lt;String&gt; symbols) throws Exception {
+        String body = JSON.writeValueAsString(symbols);
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + PUBLISHER_PORT + &quot;/publisher/seed-quotes&quot;))
+                .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                .timeout(Duration.ofSeconds(30))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            fail(&quot;seed-quotes returned &quot; + resp.statusCode() + &quot;: &quot; + resp.body());
+        }
+        return JSON.readValue(resp.body(), new TypeReference&lt;List&lt;UUID&gt;&gt;() {});
+    }
+
+    private static int submitOrdersViaPublisher(int countPerSymbol, List&lt;String&gt; symbols) {
+        try {
+            String body = JSON.writeValueAsString(symbols);
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + PUBLISHER_PORT
+                            + &quot;/publisher/submit-orders?count=&quot; + countPerSymbol))
+                    .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                    .timeout(Duration.ofSeconds(30))
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return 0;
+            return Integer.parseInt(resp.body().trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /**
+     * Submit one order directly to the exchange&#x27;s /orders endpoint with a
+     * caller-supplied id and limit price. Returns the HTTP status code, or
+     * -1 on transport failure. Mirrors the helper in
+     * {@link ClusterError123SubmittingExternalOrderErrorsClusterTest} so
+     * test 9 can use the same crossing-order pattern.
+     */
+    private static int submitOrderDirectlyWithId(String symbol, UUID orderId,
+                                                 int quantity, double limitPrice, String side) {
+        try {
+            Map&lt;String, Object&gt; body = Map.of(
+                    &quot;id&quot;, orderId.toString(),
+                    &quot;symbol&quot;, symbol,
+                    &quot;quantity&quot;, quantity,
+                    &quot;limitPrice&quot;, limitPrice,
+                    &quot;side&quot;, side
+            );
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + EXCHANGE_PORT + &quot;/orders&quot;))
+                    .header(&quot;Content-Type&quot;, &quot;application/json&quot;)
+                    .timeout(Duration.ofSeconds(5))
+                    .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)))
+                    .build();
+            return HTTP.send(req, HttpResponse.BodyHandlers.ofString()).statusCode();
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    /**
+     * Submit one direct order priced at the symbol&#x27;s current ask (BUY) or
+     * bid (SELL) so it crosses by construction. Returns the orderId if the
+     * exchange accepted (HTTP 200), else null. Reading the live quote and
+     * matching it is the only reliable way to force a fill on a cluster
+     * where MM inventory skew has drifted prices away from the publisher&#x27;s
+     * hardcoded $99/$101 limit prices.
+     */
+    private static UUID submitCrossingOrder(String symbol) {
+        Quote q = currentExchangeQuote(symbol);
+        if (q == null) return null;
+        if (q.expiresAt() &lt;= System.currentTimeMillis()) return null;
+        UUID orderId = UUID.randomUUID();
+        int rc;
+        if (q.askQuantity() &gt; 0) {
+            rc = submitOrderDirectlyWithId(symbol, orderId, 1, q.askPrice(), &quot;BUY&quot;);
+        } else if (q.bidQuantity() &gt; 0) {
+            rc = submitOrderDirectlyWithId(symbol, orderId, 1, q.bidPrice(), &quot;SELL&quot;);
+        } else {
+            return null;
+        }
+        return rc == 200 ? orderId : null;
+    }
+
+    private static Quote currentExchangeQuote(String symbol) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + EXCHANGE_PORT + &quot;/quotes/&quot; + symbol))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readValue(resp.body(), Quote.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static ExposureState currentExposure() {
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(&quot;http://&quot; + HOST + &quot;:&quot; + EXPOSURE_RES_PORT + &quot;/exposure&quot;))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET().build();
+            HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            return JSON.readValue(resp.body(), ExposureState.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String runKubectl(long timeoutMs, String... args) throws Exception {
+        List&lt;String&gt; cmd = new ArrayList&lt;&gt;();
+        if (KUBECTL_SSH != null &amp;&amp; !KUBECTL_SSH.isBlank()) {
+            StringBuilder remote = new StringBuilder(KUBECTL_REMOTE);
+            for (String a : args) remote.append(&#x27; &#x27;).append(a);
+            for (String token : KUBECTL_SSH.split(&quot; +&quot;)) cmd.add(token);
+            cmd.add(remote.toString());
+        } else {
+            cmd.add(KUBECTL);
+            Collections.addAll(cmd, args);
+        }
+        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
+        Process p = pb.start();
+        StringBuilder output = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                output.append(line).append(&#x27;\n&#x27;);
+            }
+        }
+        if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
+            p.destroyForcibly();
+            output.append(&quot;[timed out waiting for kubectl command]\n&quot;);
+        }
+        if (p.exitValue() != 0) {
+            throw new AssertionError(&quot;kubectl &quot; + String.join(&quot; &quot;, args)
+                    + &quot; failed (exit=&quot; + p.exitValue() + &quot;): &quot; + output);
+        }
+        return output.toString();
+    }
+
+    private static void awaitCondition(Duration timeout, BooleanSupplier condition, String failureMessage) {
+        awaitCondition(timeout, condition, () -&gt; failureMessage);
+    }
+
+    private static void awaitCondition(Duration timeout, BooleanSupplier condition,
+                                       java.util.function.Supplier&lt;String&gt; failureMessage) {
+        Instant deadline = Instant.now().plus(timeout);
+        while (Instant.now().isBefore(deadline)) {
+            if (condition.getAsBoolean()) return;
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        throw new AssertionError(failureMessage.get());
+    }
+}</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

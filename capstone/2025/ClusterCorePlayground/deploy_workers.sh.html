@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>ClusterCorePlayground · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="ClusterCorePlayground · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository S25-Captone-Distributed/ClusterCorePlayground from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2025 archive</a> / <a href="index.html">ClusterCorePlayground</a> / <span>deploy_workers.sh</span></p>
+            <p class="archive-notice">Archived copy of <code>S25-Captone-Distributed/ClusterCorePlayground</code>, commit <code>ebd5ac5af07a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">80 lines · 2.5 KB · <a href="deploy_workers.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/bin/bash
+
+# Define variables
+PASSWORD=&quot;REDACTED&quot;
+DOCKER_COMPOSE_FILE=&quot;docker-compose-worker.yml&quot;
+REMOTE_PATH=&quot;/home/sack&quot;
+HOSTS=(&quot;node1&quot; &quot;node2&quot; &quot;node3&quot;)
+DOCKER_USERNAME=&quot;alinzer&quot;
+DOCKER_PASSWORD=&quot;REDACTED&quot;
+# HOSTS=(&quot;node1&quot; &quot;node2&quot; &quot;node3&quot; &quot;node4&quot; &quot;node5&quot; &quot;node6&quot; &quot;node7&quot; &quot;node8&quot; &quot;node9&quot; &quot;node10&quot; &quot;node11&quot; &quot;node12&quot;)
+
+# Check if sshpass is installed
+if ! command -v sshpass &amp;&gt; /dev/null; then
+    echo &quot;sshpass is not installed. Please install it first.&quot;
+    echo &quot;On Ubuntu/Debian: sudo apt-get install sshpass&quot;
+    echo &quot;On macOS: brew install hudochenkov/sshpass/sshpass&quot;
+    exit 1
+fi
+
+# Function to deploy to a single host
+deploy_to_host() {
+    local host=$1
+
+    # Copy the docker-compose file
+    echo &quot;Copying docker-compose file to $host...&quot;
+    sshpass -p &quot;$PASSWORD&quot; scp &quot;$DOCKER_COMPOSE_FILE&quot; &quot;sack@$host:$REMOTE_PATH/&quot;
+
+    if [ $? -ne 0 ]; then
+        echo &quot;Failed to copy file to $host&quot;
+        return 1
+    fi
+
+    # # Create mock_pm directory if it doesn&#x27;t exist
+    # echo &quot;Creating mock_pm directory on $host...&quot;
+    # sshpass -p &quot;$PASSWORD&quot; ssh &quot;sack@$host&quot; &quot;mkdir -p $REMOTE_PATH/mock_pm&quot;
+
+    # # Copy the mock_pm files
+    # echo &quot;Copying mock_pm files to $host...&quot;
+    # sshpass -p &quot;$PASSWORD&quot; scp -r mock_pm/* &quot;sack@$host:$REMOTE_PATH/mock_pm/&quot;
+
+    # if [ $? -ne 0 ]; then
+    #     echo &quot;Failed to copy mock_pm files to $host&quot;
+    #     return 1
+    # fi
+
+    # # Create necessary directories for volumes
+    # echo &quot;Creating necessary directories for volumes on $host...&quot;
+    # sshpass -p &quot;$PASSWORD&quot; ssh &quot;sack@$host&quot; &quot;mkdir -p $REMOTE_PATH/node_manager_data $REMOTE_PATH/db&quot;
+
+    # No need to create Docker socket directory since we&#x27;re not using it
+
+    echo &quot;Running docker-compose on $host...&quot;
+    sshpass -p &quot;$PASSWORD&quot; ssh &quot;sack@$host&quot; \
+        &quot;cd $REMOTE_PATH &amp;&amp; \
+        echo &quot;$DOCKER_PASSWORD&quot; | docker login -u &quot;$DOCKER_USERNAME&quot; --password-stdin &amp;&amp; \
+        WorkerName=$host docker compose -f $DOCKER_COMPOSE_FILE down &amp;&amp; \
+        docker system prune -a --volumes -f &amp;&amp; \
+        WorkerName=$host docker compose -f $DOCKER_COMPOSE_FILE up -d --build&quot;
+
+    if [ $? -ne 0 ]; then
+        echo &quot;Failed to run docker-compose on $host&quot;
+        return 1
+    fi
+
+    echo &quot;Deployment to $host completed successfully!&quot;
+    return 0
+}
+
+# Main execution
+echo &quot;Starting deployment to worker nodes...&quot;
+
+for host in &quot;${HOSTS[@]}&quot;; do
+    deploy_to_host &quot;$host&quot;
+    if [ $? -ne 0 ]; then
+        echo &quot;Deployment to $host failed. Continuing with next host...&quot;
+    fi
+    echo &quot;-----------------------------------&quot;
+done
+
+echo &quot;Deployment process completed!&quot;
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

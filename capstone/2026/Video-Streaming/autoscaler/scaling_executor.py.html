@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">Video-Streaming</a> / <a href="index.html">autoscaler</a> / <span>scaling_executor.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">305 lines · 12.6 KB · <a href="scaling_executor.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+scaling_executor.py — Orchestrates cordon/uncordon + StatefulSet replica patching.
+&quot;&quot;&quot;
+import logging
+from typing import Optional, Set
+
+from kubernetes import client
+from config import Config
+from topology_manager import TopologyManager
+
+log = logging.getLogger(__name__)
+
+
+class ScalingExecutor:
+    def __init__(self, cfg: Config):
+        self._cfg = cfg
+        self._apps = client.AppsV1Api()
+
+    # ── StatefulSet replica management ──────────────────────────────────────
+
+    def get_statefulset_replicas(self) -&gt; int:
+        ss = self._apps.read_namespaced_stateful_set(
+            name=self._cfg.statefulset_name,
+            namespace=self._cfg.kube_namespace,
+        )
+        return ss.spec.replicas or 0
+
+    def get_processing_pool_nodes(self, topology: TopologyManager) -&gt; Set[str]:
+        &quot;&quot;&quot;
+        Return the worker nodes currently eligible to run processing pods.
+
+        When the processing StatefulSet has an explicit hostname affinity, that
+        affinity defines the active processing pool. Otherwise, the pool is the
+        set of uncordoned worker nodes.
+        &quot;&quot;&quot;
+        ss = self._apps.read_namespaced_stateful_set(
+            name=self._cfg.statefulset_name,
+            namespace=self._cfg.kube_namespace,
+        )
+        affinity_nodes = self._extract_processing_constraint_nodes(ss)
+        if affinity_nodes is not None:
+            return affinity_nodes
+
+        states = topology.get_node_states()
+        return {name for name, state in states.items() if not state[&quot;cordoned&quot;]}
+
+    def _extract_processing_constraint_nodes(self, ss) -&gt; Optional[Set[str]]:
+        spec = getattr(ss, &quot;spec&quot;, None)
+        template = getattr(spec, &quot;template&quot;, None)
+        pod_spec = getattr(template, &quot;spec&quot;, None)
+        affinity = getattr(pod_spec, &quot;affinity&quot;, None)
+        node_affinity = getattr(affinity, &quot;node_affinity&quot;, None)
+        required = getattr(node_affinity, &quot;required_during_scheduling_ignored_during_execution&quot;, None)
+        terms = getattr(required, &quot;node_selector_terms&quot;, None) or []
+
+        for term in terms:
+            expressions = getattr(term, &quot;match_expressions&quot;, None) or []
+            for expr in expressions:
+                if (
+                    getattr(expr, &quot;key&quot;, None) == &quot;kubernetes.io/hostname&quot;
+                    and getattr(expr, &quot;operator&quot;, None) == &quot;In&quot;
+                ):
+                    return set(getattr(expr, &quot;values&quot;, None) or [])
+        return None
+
+    def set_statefulset_replicas(self, count: int) -&gt; None:
+        count = max(0, count)
+        body = {&quot;spec&quot;: {&quot;replicas&quot;: count}}
+        self._apps.patch_namespaced_stateful_set(
+            name=self._cfg.statefulset_name,
+            namespace=self._cfg.kube_namespace,
+            body=body,
+        )
+        log.info(&quot;StatefulSet %s replicas set to %d&quot;, self._cfg.statefulset_name, count)
+
+    def constrain_processing_to_nodes(self, node_names: list[str]) -&gt; None:
+        body = {
+            &quot;spec&quot;: {
+                &quot;template&quot;: {
+                    &quot;spec&quot;: {
+                        &quot;affinity&quot;: {
+                            &quot;nodeAffinity&quot;: {
+                                &quot;requiredDuringSchedulingIgnoredDuringExecution&quot;: {
+                                    &quot;nodeSelectorTerms&quot;: [
+                                        {
+                                            &quot;matchExpressions&quot;: [
+                                                {
+                                                    &quot;key&quot;: &quot;kubernetes.io/hostname&quot;,
+                                                    &quot;operator&quot;: &quot;In&quot;,
+                                                    &quot;values&quot;: node_names,
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self._apps.patch_namespaced_stateful_set(
+            name=self._cfg.statefulset_name,
+            namespace=self._cfg.kube_namespace,
+            body=body,
+        )
+        log.info(&quot;StatefulSet %s constrained to processing nodes: %s&quot;, self._cfg.statefulset_name, node_names)
+
+    def clear_processing_node_constraint(self) -&gt; None:
+        body = {
+            &quot;spec&quot;: {
+                &quot;template&quot;: {
+                    &quot;spec&quot;: {
+                        &quot;affinity&quot;: {
+                            &quot;nodeAffinity&quot;: None,
+                        }
+                    }
+                }
+            }
+        }
+        self._apps.patch_namespaced_stateful_set(
+            name=self._cfg.statefulset_name,
+            namespace=self._cfg.kube_namespace,
+            body=body,
+        )
+        log.info(&quot;StatefulSet %s processing-node constraint cleared&quot;, self._cfg.statefulset_name)
+
+    def reconcile_replicas_to_active_topology(self, topology: TopologyManager) -&gt; bool:
+        &quot;&quot;&quot;
+        Ensure the StatefulSet replica target exactly matches the full processing
+        capacity of the currently uncordoned worker nodes.
+
+        This keeps replica count aligned even when nodes are manually cordoned or
+        uncordoned outside the normal queue-driven scale-up/scale-down path.
+        Returns True when a reconciliation patch was applied.
+        &quot;&quot;&quot;
+        current = self.get_statefulset_replicas()
+        target = topology.total_replicas_for_active_nodes()
+        if current == target:
+            return False
+        self.set_statefulset_replicas(target)
+        log.info(
+            &quot;Reconciled StatefulSet %s replicas to active topology: %d→%d&quot;,
+            self._cfg.statefulset_name,
+            current,
+            target,
+        )
+        return True
+
+    # ── Scale actions ────────────────────────────────────────────────────────
+
+    def scale_up_one_node(self, topology: TopologyManager) -&gt; Optional[str]:
+        &quot;&quot;&quot;
+        Uncordon one cordoned worker node and increase StatefulSet replicas by
+        that node&#x27;s CPU-derived replica count.
+        Returns the node name that was activated, or None if no action taken.
+        &quot;&quot;&quot;
+        node_name = topology.pick_node_to_activate()
+        if node_name is None:
+            log.warning(&quot;scale_up requested but no cordoned nodes available&quot;)
+            return None
+
+        # Fetch CPU count before uncordoning (state still has the node as cordoned)
+        states = topology.get_node_states()
+        cpu_count = states.get(node_name, {}).get(&quot;cpu_count&quot;, 1)
+        node_replicas = topology.replicas_for_node(cpu_count)
+
+        topology.uncordon_node(node_name)
+        current = self.get_statefulset_replicas()
+        self.set_statefulset_replicas(current + node_replicas)
+        log.info(
+            &quot;Scaled UP: activated node=%s cpus=%d node_replicas=%d replicas %d→%d&quot;,
+            node_name, cpu_count, node_replicas, current, current + node_replicas,
+        )
+        return node_name
+
+    def scale_down_one_node(self, topology: TopologyManager) -&gt; Optional[str]:
+        &quot;&quot;&quot;
+        Cordon one active worker node first (so evicted pods reschedule elsewhere),
+        then evict processing pods from it, then reduce StatefulSet replicas by
+        that node&#x27;s CPU-derived replica count.
+        Returns the node name that was deactivated, or None if no action taken.
+        &quot;&quot;&quot;
+        node_name = topology.pick_node_to_deactivate()
+        if node_name is None:
+            log.warning(&quot;scale_down requested but no active nodes to deactivate&quot;)
+            return None
+
+        # Fetch CPU count BEFORE cordoning so we know what to subtract
+        states = topology.get_node_states()
+        cpu_count = states.get(node_name, {}).get(&quot;cpu_count&quot;, 1)
+        node_replicas = topology.replicas_for_node(cpu_count)
+
+        # Floor = sum of replicas for the remaining active (non-cordoned) nodes
+        current = self.get_statefulset_replicas()
+        target = max(0, current - node_replicas)
+        self.set_statefulset_replicas(target)
+
+        # Cordon after lowering the StatefulSet replica target. If we evict
+        # first, the controller may create replacement pods before the scale-down
+        # patch lands, which creates avoidable churn and batchy processing.
+        topology.cordon_node(node_name)
+
+        app_label = self._cfg.statefulset_name
+        topology.evict_pods_on_node(node_name, self._cfg.kube_namespace, app_label)
+        log.info(
+            &quot;Scaled DOWN: deactivated node=%s cpus=%d node_replicas=%d replicas %d→%d&quot;,
+            node_name, cpu_count, node_replicas, current, target,
+        )
+        return node_name
+
+    def scale_up_nodes(self, topology: TopologyManager, count: int) -&gt; list:
+        &quot;&quot;&quot;
+        Activate up to `count` cordoned nodes in one go.
+        Returns a list of node names that were activated.
+        &quot;&quot;&quot;
+        activated = []
+        for _ in range(count):
+            name = self.scale_up_one_node(topology)
+            if name is None:
+                break
+            activated.append(name)
+        return activated
+
+    def scale_down_nodes(self, topology: TopologyManager, count: int) -&gt; list:
+        &quot;&quot;&quot;
+        Deactivate up to `count` active nodes in one go.
+        Returns a list of node names that were deactivated.
+        &quot;&quot;&quot;
+        deactivated = []
+        for _ in range(count):
+            name = self.scale_down_one_node(topology)
+            if name is None:
+                break
+            deactivated.append(name)
+        return deactivated
+
+    def enforce_active_node_count(self, topology: TopologyManager, target_active: int) -&gt; None:
+        &quot;&quot;&quot;
+        Cordon/uncordon workers until exactly target_active nodes are schedulable,
+        then set processing replicas to those active nodes&#x27; CPU-derived capacity.
+        &quot;&quot;&quot;
+        states = topology.get_node_states()
+        target_active = max(0, min(target_active, len(states)))
+        ranked_nodes = sorted(
+            states.items(),
+            key=lambda item: (-item[1][&quot;cpu_count&quot;], item[0]),
+        )
+        target_nodes = {name for name, _ in ranked_nodes[:target_active]}
+
+        to_cordon = [name for name, state in states.items() if name not in target_nodes and not state[&quot;cordoned&quot;]]
+        to_uncordon = [name for name, state in states.items() if name in target_nodes and state[&quot;cordoned&quot;]]
+
+        for node_name in to_cordon:
+            topology.cordon_node(node_name)
+        for node_name in to_cordon:
+            app_label = self._cfg.statefulset_name
+            topology.evict_pods_on_node(node_name, self._cfg.kube_namespace, app_label)
+        for node_name in to_uncordon:
+            topology.uncordon_node(node_name)
+
+        target_replicas = sum(
+            topology.replicas_for_node(states[name][&quot;cpu_count&quot;])
+            for name in target_nodes
+        )
+        self.set_statefulset_replicas(target_replicas)
+        log.info(
+            &quot;Active node count enforced: target_active=%d target_nodes=%s replicas=%d&quot;,
+            target_active, sorted(target_nodes), target_replicas,
+        )
+
+    def enforce_processing_baseline_without_cordoning(self, topology: TopologyManager, target_active: int) -&gt; None:
+        &quot;&quot;&quot;
+        Autoscaling OFF baseline: do not cordon or uncordon any Kubernetes node.
+        Instead, pin only the processing StatefulSet to target_active worker nodes
+        and set replicas to those nodes&#x27; full 1-CPU-pod capacity.
+        &quot;&quot;&quot;
+        states = topology.get_node_states()
+        target_active = max(0, min(target_active, len(states)))
+        ranked_nodes = sorted(
+            states.items(),
+            key=lambda item: (-item[1][&quot;cpu_count&quot;], item[0]),
+        )
+        target_nodes = [name for name, _ in ranked_nodes[:target_active]]
+        target_replicas = sum(
+            topology.replicas_for_node(states[name][&quot;cpu_count&quot;])
+            for name in target_nodes
+        )
+
+        if target_nodes:
+            self.constrain_processing_to_nodes(target_nodes)
+        self.set_statefulset_replicas(target_replicas)
+        log.info(
+            &quot;Autoscaling-off processing baseline enforced without cordoning: nodes=%s replicas=%d&quot;,
+            target_nodes, target_replicas,
+        )
+
+    def enforce_initial_state(self, topology: TopologyManager) -&gt; None:
+        &quot;&quot;&quot;
+        On startup, cordon all nodes except MIN_ACTIVE_NODES and set replicas to
+        the sum of CPU-derived replica counts across the active nodes. Idempotent.
+        &quot;&quot;&quot;
+        self.clear_processing_node_constraint()
+        self.enforce_active_node_count(topology, self._cfg.min_active_nodes)
+        log.info(&quot;Initial state enforced: target_active=%d&quot;, self._cfg.min_active_nodes)
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

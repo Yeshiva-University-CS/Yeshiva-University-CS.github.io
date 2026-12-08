@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>DistributedSecretsVault · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="DistributedSecretsVault · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/DistributedSecretsVault from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">DistributedSecretsVault</a> / <a href="index.html">scripts</a> / <span>test-dsvclient-mixed-concurrency.sh</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/DistributedSecretsVault" target="_blank" rel="noopener">S26-Distributed-Capstone/DistributedSecretsVault</a>, commit <code>1db8fd8120da</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">88 lines · 3.4 KB · <a href="test-dsvclient-mixed-concurrency.sh">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env bash
+# Mixed operation concurrency: creates, reads, updates, deletes, and version reads in parallel.
+set -euo pipefail
+
+SCRIPT_DIR=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)&quot;
+source &quot;${SCRIPT_DIR}/dsvclient-cluster-helpers.sh&quot;
+parse_gateway_arg &quot;$@&quot;
+
+SEED_COUNT=&quot;${SEED_COUNT:-250}&quot;
+ROUNDS=&quot;${ROUNDS:-12}&quot;
+PARALLELISM=&quot;${PARALLELISM:-200}&quot;
+USER_COUNT=&quot;${USER_COUNT:-25}&quot;
+PROGRESS_INTERVAL=&quot;${PROGRESS_INTERVAL:-200}&quot;
+
+setup_suite
+section &quot;Seeding mixed-concurrency data&quot;
+
+RESULTS_DIR=&quot;${WORK_DIR}/mixed-concurrency&quot;
+mkdir -p &quot;$RESULTS_DIR&quot;
+
+for i in $(seq 1 &quot;$SEED_COUNT&quot;); do
+    user=&quot;mixed-user-$((i % USER_COUNT))-${RUN_ID}&quot;
+    name=&quot;mixed-secret-${RUN_ID}-${i}&quot;
+    out=&quot;$(dsvc &quot;$user&quot; create &quot;$name&quot; &quot;seed-${i}&quot; 2&gt;&amp;1)&quot; || true
+    printf &quot;%s\n&quot; &quot;$out&quot; &gt; &quot;${RESULTS_DIR}/seed-${i}.log&quot;
+    if printf &quot;%s&quot; &quot;$out&quot; | grep -Fq &quot;Secret created&quot;; then
+        write_status &quot;${RESULTS_DIR}/status-seed-${i}&quot; &quot;PASS&quot;
+    else
+        write_status &quot;${RESULTS_DIR}/status-seed-${i}&quot; &quot;CHECK&quot;
+    fi
+    if (( i % PROGRESS_INTERVAL == 0 )); then
+        progress_status &quot;Mixed seed progress ${i}/${SEED_COUNT}&quot; &quot;$RESULTS_DIR&quot; &quot;status-seed-*&quot;
+    fi
+done
+progress_status &quot;Mixed seed final progress ${SEED_COUNT}/${SEED_COUNT}&quot; &quot;$RESULTS_DIR&quot; &quot;status-seed-*&quot;
+
+section &quot;Running mixed concurrent load&quot;
+
+op_id=0
+for round in $(seq 1 &quot;$ROUNDS&quot;); do
+    for i in $(seq 1 &quot;$SEED_COUNT&quot;); do
+        user=&quot;mixed-user-$((i % USER_COUNT))-${RUN_ID}&quot;
+        name=&quot;mixed-secret-${RUN_ID}-${i}&quot;
+        op_id=$((op_id + 1))
+        (
+            case $((op_id % 6)) in
+                0) out=&quot;$(dsvc &quot;$user&quot; get &quot;$name&quot; 2&gt;&amp;1)&quot; ;;
+                1) out=&quot;$(dsvc &quot;$user&quot; update &quot;$name&quot; &quot;round-${round}-value-${i}&quot; 2&gt;&amp;1)&quot; ;;
+                2) out=&quot;$(dsvc &quot;$user&quot; get &quot;$name&quot; --all 2&gt;&amp;1)&quot; ;;
+                3) out=&quot;$(dsvc &quot;$user&quot; get &quot;$name&quot; --version 1 2&gt;&amp;1)&quot; ;;
+                4)
+                    new_name=&quot;mixed-new-${RUN_ID}-${round}-${i}&quot;
+                    out=&quot;$(dsvc &quot;$user&quot; create &quot;$new_name&quot; &quot;new-${round}-${i}&quot; 2&gt;&amp;1)&quot;
+                    ;;
+                5)
+                    delete_name=&quot;mixed-delete-${RUN_ID}-${round}-${i}&quot;
+                    create_out=&quot;$(dsvc &quot;$user&quot; create &quot;$delete_name&quot; &quot;delete-me-${round}-${i}&quot; 2&gt;&amp;1)&quot;
+                    delete_out=&quot;$(dsvc &quot;$user&quot; delete &quot;$delete_name&quot; 2&gt;&amp;1)&quot;
+                    out=&quot;${create_out}&quot;$&#x27;\n&#x27;&quot;${delete_out}&quot;
+                    ;;
+            esac
+            printf &quot;%s\n&quot; &quot;$out&quot; &gt; &quot;${RESULTS_DIR}/op-${op_id}.log&quot;
+            if printf &quot;%s&quot; &quot;$out&quot; | grep -Eq &quot;Secret created|Secret updated|Delete succeeded|seed-|round-|new-|\\{|\\[&quot;; then
+                write_status &quot;${RESULTS_DIR}/status-op-${op_id}&quot; &quot;PASS&quot;
+            else
+                write_status &quot;${RESULTS_DIR}/status-op-${op_id}&quot; &quot;CHECK&quot;
+            fi
+        ) &amp;
+        if (( op_id % PARALLELISM == 0 )); then
+            wait
+            if (( op_id % PROGRESS_INTERVAL == 0 )); then
+                progress_status &quot;Mixed load progress ${op_id}/$((SEED_COUNT * ROUNDS))&quot; &quot;$RESULTS_DIR&quot; &quot;status-op-*&quot;
+            fi
+        fi
+    done
+done
+wait
+progress_status &quot;Mixed load final progress ${op_id}/${op_id}&quot; &quot;$RESULTS_DIR&quot; &quot;status-op-*&quot;
+
+passed=&quot;$(count_status &quot;$RESULTS_DIR&quot; PASS)&quot;
+check=&quot;$(count_status &quot;$RESULTS_DIR&quot; CHECK)&quot;
+if (( passed &gt; 0 &amp;&amp; check == 0 )); then
+    pass &quot;Mixed concurrent load completed with ${passed} successful operations&quot;
+else
+    fail &quot;Mixed concurrent load needs review: pass=${passed}, check=${check}. Logs: ${RESULTS_DIR}&quot;
+fi
+
+print_summary
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>Video-Streaming · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="Video-Streaming · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/Video-Streaming from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../../../../index.html">
+                    <img src="../../../../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../../../../index.html">Video-Streaming</a> / <a href="../../../../../../../../index.html">streaming-service</a> / <a href="../../../../../../../index.html">src</a> / <a href="../../../../../../index.html">main</a> / <a href="../../../../../index.html">java</a> / <a href="../../../../index.html">com</a> / <a href="../../../index.html">distributed26</a> / <a href="../../index.html">videostreaming</a> / <a href="../index.html">streaming</a> / <a href="index.html">service</a> / <span>StreamingReadinessService.java</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/S26-Distributed-Capstone/Video-Streaming" target="_blank" rel="noopener">S26-Distributed-Capstone/Video-Streaming</a>, commit <code>9643afaf6da7</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">103 lines · 3.9 KB · <a href="StreamingReadinessService.java">View raw file</a></p>
+            <pre class="code-view"><code>package com.distributed26.videostreaming.streaming.service;
+
+import com.distributed26.videostreaming.shared.storage.ObjectStorageClient;
+import com.distributed26.videostreaming.streaming.db.VideoStatusRepository;
+import io.javalin.http.Context;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+public final class StreamingReadinessService {
+    private static final Logger LOGGER = LogManager.getLogger(StreamingReadinessService.class);
+
+    private final VideoStatusRepository videoStatusRepository;
+    private final ObjectStorageClient storageClient;
+
+    public StreamingReadinessService(VideoStatusRepository videoStatusRepository, ObjectStorageClient storageClient) {
+        this.videoStatusRepository = videoStatusRepository;
+        this.storageClient = storageClient;
+    }
+
+    public boolean validateVideoId(Context ctx) {
+        String videoId = ctx.pathParam(&quot;videoId&quot;);
+        try {
+            UUID.fromString(videoId);
+            return true;
+        } catch (IllegalArgumentException e) {
+            ctx.status(400).result(&quot;Invalid video ID&quot;);
+            return false;
+        }
+    }
+
+    public boolean validateProfile(Context ctx, String profile) {
+        if (profile != null &amp;&amp; profile.matches(&quot;^[A-Za-z0-9_-]+$&quot;)) {
+            return true;
+        }
+        ctx.status(400).result(&quot;Invalid profile&quot;);
+        return false;
+    }
+
+    public boolean requireCompleted(Context ctx) {
+        if (videoStatusRepository == null) {
+            ctx.status(500).result(&quot;Streaming status checks are not configured&quot;);
+            return false;
+        }
+        String videoId = ctx.pathParam(&quot;videoId&quot;);
+        Optional&lt;String&gt; status;
+        try {
+            status = videoStatusRepository.findStatusByVideoId(videoId);
+        } catch (Exception e) {
+            LOGGER.error(&quot;Failed to load video status for videoId={}&quot;, videoId, e);
+            ctx.status(500).result(&quot;Failed to load video status&quot;);
+            return false;
+        }
+        if (status.isEmpty()) {
+            ctx.status(404).result(&quot;Video not found&quot;);
+            return false;
+        }
+        if (!&quot;COMPLETED&quot;.equalsIgnoreCase(status.get())) {
+            ctx.status(409).result(&quot;Video is not ready&quot;);
+            return false;
+        }
+        return true;
+    }
+
+    public List&lt;ReadyVideoResponse&gt; readyVideos(int limit) {
+        if (videoStatusRepository == null) {
+            throw new IllegalStateException(&quot;Streaming status checks are not configured&quot;);
+        }
+        return videoStatusRepository.findCompletedVideos(limit).stream()
+                .filter(video -&gt; storageClient.fileExists(video.videoId() + &quot;/manifest/master.m3u8&quot;))
+                .map(video -&gt; new ReadyVideoResponse(
+                        video.videoId(),
+                        video.videoName() == null || video.videoName().isBlank() ? video.videoId() : video.videoName()
+                ))
+                .toList();
+    }
+
+    public boolean deleteVideo(String videoId) {
+        if (videoStatusRepository == null) {
+            throw new IllegalStateException(&quot;Streaming status checks are not configured&quot;);
+        }
+        if (videoStatusRepository.findStatusByVideoId(videoId).isEmpty()) {
+            return false;
+        }
+        videoStatusRepository.updateStatus(videoId, &quot;DELETING&quot;);
+        try {
+            List&lt;String&gt; objectKeys = new ArrayList&lt;&gt;(storageClient.listFiles(videoId + &quot;/&quot;));
+            for (String objectKey : objectKeys) {
+                storageClient.deleteFile(objectKey);
+            }
+            return videoStatusRepository.deleteByVideoId(videoId);
+        } catch (RuntimeException e) {
+            videoStatusRepository.updateStatus(videoId, &quot;DELETE_FAILED&quot;);
+            throw e;
+        }
+    }
+
+    public record ReadyVideoResponse(String videoId, String videoName) {
+    }
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../../../../main.js"></script>
+</body>
+
+</html>

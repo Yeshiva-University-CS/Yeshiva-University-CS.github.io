@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>General-4020 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="General-4020 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository S26-Distributed-Capstone/General-4020 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">General-4020</a> / <a href="index.html">Velocity-Trading</a> / <span>challenges.md</span></p>
+            <p class="archive-notice">Archived copy of <code>S26-Distributed-Capstone/General-4020</code>, commit <code>809ae9c1b972</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="challenges.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="velocity-trading-system-technical-specification">Velocity Trading System: Technical Specification</h1>
+<h2 id="distributed-systems-challenges-solutions">Distributed Systems Challenges &amp; Solutions</h2>
+<h3 id="1-naming-communication">1. Naming &amp; Communication</h3>
+<p><strong>Challenge:</strong> Ensuring diverse services can discover and interact with each other reliably.
+* <strong>Implementation:</strong>
+    * <strong>REST/HTTP:</strong> Used for synchronous external orders and quote management via Spring Boot.
+    * <strong>TCP:</strong> Facilitates asynchronous, decoupled inter-service communication (e.g., Exchange notifying Trading State of fills).
+    * <strong>WebSockets:</strong> Used by the UI and Market Maker nodes for real-time position updates.</p>
+<h3 id="2-coordination">2. Coordination</h3>
+<p><strong>Challenge:</strong> Managing the interaction between autonomous nodes to avoid race conditions.
+* <strong>Implementation:</strong>
+    * <strong>Leader Election:</strong> Powered by <strong>Zookeeper</strong> to ensure only one Market Maker node manages a specific ticker symbol at a time.
+    * <strong>Version Monotony:</strong> The Trading State Service attaches a <code>position_version</code> to every update. Consumers (UI and Market Makers) use this to ignore stale or out-of-order data.</p>
+<h3 id="3-scheduling">3. Scheduling</h3>
+<p><strong>Challenge:</strong> Efficiently distributing tasks across hardware resources.
+* <strong>Implementation:</strong>
+    * <strong>Ticker Sharding:</strong> Workload is split by symbol across the Market Maker cluster.
+    * <strong>Orchestration:</strong> Managed via <strong>K3s (Kubernetes)</strong> to handle container deployment, scaling, and resource allocation.</p>
+<h3 id="4-replication-consistency">4. Replication &amp; Consistency</h3>
+<p><strong>Challenge:</strong> Maintaining a single "Source of Truth" across distributed databases.
+* <strong>Implementation:</strong>
+    * <strong>Atomic Reservations:</strong> The Exposure service ensures all reservation requests are atomic and persistent.
+    * <strong>Idempotency:</strong> Unique request IDs prevent duplicate fills or reservations from corrupting state during network retries.</p>
+<h3 id="5-availability-fault-tolerance">5. Availability &amp; Fault Tolerance</h3>
+<p><strong>Challenge:</strong> Maintaining system uptime during individual component failures.
+* <strong>Implementation:</strong>
+    * <strong>Durable Hazelcast MapStores:</strong> Every IMap (<code>positions</code>, <code>fills</code>, <code>quotes</code>, <code>reservations</code>, <code>external-orders</code>) is write-through to PostgreSQL (<code>writeDelaySeconds=0</code>) and eager-loaded on startup (<code>InitialLoadMode.EAGER</code>). After a full system restart every service rebuilds in-memory state from the durable rows — see Error Case 11 in <a href="error-cases.md.html"><code>error-cases.md</code></a>.
+    * <strong>Leader election with standby guard:</strong> Each stateful tier (<code>trading-state</code>, <code>exchange</code>, <code>exposure-reservation</code>) runs N replicas behind a ZK <code>LeaderLatch</code>. <code>LeaderGuardFilter</code> rejects mutating HTTP / RSocket calls on standbys with <strong>503</strong> so a stale client can't race a write into a non-leader.
+    * <strong>Fail-safe quote expiration:</strong> The exchange rejects orders against expired quotes (<code>FillOrderDispatcher</code> checks <code>expiresAt</code>); the market-maker treats an expired survivor as nonexistent when it regenerates (<code>ProductionQuoteGenerator</code>), so a stuck MM never republishes a stale quote.
+    * <strong>TTL'd quote freshness keeper:</strong> <code>QuoteFreshnessKeeper</code> polls each MM-owned symbol and refreshes any quote within <code>quote-stale-threshold-ms</code> of expiry, breaking the chicken-and-egg of "no fill → no regen → quote expires → still no fill."</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>
