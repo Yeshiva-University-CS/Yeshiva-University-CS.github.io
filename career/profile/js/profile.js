@@ -8,7 +8,7 @@
     let graduateSchoolCount = 0;
     let originalLoadedData = null;
     let activeRepo = null;
-    const currentYear = new Date().getFullYear();
+    const currentCycle = window.CAREER_CYCLE.CURRENT_CYCLE; // career/cycle.js
 
     // ---------------------------------------------------------------------------
     // Token / Account Management
@@ -429,7 +429,7 @@
         div.innerHTML = `
             <div class="flex gap-2 items-start">
                 <div class="w-20 flex-shrink-0">
-                    <input type="text" placeholder="${currentYear}" maxlength="4"
+                    <input type="text" placeholder="${currentCycle}" maxlength="4"
                            value="${prefillYear || ''}"
                            class="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm r-year focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
                 </div>
@@ -603,7 +603,7 @@
     function validateGradYear(year) {
         const y = parseInt(year);
         if (isNaN(y)) return 'Graduation year must be a number';
-        if (y < 2026) return 'Graduation year must be 2026 or later';
+        if (y < currentCycle) return `Graduation year must be ${currentCycle} or later`;
         return null;
     }
 
@@ -1248,7 +1248,7 @@
     }
 
     async function loadProfileForm() {
-        await htmx.ajax('GET', 'fragments/profile-form.html', { target: '#app-content', swap: 'innerHTML' });
+        await htmx.ajax('GET', 'fragments/profile-form.html?v=2026-12-08-cycle-2027', { target: '#app-content', swap: 'innerHTML' });
         // Give the DOM a moment to settle after the swap
         setTimeout(async () => {
             setupFormEventListeners();
@@ -1263,6 +1263,12 @@
     // Event Listeners (attached after profile-form fragment loads)
     // ---------------------------------------------------------------------------
     function setupFormEventListeners() {
+        // Graduation year: placeholder and hint follow the current recruiting cycle
+        const gradYearInput = document.getElementById('graduation_year');
+        if (gradYearInput) gradYearInput.placeholder = String(currentCycle);
+        const gradYearHint = document.getElementById('graduation_year-hint');
+        if (gradYearHint) gradYearHint.textContent = `Must be ${currentCycle} or later`;
+
         // WhatsApp: format on blur
         const whatsappEl = document.getElementById('whatsapp');
         if (whatsappEl) {

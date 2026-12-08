@@ -17,7 +17,7 @@ console.log('HTMX App initializing... [v2025-02-09-header-summary]');
     let repoStatusGridApi = null;
     let repoStatusData = [];
     let pieChart = null;
-    let currentDashboardYear = new Date().getFullYear(); // Default to current year dashboard
+    let currentDashboardYear = window.CAREER_CYCLE.CURRENT_CYCLE; // Default to the current recruiting cycle (career/cycle.js)
     let selectedGradYear = currentDashboardYear;
     let currentDashboardSubView = 'jobSearch'; // 'jobSearch' | 'gradSchool'
     let gradSchoolGridApi = null;
@@ -2594,8 +2594,7 @@ console.log('HTMX App initializing... [v2025-02-09-header-summary]');
         const container = document.getElementById('dashboardYearTabs');
         if (!container) return;
 
-        const calYear = new Date().getFullYear();
-        const dashboardYears = [calYear + 1, calYear]; // descending order
+        const dashboardYears = window.CAREER_CYCLE.allCycles(); // newest first
 
         container.innerHTML = '';
         for (const year of dashboardYears) {
