@@ -2492,18 +2492,28 @@ console.log('HTMX App initializing... [v2025-02-09-header-summary]');
                 query += ` AND (${trackConditions})`;
             }
 
+            // Students with no job_search record for this cycle are shown with an
+            // inferred Type (FT for this cycle's graduates, IN for later ones) and
+            // Status "No" (see the Type/Status cell renderers); filter on the same values.
+            const effectiveSeeking = `COALESCE(NULLIF(js.seeking, ''), CASE
+                WHEN p.graduation_year = ${currentDashboardYear} THEN 'FT'
+                WHEN p.graduation_year > ${currentDashboardYear} THEN 'IN' END)`;
+            const effectiveJobStatus = `CASE
+                WHEN COALESCE(js.seeking, '') = '' AND p.graduation_year >= ${currentDashboardYear} THEN 'NO'
+                ELSE js.job_status END`;
+
             // Add job status filter if not all are selected
             if (jobStatuses.length > 0 && jobStatuses.length < 2) {
                 const statusConditions = jobStatuses.map(s => {
                     const dbVal = s === 'Yes' ? 'YES' : 'NO';
-                    return `js.job_status = '${dbVal}'`;
+                    return `${effectiveJobStatus} = '${dbVal}'`;
                 }).join(' OR ');
                 query += ` AND (${statusConditions})`;
             }
 
             // Add job type filter if not all are selected
             if (jobTypes.length > 0 && jobTypes.length < 2) {
-                const typeConditions = jobTypes.map(t => `js.seeking = '${t.replace(/'/g, "''")}'`).join(' OR ');
+                const typeConditions = jobTypes.map(t => `${effectiveSeeking} = '${t.replace(/'/g, "''")}'`).join(' OR ');
                 query += ` AND (${typeConditions})`;
             }
 
