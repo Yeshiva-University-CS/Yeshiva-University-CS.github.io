@@ -734,5 +734,31 @@ console.log('\nTracker: updateStatistics categorization');
     assertEqual(result.plansFinalized, 0, 'inferred FT with no job do not count as finalized');
 }
 
+// =====================================================================
+// Recruiting cycle configuration (loads the real career/cycle.js)
+// =====================================================================
+
+console.log('\nRecruiting cycle configuration');
+{
+    require('../../cycle.js');
+    const { CURRENT_CYCLE, FIRST_CYCLE, allCycles } = globalThis.CAREER_CYCLE;
+    assertEqual(CURRENT_CYCLE, 2027, 'current cycle is 2027');
+    assertEqual(FIRST_CYCLE, 2026, 'first cycle is 2026');
+    assertEqual(JSON.stringify(allCycles()), JSON.stringify([2027, 2026]), 'dashboard tabs: all cycles, newest first');
+    assertEqual(allCycles()[0], CURRENT_CYCLE, 'default dashboard tab is the current cycle');
+
+    // Mirrors profile.js validateGradYear
+    function validateGradYear(year) {
+        const y = parseInt(year);
+        if (isNaN(y)) return 'Graduation year must be a number';
+        if (y < CURRENT_CYCLE) return `Graduation year must be ${CURRENT_CYCLE} or later`;
+        return null;
+    }
+    assertEqual(validateGradYear('2026'), 'Graduation year must be 2027 or later', 'grad year before current cycle rejected');
+    assertEqual(validateGradYear('2027'), null, 'grad year = current cycle accepted');
+    assertEqual(validateGradYear('2028'), null, 'grad year after current cycle accepted');
+    assertEqual(validateGradYear('abc'), 'Graduation year must be a number', 'non-numeric rejected');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
