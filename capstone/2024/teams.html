@@ -348,6 +348,60 @@
                 </div>
             </div>
 
+            <hr />
+
+            <p class="system-heading">AI Track</p>
+            <p class="system-intro">A machine-learning project on public satellite data, carried out with faculty mentors alongside the distributed-systems groups.</p>
+            <div id="no2" class="team">
+                <h2>NO2 Emissions Estimation from Satellite Data</h2>
+                <h3>C.S. Track: Artificial Intelligence</h3>
+                <h3>Members: Arad Mishkal, Doron Schwartz, Yaakov Bienstock</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Emissions from power plants and industrial sites, about a quarter of US greenhouse-gas emissions, are known only from what the operators report to agencies such as the EPA, and those reports cannot be independently verified. Many of the largest emitting regions in the world report nothing at all. Carbon dioxide is hard to trace to a single source, but nitrogen dioxide (NO2) comes almost entirely from human activity at discrete sites such as power plants, so it is a practical place to start checking emissions from outside.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">A pipeline and model that infer from free, global satellite data whether a plant was emitting NOx on a given day. The pipeline takes coal- and natural-gas-burning facilities from the EPA&#x27;s Clean Air Markets (CAMPD) data with their daily NOx emissions for 2023, draws a polygon around each plant, and pulls a 128x128 RGB patch from Sentinel-2 and a 32x32 tropospheric-NO2 patch from Sentinel-5P for every facility-day through Google Earth Engine, stored as TFRecords. Each day is labeled active when reported NOx exceeds 0.1. The model processes the two images in separate convolutional branches, a pretrained MobileNetV3Small for the photos and a custom CNN for the NO2 grid, concatenates their features, and feeds them to a multi-layer perceptron whose sigmoid output is the probability that the plant is active. With a 0.5 threshold the model reached 64% accuracy, 50% precision, 60% recall and an ROC-AUC of 0.70; lowering the threshold to 0.1 raised recall to 80%, which suits screening plants for closer inspection.</p>
+                        <h4>AI Challenges</h4>
+                        <ul class="highlights">
+                            <li>Fusing two very different inputs, 10 m RGB imagery and roughly 1 km NO2 column densities, by giving each its own CNN branch and learning their joint patterns in a shared MLP.</li>
+                            <li>Building labels by aligning daily reported emissions with sparse satellite coverage: Sentinel-2 passes only every five days or so, Sentinel-5P&#x27;s 14 to 15 daily swaths are composited per day, and missing or invalid images are filled with NaN patches and filtered out.</li>
+                            <li>Transfer learning on small images: MobileNetV3Small, pretrained on ImageNet, works at 128x128 where larger models such as VGG16 do not.</li>
+                            <li>Searching a large hyperparameter space (MobileNet width, dropout, filter counts, concatenation size, MLP depth and width) with Hyperband tuning.</li>
+                            <li>Choosing a decision threshold that trades precision against recall, and identifying cloud cover, which hides plumes in the RGB images, as the main source of errors.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for NO2 Emissions Estimation from Satellite Data">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Python</li>
+                            <li>TensorFlow / Keras</li>
+                            <li>MobileNetV3</li>
+                            <li>Keras Tuner (Hyperband)</li>
+                            <li>Google Earth Engine</li>
+                            <li>Sentinel-2</li>
+                            <li>Sentinel-5P TROPOMI</li>
+                            <li>EPA CAMPD API</li>
+                            <li>Google Colab</li>
+                            <li>Google Cloud Storage</li>
+                            <li>pandas</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="Sentinel-5p-NO2-data-analysis/index.html">Sentinel-5p-NO2-data-analysis</a> <span class="resource-note"><a href="https://github.com/rameshnatarajanus/Sentinel-5p-NO2-data-analysis" target="_blank" rel="noopener">also on GitHub</a></span></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="Sentinel-5p-NO2-data-analysis/Notebooks/Campd_EmissionsData.ipynb">EPA emissions data and facility polygons</a></li>
+                            <li><a href="Sentinel-5p-NO2-data-analysis/Notebooks/Earth_Engine_training_data_Sentinel2.ipynb">Sentinel-2 training patches</a></li>
+                            <li><a href="Sentinel-5p-NO2-data-analysis/Notebooks/Earth_Engine_training_data_Sentinel5p.ipynb.html">Sentinel-5P NO2 training patches</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
         </div>
 
     </main>
