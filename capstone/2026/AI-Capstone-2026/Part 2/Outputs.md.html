@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part 2</a> / <span>Outputs.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="Outputs.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="execution-simulation-output-log">Execution Simulation — Output Log</h1>
+<h2 id="configuration">Configuration</h2>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Parameter</th>
+<th style="text-align: left;">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Ticker</strong></td>
+<td style="text-align: left;">GOOG</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Date</strong></td>
+<td style="text-align: left;">2012-06-21</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Side</strong></td>
+<td style="text-align: left;">BUY</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Total Shares</strong></td>
+<td style="text-align: left;">500</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Order Size</strong></td>
+<td style="text-align: left;">100 shares / trade</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Horizon</strong></td>
+<td style="text-align: left;">10,000 data points</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Gemini Steps</strong></td>
+<td style="text-align: left;">10</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Time Window</strong></td>
+<td style="text-align: left;">34,200s → 37,575s (3,375s total)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Model</strong></td>
+<td style="text-align: left;">gemini-2.5-flash</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="benchmarks-over-horizon-slice">Benchmarks (over horizon slice)</h2>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Metric</th>
+<th style="text-align: right;">Price</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>TWAP</strong></td>
+<td style="text-align: right;">$576.1359</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>VWAP</strong></td>
+<td style="text-align: right;">$576.3193</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="gemini-prompt-templates">Gemini Prompt Templates</h2>
+<h3 id="twap-prompt">TWAP Prompt</h3>
+<pre><code>You are an AI trading agent executing a TWAP (Time-Weighted Average Price) order.
+
+Current State:
+- Current Time: {current_time} seconds from market open
+- Current Market Price: ${current_price}
+- Total Shares to Buy: {total_shares}
+- Shares Already Bought: {shares_held}
+- Shares Remaining to Buy: {shares_remaining}
+- Time Remaining: {time_remaining} seconds
+
+Last Executed Trade:
+{last_trade_str}
+
+Constraints:
+- You can only buy 100 shares at a time
+- or you can HOLD
+
+Goal:
+- Spread purchases evenly over the time allotted so your average execution price tracks the market TWAP.
+- Avoid executing trades too close together — use the time since the last trade to judge pacing.
+
+Respond with ONLY a single integer: the number of shares to buy right now (0 to hold).
+No explanation, no units, just the integer.
+</code></pre>
+<h3 id="vwap-prompt">VWAP Prompt</h3>
+<pre><code>You are an AI trading agent executing a VWAP (Volume-Weighted Average Price) order.
+
+Current State:
+- Current Time: {current_time} seconds from market open
+- Current Market Price: ${current_price}
+- Total Shares to Buy: {total_shares}
+- Shares Already Bought: {shares_held}
+- Shares Remaining to Buy: {shares_remaining}
+- Time Remaining: {time_remaining} seconds
+
+VWAP Schedule (volume-based pacing):
+- Market Volume Traded So Far: {volume_fraction}% of total horizon volume
+- Shares You Should Have Bought By Now: {shares_on_vwap_schedule}
+- Schedule Deficit: {vwap_deficit} shares (positive = behind, negative = ahead)
+
+Last Executed Trade:
+{last_trade_str}
+
+Constraints:
+- You can only buy 100 shares at a time
+- or you can HOLD
+
+Goal:
+- Pace your purchases proportionally to market volume activity, not time.
+- When market volume is high, you should be more active. When quiet, ease off.
+- If your deficit is large (you are behind the volume schedule), consider buying now.
+- If you are ahead of the volume schedule or just traded recently, HOLD.
+
+Respond with ONLY a single integer: the number of shares to buy right now (0 to hold).
+No explanation, no units, just the integer.
+</code></pre>
+<hr>
+<h2 id="run-1-twap-strategy">Run 1 — TWAP Strategy</h2>
+<h3 id="trade-log">Trade Log</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">Step</th>
+<th style="text-align: right;">Time (s)</th>
+<th style="text-align: right;">Mid Price</th>
+<th style="text-align: right;">Shares Rem.</th>
+<th style="text-align: left;">Action</th>
+<th style="text-align: right;">Exec Price</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">34,200</td>
+<td style="text-align: right;">$579.82</td>
+<td style="text-align: right;">500</td>
+<td style="text-align: left;">✅ BUY 100</td>
+<td style="text-align: right;">$580.23</td>
+</tr>
+<tr>
+<td style="text-align: right;">1,246</td>
+<td style="text-align: right;">34,538</td>
+<td style="text-align: right;">$577.48</td>
+<td style="text-align: right;">400</td>
+<td style="text-align: left;">— HOLD</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">3,827</td>
+<td style="text-align: right;">34,875</td>
+<td style="text-align: right;">$575.83</td>
+<td style="text-align: right;">400</td>
+<td style="text-align: left;">✅ BUY 100</td>
+<td style="text-align: right;">$575.97</td>
+</tr>
+<tr>
+<td style="text-align: right;">4,292</td>
+<td style="text-align: right;">35,213</td>
+<td style="text-align: right;">$576.58</td>
+<td style="text-align: right;">300</td>
+<td style="text-align: left;">— HOLD</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">4,981</td>
+<td style="text-align: right;">35,550</td>
+<td style="text-align: right;">$576.36</td>
+<td style="text-align: right;">300</td>
+<td style="text-align: left;">✅ BUY 100</td>
+<td style="text-align: right;">$576.50</td>
+</tr>
+<tr>
+<td style="text-align: right;">5,645</td>
+<td style="text-align: right;">35,888</td>
+<td style="text-align: right;">$576.58</td>
+<td style="text-align: right;">200</td>
+<td style="text-align: left;">— HOLD</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">6,488</td>
+<td style="text-align: right;">36,225</td>
+<td style="text-align: right;">$575.62</td>
+<td style="text-align: right;">200</td>
+<td style="text-align: left;">✅ BUY 100</td>
+<td style="text-align: right;">$575.78</td>
+</tr>
+<tr>
+<td style="text-align: right;">7,677</td>
+<td style="text-align: right;">36,563</td>
+<td style="text-align: right;">$575.31</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: left;">— HOLD</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">8,744</td>
+<td style="text-align: right;">36,900</td>
+<td style="text-align: right;">$575.44</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: left;">✅ BUY 100</td>
+<td style="text-align: right;">$575.54</td>
+</tr>
+</tbody>
+</table>
+<h3 id="results">Results</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Metric</th>
+<th style="text-align: right;">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Shares Executed</strong></td>
+<td style="text-align: right;">500 / 500 ✅</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Avg Execution Price</strong></td>
+<td style="text-align: right;">$576.8040</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Benchmark TWAP</strong></td>
+<td style="text-align: right;">$576.1359</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Slippage</strong></td>
+<td style="text-align: right;">+$0.6681 (+11.6 bps)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Trades Executed</strong></td>
+<td style="text-align: right;">5 of 10 steps</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="run-2-vwap-strategy">Run 2 — VWAP Strategy</h2>
+<h3 id="trade-log_1">Trade Log</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">Step</th>
+<th style="text-align: right;">Time (s)</th>
+<th style="text-align: right;">Mid Price</th>
+<th style="text-align: right;">Shares Rem.</th>
+<th style="text-align: left;">Action</th>
+<th style="text-align: right;">Exec Price</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">34,200</td>
+<td style="text-align: right;">$579.82</td>
+<td style="text-align: right;">500</td>
+<td style="text-align: left;">— HOLD</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">1,246</td>
+<td style="text-align: right;">34,538</td>
+<td style="text-align: right;">$577.48</td>
+<td style="text-align: right;">500</td>
+<td style="text-align: left;">✅ BUY 100</td>
+<td style="text-align: right;">$577.81</td>
+</tr>
+<tr>
+<td style="text-align: right;">3,827</td>
+<td style="text-align: right;">34,875</td>
+<td style="text-align: right;">$575.83</td>
+<td style="text-align: right;">400</td>
+<td style="text-align: left;">✅ BUY 100</td>
+<td style="text-align: right;">$575.97</td>
+</tr>
+<tr>
+<td style="text-align: right;">4,292</td>
+<td style="text-align: right;">35,213</td>
+<td style="text-align: right;">$576.58</td>
+<td style="text-align: right;">300</td>
+<td style="text-align: left;">— HOLD</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">4,981</td>
+<td style="text-align: right;">35,550</td>
+<td style="text-align: right;">$576.36</td>
+<td style="text-align: right;">300</td>
+<td style="text-align: left;">✅ BUY 100</td>
+<td style="text-align: right;">$576.50</td>
+</tr>
+<tr>
+<td style="text-align: right;">5,645</td>
+<td style="text-align: right;">35,888</td>
+<td style="text-align: right;">$576.58</td>
+<td style="text-align: right;">200</td>
+<td style="text-align: left;">— HOLD</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">6,488</td>
+<td style="text-align: right;">36,225</td>
+<td style="text-align: right;">$575.62</td>
+<td style="text-align: right;">200</td>
+<td style="text-align: left;">✅ BUY 100</td>
+<td style="text-align: right;">$575.78</td>
+</tr>
+<tr>
+<td style="text-align: right;">7,677</td>
+<td style="text-align: right;">36,563</td>
+<td style="text-align: right;">$575.31</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: left;">— HOLD</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">8,744</td>
+<td style="text-align: right;">36,900</td>
+<td style="text-align: right;">$575.44</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: left;">✅ BUY 100</td>
+<td style="text-align: right;">$575.54</td>
+</tr>
+</tbody>
+</table>
+<h3 id="results_1">Results</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Metric</th>
+<th style="text-align: right;">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Shares Executed</strong></td>
+<td style="text-align: right;">500 / 500 ✅</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Avg Execution Price</strong></td>
+<td style="text-align: right;">$576.3200</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Benchmark VWAP</strong></td>
+<td style="text-align: right;">$576.3193</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Slippage</strong></td>
+<td style="text-align: right;">+$0.0007 (+0.0 bps)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Trades Executed</strong></td>
+<td style="text-align: right;">5 of 10 steps</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="strategy-comparison">Strategy Comparison</h2>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Metric</th>
+<th style="text-align: right;">TWAP</th>
+<th style="text-align: right;">VWAP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong>Avg Execution Price</strong></td>
+<td style="text-align: right;">$576.8040</td>
+<td style="text-align: right;">$576.3200</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Benchmark</strong></td>
+<td style="text-align: right;">$576.1359</td>
+<td style="text-align: right;">$576.3193</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Slippage ($)</strong></td>
+<td style="text-align: right;">+$0.6681</td>
+<td style="text-align: right;">+$0.0007</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Slippage (bps)</strong></td>
+<td style="text-align: right;">+11.6</td>
+<td style="text-align: right;">+0.0</td>
+</tr>
+</tbody>
+</table>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

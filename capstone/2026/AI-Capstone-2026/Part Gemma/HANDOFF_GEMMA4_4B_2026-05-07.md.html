@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part Gemma</a> / <span>HANDOFF_GEMMA4_4B_2026-05-07.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="HANDOFF_GEMMA4_4B_2026-05-07.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="gemma-4-4b-model-extended-pretraining-and-evaluation-handoff">Gemma 4 4B Model — Extended Pretraining and Evaluation Handoff</h1>
+<p>Date: 2026-05-07</p>
+<h2 id="overview">Overview</h2>
+<p>Over the past few days, we evaluated the performance of both our Gemma4-2B and Gemma4-4B models post-Supervised Fine-Tuning (SFT). After rigorous inference benchmarking against raw pre-trained base checkpoints, we concluded that the SFT process successfully taught the models the <em>structure</em> and <em>format</em> of conversational instruction-following. However, the models heavily hallucinated and frequently fell into repetitive token loops.</p>
+<p>We traced the root cause to insufficient pretraining data. The 4B model had only been trained on ~368 million tokens across 180,000 steps with a global batch size of 4 (1 per device).</p>
+<p>Today, we officially <strong>resumed</strong> pretraining for the 4B model to resolve these issues.</p>
+<h2 id="what-was-done-today">What Was Done Today</h2>
+<ol>
+<li><strong>Evaluated SFT vs Base Models</strong>: Generated a comprehensive 17-prompt comparison (<code>full_model_comparison.md</code>) confirming that while SFT teaches the chat template structure, the 4B model suffers from severe hallucinations and token loops due to lack of pretraining data (only 368M tokens seen).</li>
+<li><strong>Reformatted Comparison Outputs</strong>: Fixed markdown tables in the SFT and Base comparison docs to use readable blockquotes instead of horizontally constrained columns.</li>
+<li><strong>Modified Pretraining Script</strong>: Added <code>EXTRA_ARGS</code> parsing to <code>maxtext-main/src/MaxText/configs/tpu/v4/gemma4_4b_c4_hf_pretrain.sh</code> to support dynamic MaxText flags.</li>
+<li><strong>Resumed 4B Pretraining</strong>: Launched the 4B pretraining run to continue from step 180,000 for an additional 60,000 steps with <code>gradient_accumulation_steps=16</code>.</li>
+</ol>
+<hr>
+<h2 id="exact-launch-command">Exact Launch Command</h2>
+<p>The pretraining job was relaunched using the same base output directory and run name as the original April 29th run so that it successfully resumes checkpoint <code>180000</code>.</p>
+<pre><code class="language-bash">cd /home/Zacha/capstone/AI-Capstone-2026/maxtext-main &amp;&amp; \
+source /home/Zacha/capstone/AI-Capstone-2026/.venv/bin/activate &amp;&amp; \
+nohup bash src/MaxText/configs/tpu/v4/gemma4_4b_c4_hf_pretrain.sh \
+  OUTPUT_PATH=gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-4b-pretrain \
+  RUN_NAME=gemma4_4b_c4_hf_pretrain_2026-04-29-16-49 \
+  STEPS=240000 \
+  EXTRA_ARGS=&quot;gradient_accumulation_steps=16&quot; \
+  &gt; /home/Zacha/capstone/AI-Capstone-2026/training_gemma4_4b.log 2&gt;&amp;1 &amp;
+</code></pre>
+<h3 id="monitor-progress">Monitor progress</h3>
+<pre><code class="language-bash">tail -f /home/Zacha/capstone/AI-Capstone-2026/training_gemma4_4b.log
+</code></pre>
+<h3 id="tensorboard">TensorBoard</h3>
+<pre><code class="language-bash">tensorboard --logdir=gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-4b-pretrain
+</code></pre>
+<hr>
+<h2 id="training-parameters-extended-run">Training Parameters (Extended Run)</h2>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>model_name</td>
+<td>gemma4-4b</td>
+</tr>
+<tr>
+<td>Params</td>
+<td>5.098B</td>
+</tr>
+<tr>
+<td>Resumed Checkpoint</td>
+<td><code>checkpoints/179999</code></td>
+</tr>
+<tr>
+<td>Target Steps</td>
+<td>240,000 (+60,000 new steps)</td>
+</tr>
+<tr>
+<td>Sequence length</td>
+<td>512</td>
+</tr>
+<tr>
+<td>Per-device batch</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Gradient Accumulation</td>
+<td>16</td>
+</tr>
+<tr>
+<td>Effective Global Batch</td>
+<td>64</td>
+</tr>
+<tr>
+<td>Tokens Per Step</td>
+<td>32,768</td>
+</tr>
+<tr>
+<td>Total New Tokens</td>
+<td>~1.96 Billion</td>
+</tr>
+</tbody>
+</table>
+<h3 id="actual-training-time-estimated">Actual training time (estimated)</h3>
+<p>Due to <code>gradient_accumulation_steps=16</code>, step time has increased from ~0.48s to ~7.5s.
+60,000 steps × ~7.5 s ≈ <strong>~5.2 days</strong>.</p>
+<h3 id="why-gradient-accumulation-is-necessary-intuition">Why Gradient Accumulation is Necessary (Intuition)</h3>
+<p>While step time increases by ~15x, this is required to fix the 4B model's hallucinations and repetitive loops:
+1. <strong>Effective Batch Size (Solving Noisy Gradients)</strong>: Without gradient accumulation, the global batch size was 4 (1 per device × 4 devices), which is too small for LLM pretraining and leads to erratic, unstable learning. Accumulating gradients over 16 steps increases the <strong>effective global batch size to 64</strong>, resulting in smoother and more accurate weight updates.
+2. <strong>Data Volume</strong>: A single step now does 16 times more work. Instead of ingesting ~122 Million tokens over 60,000 steps (with batch size 4), the model now ingests <strong>~1.96 Billion tokens</strong> in the same number of steps. We are trading time to feed the model 16x more knowledge per step.</p>
+<hr>
+<h2 id="files-created-modified">Files Created / Modified</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Part Gemma/full_model_comparison.md</code></td>
+<td><strong>NEW</strong> — Formatted evaluation results containing both base and SFT generation outputs.</td>
+</tr>
+<tr>
+<td><code>Part Gemma/sft_model_comparison.md</code></td>
+<td><strong>UPDATED</strong> — Overwritten with the full, cleanly formatted comparison outputs.</td>
+</tr>
+<tr>
+<td><code>reformat_markdown.py</code></td>
+<td><strong>NEW</strong> — Python script used to reformat the comparison markdown tables into readable blockquotes.</td>
+</tr>
+<tr>
+<td><code>maxtext-main/src/MaxText/configs/tpu/v4/gemma4_4b_c4_hf_pretrain.sh</code></td>
+<td><strong>UPDATED</strong> — Added support for <code>EXTRA_ARGS</code>.</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="next-steps-after-training-completes">Next Steps After Training Completes</h2>
+<ol>
+<li><strong>Check TensorBoard</strong> for the pretraining loss curve. We expect the loss to drop further as the model ingests the additional ~2 billion tokens.</li>
+<li><strong>Re-Run SFT</strong>: The current SFT run was based on the step 180,000 checkpoint. Once the pretraining hits step 240,000, we must launch a <em>new</em> SFT job targeting the <code>239999</code> checkpoint.</li>
+<li><strong>Evaluation Re-Run</strong>: Execute the <code>inference_sft.py</code> benchmark again to compare the new SFT model against the old SFT model to confirm that the hallucination and token-looping issues have been resolved.</li>
+</ol>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

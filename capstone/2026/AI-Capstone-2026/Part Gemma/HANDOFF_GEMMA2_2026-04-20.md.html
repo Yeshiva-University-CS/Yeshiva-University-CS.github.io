@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part Gemma</a> / <span>HANDOFF_GEMMA2_2026-04-20.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="HANDOFF_GEMMA2_2026-04-20.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="daily-progress-report-gemma-training-on-tpu-with-maxtext">Daily Progress Report: Gemma Training on TPU with MaxText</h1>
+<h2 id="1-storage-dataset-strategy">1. Storage &amp; Dataset Strategy</h2>
+<ul>
+<li><strong>Initial Assessment:</strong> Evaluated the machine's storage and found 70GB available. Since the C4 dataset is massive (several TBs), local downloading was not feasible.</li>
+<li><strong>Solution:</strong> Decided to stream the C4 dataset directly through HuggingFace Datasets and utilize Google Cloud Storage (GCS) buckets for outputs instead of downloading the dataset to the local disk.</li>
+</ul>
+<h2 id="2-hardware-and-environment-audit">2. Hardware and Environment Audit</h2>
+<ul>
+<li><strong>Hardware:</strong> Confirmed the machine is a powerful TPU VM, featuring a <strong>v4-8 TPU</strong> (4 chips), 400 GB RAM, and a 240-core AMD EPYC CPU.</li>
+<li><strong>Environment Issues:</strong> Diagnosed that the default system Python (3.8) was incompatible with MaxText and <code>gcloud</code>. </li>
+<li><strong>Resolution:</strong> Discovered and utilized a <code>uv</code>-managed virtual environment (<code>.venv</code>) running <strong>Python 3.12</strong>.</li>
+</ul>
+<h2 id="3-maxtext-codebase-installation-fixes">3. MaxText Codebase &amp; Installation Fixes</h2>
+<ul>
+<li><strong>Missing Dependencies:</strong> Cleanly installed MaxText with its TPU-specific requirements (<code>[tpu]</code>) into the virtual environment using <code>uv</code>.</li>
+<li><strong>Corrupted Codebase:</strong> Discovered that the local capstone repository was missing the crucial <code>models/</code> directory for MaxText. </li>
+<li><strong>Resolution:</strong> Fetched and merged the missing files from the official <code>AI-Hypercomputer/maxtext</code> upstream repository. Fixed import structures in <code>__init__.py</code> to ensure module resolution succeeded.</li>
+</ul>
+<h2 id="4-huggingface-auth-licensing">4. HuggingFace Auth &amp; Licensing</h2>
+<ul>
+<li>Encountered HuggingFace gated repository restrictions (HTTP 401/403) when trying to access the C4 tokenizer and <code>gemma-2-2b</code> configurations.</li>
+<li>You promptly provided an HF Token and accepted the Google Gemma 2 license on your account, which resolved the authentication blocks.</li>
+</ul>
+<h2 id="5-successful-pre-training-launch">5. Successful Pre-training Launch</h2>
+<ul>
+<li>Launched a 20-step pre-training job of the <code>gemma2-2b</code> model using the English C4 dataset.</li>
+<li><strong>Results:</strong> The short run <strong>completed successfully</strong> across all 4 TPU chips!</li>
+<li><strong>Throughput:</strong> ~47 TFLOP/s/device, ~7,200 tokens/s/device.</li>
+<li><strong>Performance:</strong> The model visibly learned, with the loss dropping from <strong>8.3</strong> (Perplexity: 4020) to <strong>5.9</strong> (Perplexity: 386).</li>
+<li><strong>Artifacts:</strong> Checkpoints and logs were successfully pushed to your GCS bucket: <code>gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma2_2b_c4_run/</code>.</li>
+</ul>
+<h2 id="6-pending-tensorboard">6. Pending: TensorBoard</h2>
+<ul>
+<li>We attempted to launch TensorBoard to visualize the learning curves but encountered a <code>pkg_resources</code> missing module error in your <code>uv</code> environment. I can easily help fix this next by fully installing <code>setuptools</code> internally in the virtual environment.</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

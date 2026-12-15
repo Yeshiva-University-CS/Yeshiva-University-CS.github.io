@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2026 archive</a> / <a href="../../../index.html">AI-Capstone-2026</a> / <a href="../../index.html">JaxMARL-HFT</a> / <a href="../index.html">config</a> / <a href="index.html">rl_configs</a> / <span>ippo_rnn_JAXMARL_exec_FP.yaml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">99 lines · 3.5 KB · <a href="ippo_rnn_JAXMARL_exec_FP.yaml">View raw file</a></p>
+            <pre class="code-view"><code># Those hparams which are in a list 
+# apply differently to each ntwrk
+# Should match with NUM_AGENTS_PER_TYPE
+
+&quot;LR&quot;: [0.00025]  # HP (v3_Exec_FixedQuantsComplex_Ablations) shows 0.0001 better than 0.001 (latter is unstable) Ref is 2.5e-4
+&quot;NUM_ENVS&quot;: 4096 #4096 #2048 #2048 #128 
+&quot;NUM_STEPS&quot;: 64
+&quot;NUM_STEPS_EVAL&quot; : 64
+&quot;GRU_HIDDEN_DIM&quot;: 256
+&quot;FC_DIM_SIZE&quot;: 256
+&quot;TOTAL_TIMESTEPS&quot;: 1e8 #Should take ~0.5 / 2 days
+&quot;UPDATE_EPOCHS&quot;: 4
+&quot;NUM_MINIBATCHES&quot;: 4 # HP (v3_Exec_FixedQuantsComplex_Ablations) shows 8 better than 16, trying even smaller
+&quot;GAMMA&quot;: [0.9999] # HP (v3_Exec_FixedQuantsComplex_Ablations) shows 0.99 better than 0.999 Ref is 0.99 GPT says smaller more stable. 
+&quot;GAE_LAMBDA&quot;: [0.9] # Ref is 0.95, ive been trying 0.99+, GPT suggests smaller smoother value func
+&quot;CLIP_EPS&quot;: 0.2 #Ref is 0.2, trying smaller for more stable updates
+&quot;SCALE_CLIP_EPS&quot;: [False]
+&quot;ENT_COEF&quot;: [0.01]
+&quot;VF_COEF&quot;: [5e-1]  #Ref is 0.5... Crazy difference in values. 
+&quot;MAX_GRAD_NORM&quot;: [0.5]
+&quot;ACTIVATION&quot;: [&quot;relu&quot;]
+&quot;ENV_NAME&quot;: &quot;JAXMARL-SingleExec-v0&quot;
+&quot;NUM_AGENTS_PER_TYPE&quot;: [1]
+&quot;SEED&quot;: 2 #Overriden in SWEEP
+&quot;N_DEVICES&quot;: 1
+&quot;ENV_CONFIG&quot;: &quot;config/env_configs/exec_longrun_fixed_price.json&quot; #exec_longrun_fixed_quants_complex.json&quot; # exec_longrun_fixed_price.json
+&quot;ANNEAL_LR&quot;: [True]
+
+# WandB Params
+&quot;ENTITY&quot;: &quot;your-wandb-entity&quot;
+&quot;PROJECT&quot;: &quot;v1_Exec_FixedPrice_Long&quot; #&quot;Exec_FixedPrice_Long&quot; #&quot;DEBUG&quot;Exec_FixedQuantsComplex_Long
+&quot;WANDB_MODE&quot; : &quot;online&quot;
+
+SWEEP_PARAMETERS: 
+        # LR:
+        #   values: [[0.0015],[0.001],[0.0005]]
+        # GAMMA:
+        #     values: [0.9]
+        # GAE_LAMBDA:
+        #   values: [ [0.999],[0.9999],[0.99999]] #Should smooth value func
+        # NUM_MINIBATCHES:
+        #   values: [8,16] # Bigger batches, potentially less noisy updates
+        # # ENT_COEF:
+        #   values: [config[&quot;ENT_COEF&quot;], [0.1,0.1], [0.05,0.05]]
+        # UPDATE_EPOCHS:
+        #   values: [config[&quot;UPDATE_EPOCHS&quot;], 8]
+        # CLIP_EPS:
+        #   values: [config[&quot;CLIP_EPS&quot;], 0.3, 0.1]
+        # VF_COEF:
+        #   values: [[5e-1]]
+        # FC_DIM_SIZE:
+        #   values: [config[&quot;FC_DIM_SIZE&quot;], 256]
+        # # NUM_AGENTS_PER_TYPE:
+        # #   values: [config[&quot;NUM_AGENTS_PER_TYPE&quot;], [2,2], [10,10]]
+        SEED:
+          values: [42]
+        # NUM_ENVS:
+        #   values: [config[&quot;NUM_ENVS&quot;]]
+        # NUM_STEPS:
+        #   values: [config[&quot;NUM_STEPS&quot;], 128, 32, 8]
+        AGENT_CONFIGS:
+          parameters:
+            # MarketMaking:
+            #   parameters:
+            #     inv_penalty:
+            #       values: [&#x27;none&#x27;]  # &quot;none&quot; &quot;linear &quot;quadratic&quot;
+            #     skew_multiplier:
+            #       values: [10]
+            #     action_space:
+            #       values: [&quot;fixed_quants&quot;]  #&quot;spread_skew&quot;,,&quot;fixed_quants&quot;simple
+            #     reward_space:
+            #       values: [&quot;spooner&quot;,&quot;buy_sell_pnl&quot;]  # &quot;spooner&quot;buy_sell_pnl
+            #     reference_price_portfolio_value:
+            #       values: [&quot;best_bid_ask&quot;]  #best_bid_ask &quot;mid&quot;
+            Execution:
+              parameters:
+                reward_lambda:
+                  values: [0.1,0.3]
+                doom_price_penalty:
+                  values: [3]
+                fixed_quant_value:
+                  values: [50,100]
+                # n_actions:
+                #   values: [1]  #fixed_quants,fixed_quants_complex
+                # reward_scaling_quo:
+                #   values: [100.0]
+
+
+
+
+# High-Level Params
+&quot;CALC_EVAL&quot; : True
+&quot;TimePeriod&quot; : &quot;2024&quot;
+&quot;EvalTimePeriod&quot; : &quot;2024_Dec&quot;
+&quot;Calculate Baseline&quot; : False
+&quot;Timing&quot; : False
+
+
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

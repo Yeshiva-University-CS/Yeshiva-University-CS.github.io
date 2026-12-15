@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part 3</a> / <span>experiment_log.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="experiment_log.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="experiment-log-part-3-dnn-behavior-cloning-vwap-twap">Experiment Log — Part 3: DNN Behavior Cloning (VWAP / TWAP)</h1>
+<h2 id="column-definitions">Column Definitions</h2>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>run_id</code></td>
+<td>Integer experiment group ID (rows with the same ID belong to one experiment)</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>Short human-readable name for the experiment group</td>
+</tr>
+<tr>
+<td><code>date</code></td>
+<td>Date the run was executed (YYYY-MM-DD)</td>
+</tr>
+<tr>
+<td><code>ran_by</code></td>
+<td>Initials or name of person who ran it</td>
+</tr>
+<tr>
+<td><code>task</code></td>
+<td>Execution task: <code>vwap</code> or <code>twap</code></td>
+</tr>
+<tr>
+<td><code>agent</code></td>
+<td>Agent type: <code>VWAP baseline</code>, <code>TWAP baseline</code>, or a DNN variant description</td>
+</tr>
+<tr>
+<td><code>model</code></td>
+<td>Model architecture / script used (e.g. <code>SimpleDNN</code>, <code>—</code> for baselines)</td>
+</tr>
+<tr>
+<td><code>horizon</code></td>
+<td>Number of decision steps used (e.g. 100 for the competition scenario, 720 for full 6 h)</td>
+</tr>
+<tr>
+<td><code>target_qty</code></td>
+<td>Total shares to execute</td>
+</tr>
+<tr>
+<td><code>order_size</code></td>
+<td>Batch size per trade (shares per order)</td>
+</tr>
+<tr>
+<td><code>direction</code></td>
+<td><code>buy</code> or <code>sell</code></td>
+</tr>
+<tr>
+<td><code>epochs</code></td>
+<td>Training epochs (blank for baselines)</td>
+</tr>
+<tr>
+<td><code>hidden_size</code></td>
+<td>DNN hidden layer width (blank for baselines)</td>
+</tr>
+<tr>
+<td><code>holdout_frac</code></td>
+<td>Fraction of data held out as chronological test set</td>
+</tr>
+<tr>
+<td><code>test_acc</code></td>
+<td>Classification accuracy on the held-out test set (blank for baselines)</td>
+</tr>
+<tr>
+<td><code>fill_rate</code></td>
+<td>Fraction of <code>target_qty</code> actually executed (e.g. <code>100%</code>)</td>
+</tr>
+<tr>
+<td><code>slippage_bps</code></td>
+<td>Price deviation from benchmark in basis points (+ve = worse, −ve = better)</td>
+</tr>
+<tr>
+<td><code>adj_slippage_bps</code></td>
+<td>Slippage adjusted for unfilled quantity (remainder assumed executed at end-of-day bid/ask)</td>
+</tr>
+<tr>
+<td><code>cmd_line</code></td>
+<td>Command used to run the experiment (if non-default)</td>
+</tr>
+<tr>
+<td><code>commit</code></td>
+<td>Git commit hash at time of run</td>
+</tr>
+<tr>
+<td><code>notes</code></td>
+<td>Any other relevant observations</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Slippage sign convention</strong>: negative bps = we got a <em>better</em> price than the benchmark (good for buyer); positive bps = we paid <em>more</em> than the benchmark (bad for buyer). For evaluation we care about |slippage|.</p>
+<p><strong>adj_slippage_bps</strong>: if <code>fill_rate &lt; 100%</code>, the unfilled remainder is assumed to trade at the end-of-day ask (for buys) or bid (for sells) and folded into the slippage calculation.</p>
+<p><strong>Competition scenario</strong>: buy 500 shares, order_size = 100, horizon = 100 steps (first 100 data-points of the day, i.e. ~50 min of 30-second ticks).</p>
+</blockquote>
+<hr>
+<h2 id="experiment-runs">Experiment Runs</h2>
+<table>
+<thead>
+<tr>
+<th>run_id</th>
+<th>name</th>
+<th>date</th>
+<th>ran_by</th>
+<th>task</th>
+<th>agent</th>
+<th>model</th>
+<th>horizon</th>
+<th>target_qty</th>
+<th>order_size</th>
+<th>direction</th>
+<th>epochs</th>
+<th>hidden_size</th>
+<th>holdout_frac</th>
+<th>test_acc</th>
+<th>fill_rate</th>
+<th>slippage_bps</th>
+<th>adj_slippage_bps</th>
+<th>cmd_line</th>
+<th>commit</th>
+<th>notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>baseline sanity check</td>
+<td>2026-03-10</td>
+<td>ZM</td>
+<td>vwap</td>
+<td>VWAP baseline</td>
+<td>—</td>
+<td>720</td>
+<td>14400</td>
+<td>100</td>
+<td>buy</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>100%</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td>Full 6h horizon; 720 rows generated (HOLD=576 BUY=144); data-generator2.py</td>
+</tr>
+<tr>
+<td>1</td>
+<td>baseline sanity check</td>
+<td>2026-03-10</td>
+<td>ZM</td>
+<td>twap</td>
+<td>TWAP baseline</td>
+<td>—</td>
+<td>720</td>
+<td>14400</td>
+<td>100</td>
+<td>buy</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>100%</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td>Full 6h horizon; 720 rows generated (HOLD=576 BUY=144); data-generator2.py</td>
+</tr>
+<tr>
+<td>2</td>
+<td>DNN behavior cloning — initial run</td>
+<td>2026-03-10</td>
+<td>ZM</td>
+<td>vwap</td>
+<td>SimpleDNN</td>
+<td>SimpleDNN (3-layer MLP + LayerNorm + Dropout)</td>
+<td>720</td>
+<td>14400</td>
+<td>100</td>
+<td>buy</td>
+<td>300</td>
+<td>64</td>
+<td>0.20</td>
+<td>0.736</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td><code>uv run .\run-dnn.py</code></td>
+<td></td>
+<td>Train 576 rows / Test 144 rows; BUY_WEIGHT_SCALE=0.5; lr=1e-3; HOLD precision/recall perfect, some BUY misses</td>
+</tr>
+<tr>
+<td>2</td>
+<td>DNN behavior cloning — initial run</td>
+<td>2026-03-10</td>
+<td>ZM</td>
+<td>twap</td>
+<td>SimpleDNN</td>
+<td>SimpleDNN (3-layer MLP + LayerNorm + Dropout)</td>
+<td>720</td>
+<td>14400</td>
+<td>100</td>
+<td>buy</td>
+<td>300</td>
+<td>64</td>
+<td>0.20</td>
+<td>1.000</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td><code>uv run .\run-dnn.py</code></td>
+<td></td>
+<td>Train 576 rows / Test 144 rows; Perfect accuracy — TWAP is deterministic/time-paced so trivially learnable</td>
+</tr>
+</tbody>
+</table>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

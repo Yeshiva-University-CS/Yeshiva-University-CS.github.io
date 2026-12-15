@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../index.html">
+                    <img src="../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../index.html">2026 archive</a> / <a href="../../../../../index.html">AI-Capstone-2026</a> / <a href="../../../../index.html">JaxMARL-HFT</a> / <a href="../../../index.html">gymnax_exchange</a> / <a href="../../index.html">jaxrl</a> / <a href="../index.html">MARL</a> / <a href="index.html">baseline_eval</a> / <span>baseline_JAXMARL.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">1051 lines · 43.4 KB · <a href="baseline_JAXMARL.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+Based on PureJaxRL Implementation of PPO
+&quot;&quot;&quot;
+
+import os
+
+from git import Union
+from humanize import metric
+import pandas as pd
+import csv
+
+
+# from lobgen.tgci.tgci import train
+os.environ[&quot;XLA_PYTHON_CLIENT_MEM_FRACTION&quot;] = &quot;0.8&quot;
+os.environ[&quot;XLA_PYTHON_CLIENT_PREALLOCATE&quot;] = &quot;true&quot;
+# os.environ[&quot;JAX_CHECK_TRACER_LEAKS&quot;] = &quot;true&quot;
+# os.environ[&quot;XLA_PYTHON_CLIENT_ALLOCATOR&quot;] = &quot;platform&quot;
+
+
+import time
+import jax # type: ignorepip 
+jax.config.update(&#x27;jax_disable_jit&#x27;, False)
+
+import jax.numpy as jnp # type: ignore
+import flax.linen as nn
+import numpy as np
+import optax
+from flax.linen.initializers import constant, orthogonal # type: ignore
+from typing import Sequence, NamedTuple, Any, Dict
+from flax.training.train_state import TrainState
+from flax.training import orbax_utils
+import distrax
+import orbax.checkpoint as oxcp
+import hydra
+from omegaconf import DictConfig, OmegaConf
+import gc
+
+from dataclasses import replace,fields
+#from jaxmarl.wrappers.baselines import SMAXLogWrapper
+#from jaxmarl.environments.smax import map_name_to_scenario, HeuristicEnemySMAX
+from gymnax_exchange.jaxen.marl_env import MARLEnv
+from gymnax_exchange.jaxob.jaxob_config import MultiAgentConfig,Execution_EnvironmentConfig, World_EnvironmentConfig,MarketMaking_EnvironmentConfig,CONFIG_OBJECT_DICT
+from gymnax_exchange.jaxob.config_io import load_config_from_file, save_config_to_file
+
+import wandb
+
+
+import functools
+import matplotlib.pyplot as plt
+
+import sys
+import os
+import pickle
+from datetime import datetime
+
+class ScannedRNN(nn.Module):
+    @functools.partial(
+        nn.scan,
+        variable_broadcast=&quot;params&quot;,
+        in_axes=0,
+        out_axes=0,
+        split_rngs={&quot;params&quot;: False},
+    )
+    @nn.compact
+    def __call__(self, carry, x):
+        &quot;&quot;&quot;Applies the module.&quot;&quot;&quot;
+        rnn_state = carry
+        ins, resets = x
+        rnn_state = jnp.where(
+            resets[:, jnp.newaxis],
+            self.initialize_carry(*rnn_state.shape),
+            rnn_state,
+        )
+        new_rnn_state, y = nn.GRUCell(features=ins.shape[1])(rnn_state, ins)
+        return new_rnn_state, y
+
+    @staticmethod
+    def initialize_carry(batch_size, hidden_size):
+        # Use a dummy key since the default state init fn is just zeros.
+        cell = nn.GRUCell(features=hidden_size)
+        return cell.initialize_carry(jax.random.PRNGKey(0), (batch_size, hidden_size))
+    
+class MultiActionOutputIndependant(nn.Module):
+    action_dims: Sequence[int]
+    config: Dict
+
+    @nn.compact
+    def __call__(self, x):
+        # Create multiple output heads
+        if isinstance(self.action_dims, (list, tuple)):
+            # Multi-output case: create separate heads for each output
+            action_logits_list = []
+            for dim in self.action_dims:
+                logits = nn.Dense(
+                    dim, kernel_init=orthogonal(0.01), bias_init=constant(0.0)
+                )(x)
+                action_logits_list.append(logits)
+
+            pi = MultiCategorical(action_logits_list)
+        else:
+            raise ValueError(&quot;action_dims must be a list or tuple for MultiActionOutputIndependant.&quot;)
+
+        return pi
+
+class MultiActionOutputAutoregressive(nn.Module):
+    action_dims: Sequence[int]
+    config: Dict
+    embed_dim: int = 32
+
+    def get_logits_for_action(self, x, action_idx, prev_actions):
+        &quot;&quot;&quot;
+        Compute logits for action_idx conditioned on prev_actions.
+        
+        Args:
+            x: actor features (batch, feature_dim)
+            action_idx: which action we&#x27;re computing logits for (0, 1, 2, ...)
+            prev_actions: list of previously sampled actions [action_0, action_1, ...]
+        &quot;&quot;&quot;
+        if action_idx == 0:
+            # First action: no conditioning
+            logits = nn.Dense(
+                self.action_dims[0], 
+                kernel_init=orthogonal(0.01), 
+                bias_init=constant(0.0),
+                name=f&#x27;action_{action_idx}_head&#x27;
+            )(x)
+            return logits
+        
+        # Subsequent actions: condition on previous actions
+        embeddings = []
+        for i, prev_action in enumerate(prev_actions):
+            # Embed each previous action
+            embed = nn.Embed(
+                num_embeddings=self.action_dims[i],
+                features=self.embed_dim,
+                name=f&#x27;action_{i}_embed&#x27;
+            )(prev_action)
+            embeddings.append(embed)
+        
+        # Concatenate features with all previous action embeddings
+        combined = jnp.concatenate([x] + embeddings, axis=-1)
+        
+        # Process through hidden layer
+        hidden = nn.Dense(
+            self.config[&quot;GRU_HIDDEN_DIM&quot;] // 2,
+            kernel_init=orthogonal(2),
+            bias_init=constant(0.0),
+            name=f&#x27;action_{action_idx}_hidden&#x27;
+        )(combined)
+        hidden = nn.relu(hidden)
+        
+        # Output logits
+        logits = nn.Dense(
+            self.action_dims[action_idx],
+            kernel_init=orthogonal(0.01),
+            bias_init=constant(0.0),
+            name=f&#x27;action_{action_idx}_head&#x27;
+        )(hidden)
+        
+        return logits
+
+    @nn.compact
+    def __call__(self, x, given_actions=None):
+        &quot;&quot;&quot;
+        Compute autoregressive action distribution.
+        
+        Args:
+            x: actor features from the network
+            given_actions: Optional. If provided (during training), use these for conditioning.
+                          Shape: (..., num_actions). Otherwise sample autoregressively.
+        
+        Returns:
+            AutoregressiveMultiCategorical distribution object
+        &quot;&quot;&quot;
+        if not isinstance(self.action_dims, (list, tuple)):
+            raise ValueError(&quot;action_dims must be a list or tuple for MultiActionOutputAutoregressive.&quot;)
+        
+        # Return a distribution that can sample autoregressively or compute log_prob
+        return AutoregressiveMultiCategorical(
+            actor_features=x,
+            action_dims=self.action_dims,
+            logits_fn=self.get_logits_for_action,
+            given_actions=given_actions
+        )
+
+class SingleActionOutput(nn.Module):
+    action_dim: int
+    config: Dict
+
+    @nn.compact
+    def __call__(self, x):
+        # Create multiple output heads
+        if isinstance(self.action_dim, int):
+            actor_mean = nn.Dense(
+                self.action_dim, kernel_init=orthogonal(0.01), bias_init=constant(0.0) # type: ignore
+            )(x)
+            # Avail actions are not used in the current implementation, but can be added if needed.
+            # unavail_actions = 1 - avail_actions
+            action_logits = actor_mean # - (unavail_actions * 1e10)
+            pi = distrax.Categorical(logits=action_logits)
+        else:
+            raise ValueError(&quot;action_dims must be a list or tuple for MultiActionOutputIndependant.&quot;)
+
+        return pi
+
+class ActorCriticRNN(nn.Module):
+    action_dim: Sequence[int]
+    config: Dict
+
+    @nn.compact
+    def __call__(self, hidden, x):
+        # obs, dones, avail_actions = x
+        obs, dones = x
+
+        embedding = nn.Dense(
+            self.config[&quot;FC_DIM_SIZE&quot;], kernel_init=orthogonal(jnp.sqrt(2)), bias_init=constant(0.0)
+        )(obs)
+        embedding = nn.relu(embedding)
+
+        rnn_in = (embedding, dones)
+
+        hidden, embedding = ScannedRNN()(hidden, rnn_in)
+
+        critic = nn.Dense(self.config[&quot;FC_DIM_SIZE&quot;], kernel_init=orthogonal(2), bias_init=constant(0.0))(
+            embedding
+        )
+        critic = nn.relu(critic)
+        critic = nn.Dense(1, kernel_init=orthogonal(1.0), bias_init=constant(0.0))(
+            critic
+        )
+        actor_mean = nn.Dense(self.config[&quot;GRU_HIDDEN_DIM&quot;], kernel_init=orthogonal(2), bias_init=constant(0.0))(
+            embedding
+        )
+
+        actor_mean = nn.relu(actor_mean)
+
+        # Option 1: Single action output (current behavior)
+        if isinstance(self.action_dim, int):
+            pi = SingleActionOutput(action_dim=self.action_dim, config=self.config)(actor_mean)
+
+        # Option 2: Multiple independent actions
+        elif isinstance(self.action_dim, (list, tuple)):
+            pi = MultiActionOutputIndependant(action_dims=self.action_dim, config=self.config)(actor_mean)
+
+        # Option 3: Multiple autoregressive actions
+        elif isinstance(self.action_dim, (list, tuple)) and self.config.get(&quot;AUTOREGRESSIVE&quot;, True):
+            pi = MultiActionOutputAutoregressive(
+                action_dims=self.action_dim,  # e.g., [10, 10, 5]
+                config=self.config
+            )(actor_mean)
+        else:
+            raise ValueError(&quot;action_dims must be int or list/tuple for ActorCriticRNN.&quot;)
+
+        return hidden, pi, jnp.squeeze(critic, axis=-1)
+
+
+class MultiCategorical():
+    &quot;&quot;&quot;Wrapper for multiple independent categorical distributions.
+    NOTE: The correct thing would be to let it inherit from distrax.Distribution but
+    this requires additional thought to implement all abstract methods, many of which are not 
+    needed for this use case. &quot;&quot;&quot;
+    
+    def __init__(self, logits_list):
+        self.categoricals = [distrax.Categorical(logits=logits) for logits in logits_list]
+
+    
+    def sample(self, seed):
+        keys = jax.random.split(seed, len(self.categoricals))
+        samples = [cat.sample(seed=key) for cat, key in zip(self.categoricals, keys)]
+        return jnp.stack(samples, axis=-1)  # Shape: (..., num_outputs)
+    
+    def log_prob(self, actions):
+        # actions should have shape (..., num_outputs)
+        log_probs = [cat.log_prob(actions[...,i]) for i, cat in enumerate(self.categoricals)]
+        return jnp.sum(jnp.stack(log_probs, axis=-1), axis=-1)  # Sum log probs for independence
+    
+    def entropy(self):
+        entropies = [cat.entropy() for cat in self.categoricals]
+        return jnp.sum(jnp.stack(entropies, axis=-1), axis=-1)  # Sum entropies for independence
+
+
+class AutoregressiveMultiCategorical():
+    &quot;&quot;&quot;
+    Wrapper for multiple categorical distributions where later actions 
+    are conditioned on previously sampled actions.
+    
+    During sampling: samples actions sequentially, feeding each into the next.
+    During training: computes conditional log probabilities using given actions.
+    &quot;&quot;&quot;
+    
+    def __init__(self, actor_features, action_dims, logits_fn, given_actions=None):
+        &quot;&quot;&quot;
+        Args:
+            actor_features: base features from the network (batch, feature_dim)
+            action_dims: list of action space sizes, e.g., [10, 10, 5]
+            logits_fn: function(x, action_idx, prev_actions) -&gt; logits
+            given_actions: optional actions to condition on (for training)
+                          Shape: (..., num_actions)
+        &quot;&quot;&quot;
+        self.actor_features = actor_features
+        self.action_dims = action_dims
+        self.logits_fn = logits_fn
+        self.given_actions = given_actions
+    
+    def sample(self, seed):
+        &quot;&quot;&quot;Sample actions autoregressively.&quot;&quot;&quot;
+        keys = jax.random.split(seed, len(self.action_dims))
+        samples = []
+        
+        for i, key in enumerate(keys):
+            # Get logits conditioned on previously sampled actions
+            logits = self.logits_fn(self.actor_features, i, samples)
+            action = distrax.Categorical(logits=logits).sample(seed=key)
+            samples.append(action)
+        
+        return jnp.stack(samples, axis=-1)  # Shape: (..., num_actions)
+    
+    def log_prob(self, actions):
+        &quot;&quot;&quot;
+        Compute log probability of action sequence.
+        Uses chain rule: log p(a1,a2,a3) = log p(a1) + log p(a2|a1) + log p(a3|a1,a2)
+        
+        Args:
+            actions: action sequence, shape (..., num_actions)
+        &quot;&quot;&quot;
+        log_probs = []
+        
+        for i in range(len(self.action_dims)):
+            # Get previous actions for conditioning
+            prev_actions = [actions[..., j] for j in range(i)]
+            
+            # Get conditional logits
+            logits = self.logits_fn(self.actor_features, i, prev_actions)
+            
+            # Compute log prob of this action given previous ones
+            log_p = distrax.Categorical(logits=logits).log_prob(actions[..., i])
+            log_probs.append(log_p)
+        
+        # Sum log probabilities (chain rule)
+        return jnp.sum(jnp.stack(log_probs, axis=-1), axis=-1)
+    
+    def entropy(self):
+        &quot;&quot;&quot;
+        Compute entropy of the autoregressive distribution.
+        For autoregressive models: H = sum of conditional entropies
+        &quot;&quot;&quot;
+        entropies = []
+        
+        # For entropy, we need to marginalize over previous actions
+        # Simplified: compute entropy of each conditional separately
+        # (This is an approximation - true entropy requires marginalization)
+        for i in range(len(self.action_dims)):
+            if self.given_actions is not None and i &gt; 0:
+                # Use given actions for conditioning
+                prev_actions = [self.given_actions[..., j] for j in range(i)]
+            else:
+                # For first action or when no given actions, use empty list
+                prev_actions = []
+            
+            logits = self.logits_fn(self.actor_features, i, prev_actions)
+            entropy = distrax.Categorical(logits=logits).entropy()
+            entropies.append(entropy)
+        
+        return jnp.sum(jnp.stack(entropies, axis=-1), axis=-1)
+
+
+class RandomPolicy(nn.Module):
+    action_dim: Sequence[int]
+    @nn.compact
+    def __call__(self, hidden, x):
+        obs,done= x
+        pi = distrax.Categorical(probs=jnp.ones((obs.shape[1], self.action_dim)) / self.action_dim, dtype=jnp.int32)
+        critic=np.array(0)
+        return hidden, pi, critic
+
+    @staticmethod
+    def initialize_carry(batch_size, hidden_size):
+        # Use a dummy key since the default state init fn is just zeros.
+        return jnp.zeros((batch_size,hidden_size), dtype=jnp.float32)
+
+class FixedAction(nn.Module):
+    action_dim: Sequence[int]
+    action: Sequence[int]  # Default action to return
+    &quot;&quot;&quot;A fixed action policy that always returns the same action.&quot;&quot;&quot;
+    @nn.compact
+    def __call__(self, hidden, x):
+        obs,done= x
+        probs = jnp.zeros((obs.shape[1], self.action_dim), dtype=jnp.float32)
+        for i in self.action:
+            probs = probs.at[:, i].set(1.0)
+        pi = distrax.Categorical(probs=probs)
+
+        critic=np.array(0)
+        return hidden, pi, critic
+
+    @staticmethod
+    def initialize_carry(batch_size, hidden_size):
+        # Use a dummy key since the default state init fn is just zeros.
+        return jnp.zeros((batch_size,hidden_size), dtype=jnp.float32)
+
+class Transition(NamedTuple):
+    global_done: jnp.ndarray
+    done: jnp.ndarray
+    action: jnp.ndarray
+    value: jnp.ndarray
+    reward: jnp.ndarray
+    log_prob: jnp.ndarray
+    obs: jnp.ndarray
+    info: jnp.ndarray
+    # avail_actions: jnp.ndarray
+
+
+def batchify(x: jnp.ndarray, num_actors):
+    return x.reshape((num_actors, -1))
+
+
+def unbatchify(x: jnp.ndarray,num_envs, num_agents):
+    return  x.reshape((num_envs, num_agents, -1))
+
+def create_agent_configs(config,override_str:str = &quot;BASELINE_CONFIGS&quot;) -&gt; Dict[str, Any]:
+    &quot;&quot;&quot;
+    Create agent configs with three layers of precedence (lowest to highest):
+    1. Default attributes from the EnvironmentConfig classes
+    2. Values from the JSON config
+    3. Sweep parameters from BASELINE_CONFIGS
+    
+    Args:
+        config: The full config dict containing both JSON config and sweep parameters
+        config_dict: Dict mapping agent type names to their config classes
+                    e.g., {&quot;MarketMaking&quot;: MarketMaking_EnvironmentConfig, ...}
+    
+    Returns:
+        Dict of agent configs keyed by agent type name
+    &quot;&quot;&quot;
+    agent_configs = {}
+    if override_str in config:
+        for agent_type, agent_cfg in config[override_str].items():
+            # Start with defaults from the config class
+            agent_config_class = CONFIG_OBJECT_DICT[agent_type]
+            
+            # First apply config values (from JSON) to override defaults
+            config_overrides = {}
+            field_names = {f.name for f in fields(agent_config_class)}
+            for key, value in config[&quot;dict_of_agents_configs&quot;].items():
+                if  isinstance(value, dict) and key == agent_type:
+                    for key, value in value.items():
+                        if key in field_names:
+                            config_overrides[key] = value
+            
+            # Then apply sweep parameters which take highest precedence
+            sweep_overrides = {k.lower(): v for k, v in agent_cfg.items()}
+            
+            # Merge: sweep_overrides will override config_overrides
+            all_overrides = {**config_overrides, **sweep_overrides}
+            
+            # Create the agent config with all overrides
+            agent_configs[agent_type] = agent_config_class(**all_overrides)
+    
+    
+    return agent_configs
+
+
+def make_sim(config):
+    # scenario = map_name_to_scenario(config[&quot;MAP_NAME&quot;])
+    init_key = jax.random.PRNGKey(config[&quot;SEED&quot;])
+    print(&quot;init_key: &quot;, init_key)
+
+    print(&quot;init_key: &quot;, init_key)
+    
+
+
+
+
+    # env_baseline : MARLEnv = MARLEnv(key=init_key, multi_agent_config=ma_config_baseline)
+
+
+    config[&quot;NUM_ACTORS_PERTYPE&quot;] = [n * config[&quot;NUM_ENVS&quot;] for n in config[&quot;NUM_AGENTS_PER_TYPE&quot;]]  # Should be a list.
+    config[&quot;NUM_ACTORS_TOTAL&quot;] = sum(config[&quot;NUM_ACTORS_PERTYPE&quot;])
+
+
+    # config[&quot;CLIP_EPS&quot;] = (
+    #     config[&quot;CLIP_EPS&quot;] / env.num_agents
+    #     if config[&quot;SCALE_CLIP_EPS&quot;]
+    #     else config[&quot;CLIP_EPS&quot;]
+    # )
+
+    print(&quot;Config:&quot;)
+    for k, v in config.items():
+        print(f&quot;{k}: {v}&quot;)
+    # env = SMAXLogWrapper(env)
+
+    def linear_schedule(lr,count):
+        frac = (
+            1.0
+            - (count // (config[&quot;NUM_MINIBATCHES&quot;] * config[&quot;UPDATE_EPOCHS&quot;]))
+            / config[&quot;NUM_UPDATES&quot;]
+        )
+        return lr * frac
+
+    def run(rng):
+        # IF APPLICABLE, LOAD NETWORK FROM CHECKPOINT OR FILE HERE
+        def load_network_from_checkpoint(config,env,rng: jax.random.PRNGKey,step=None):
+            hstates = []
+            network_params_list = []
+            train_states = []
+            num_agents_of_instance_list = []
+            init_dones_agents = []
+            for i, instance in enumerate(env.instance_list):
+                # print(&quot;Action space dimension for network i &quot;,env.action_spaces[i].n)
+                network = ActorCriticRNN(env.action_spaces[i].n, config=config)
+                rng, _rng = jax.random.split(rng)
+
+                # print(&quot;Observation spaces at init:&quot;, env.observation_spaces[i].shape)
+
+                init_x = (
+                    jnp.zeros(
+                        (1, config[&quot;NUM_ENVS&quot;], env.observation_spaces[i].shape[0])
+                    ), # obs
+                    jnp.zeros((1, config[&quot;NUM_ENVS&quot;])), # dones
+                    # jnp.zeros((1, config[&quot;NUM_ENVS&quot;], env.action_spaces[i].n)), #     avail_actions
+                )
+
+                init_hstate = ScannedRNN.initialize_carry(config[&quot;NUM_ENVS&quot;], config[&quot;GRU_HIDDEN_DIM&quot;])
+                network_params = network.init(_rng, init_hstate, init_x)
+                if config[&quot;ANNEAL_LR&quot;]:
+                    tx = optax.chain(
+                        optax.clip_by_global_norm(config[&quot;MAX_GRAD_NORM&quot;]),
+                        optax.adam(learning_rate=functools.partial(linear_schedule,config[&quot;LR&quot;]), eps=1e-5),
+                    )
+                else:
+                    tx = optax.chain(
+                        optax.clip_by_global_norm(config[&quot;MAX_GRAD_NORM&quot;]),
+                        optax.adam(config[&quot;LR&quot;], eps=1e-5),
+                    )
+                train_state = TrainState.create(
+                    apply_fn=network.apply,
+                    params=network_params,
+                    tx=tx,
+                )
+                init_hstate = ScannedRNN.initialize_carry(config[&quot;NUM_ACTORS_PERTYPE&quot;][i], config[&quot;GRU_HIDDEN_DIM&quot;])
+
+                # Instead of appending dicts, maintain separate lists for each attribute
+                hstates.append(init_hstate)
+                network_params_list.append(network_params)
+                train_states.append(train_state)
+                num_agents_of_instance_list.append(env.multi_agent_config.number_of_agents_per_type[i])
+                init_dones_agents.append(jnp.zeros((config[&quot;NUM_ACTORS_PERTYPE&quot;][i]), dtype=bool))
+
+
+            train_states.reverse()  # Reverse the list to match the order of instances
+            target_ckpt= {
+                &#x27;model&#x27;: train_states,  # train_states
+                # &#x27;config&#x27;: {} ,
+                &#x27;metrics&#x27;: {
+                    &#x27;train_rewards&#x27;: [np.nan,np.nan],
+                    &#x27;eval_rewards&#x27;: [np.nan,np.nan],
+                    }
+            }
+            orbax_checkpointer = oxcp.PyTreeCheckpointer()
+            checkpoint_manager = oxcp.CheckpointManager(
+             f&#x27;/home/myuser/data/checkpoints/MARLCheckpoints/{config[&quot;RESTORE_PROJECT&quot;]}/{config[&quot;RESTORE_RUN&quot;]}&#x27;, orbax_checkpointer
+                )
+            if step is None:
+                step=checkpoint_manager.latest_step()
+
+            restored_state = checkpoint_manager.restore(
+                step,
+                items=target_ckpt,
+                restore_kwargs={&#x27;restore_args&#x27;: orbax_utils.restore_args_from_target(target_ckpt)}
+            )
+
+            # print(isinstance(restored_state[&quot;model&quot;], list))
+            restored_train_states = restored_state[&#x27;model&#x27;]
+            restored_train_states.reverse()
+            # print(len(restored_train_states), &quot; restored train states&quot;)
+
+            # for i,ts in enumerate(restored_train_states):
+            #     # Print all dimensions of train state pytree leaves
+            #     flat_params = jax.tree_util.tree_leaves(ts)
+            #     for j, param in enumerate(flat_params):
+            #         if hasattr(param, &quot;shape&quot;) and j==2:
+            #             print(f&quot;  Leaf {j}: shape={param.shape}, dtype={param.dtype}&quot;)
+            #     print(&quot;Apply function for agent type&quot;, i, &quot;:&quot;, ts.apply_fn)
+
+            return hstates, restored_train_states, init_dones_agents
+
+
+        # BASELINE POLICY ONLY
+        def init_baseline_policies(config: Dict, env: MARLEnv,rng :jax.random.PRNGKey) -&gt; tuple[list, list, list]:
+            hstates: list[jnp.ndarray] = []
+            network_params_list: list = []
+            train_states: list[TrainState] = []
+            init_dones_agents: list[jnp.ndarray] = []
+            for i, instance in enumerate(env.instance_list):
+                # print(&quot;Action space dimension for network i &quot;,env.action_spaces[i].n)
+                network = FixedAction(env.action_spaces[i].n, config[&quot;FIXED_ACTIONS&quot;][i])
+                # network = RandomPolicy(env.action_spaces[i].n)
+                rng, _rng = jax.random.split(rng)
+                init_x = (
+                    jnp.zeros(
+                    (1, config[&quot;NUM_ENVS&quot;], env.observation_spaces[i].shape[0])
+                    ), # obs
+                    jnp.zeros((1, config[&quot;NUM_ENVS&quot;])), # dones
+                    # jnp.zeros((1, config[&quot;NUM_ENVS&quot;], env.action_spaces[i].n)), #     avail_actions
+                )
+
+                init_hstate = FixedAction.initialize_carry(config[&quot;NUM_ACTORS_PERTYPE&quot;][i], 1)
+                network_params = network.init(_rng, init_hstate, init_x)
+                # print(&quot;Params&quot;, network_params)
+                train_state = TrainState.create(
+                    apply_fn=network.apply,
+                    params=network_params,
+                    tx=optax.adam(1000000),
+                )
+                init_hstate = FixedAction.initialize_carry(config[&quot;NUM_ACTORS_PERTYPE&quot;][i], 1)
+                # Instead of appending dicts, maintain separate lists for each attribute
+                hstates.append(init_hstate)
+                network_params_list.append(network_params)
+                train_states.append(train_state)
+                init_dones_agents.append(jnp.zeros((config[&quot;NUM_ACTORS_PERTYPE&quot;][i]), dtype=bool))
+            return hstates, train_states, init_dones_agents
+
+
+        def callback(metric, combo_desc=None):
+            action_distribution = {}
+            episodes_complete =[]
+            for i, tr in enumerate(metric[&quot;traj_batch&quot;]):
+                actions = np.array(tr.action).flatten()
+                unique_actions, counts = np.unique(actions, return_counts=True)
+                tot_counts=sum(counts)
+                # Add each action count to the dictionary with a unique key
+                for a, c in zip(unique_actions, counts):
+                    action_distribution[f&quot;action_{i}_{int(a)}&quot;] = c/tot_counts*100
+                episodes_complete.append(tr.global_done.sum())
+            print(f&quot;Completed Episodes from global dones: {episodes_complete}&quot;)
+
+
+            logging_dict = {
+                    # TODO: Log the quantities of interest. Keep it trivial for now.
+                    &quot;env_step&quot;: metric[&quot;update_steps&quot;]
+                    * config[&quot;NUM_ENVS&quot;]
+                    * config[&quot;NUM_STEPS&quot;],
+                    **{f&quot;avg_reward_{i}&quot;: metric[&quot;avg_reward&quot;][i] for i in range(len(metric[&quot;avg_reward&quot;]))},
+                    **action_distribution
+                }
+            # if config[&quot;CALC_EVAL&quot;]:
+            #     logging_dict.update({
+            #         **{f&quot;avg_eval_reward_{i}&quot;: metric[&quot;avg_reward_eval&quot;][i] for i in range(len(metric[&quot;avg_reward_eval&quot;]))},
+            #     })
+            if config[&quot;WANDB_MODE&quot;]!= &quot;disabled&quot;:
+                wandb.log(logging_dict)
+
+            # for i in range(len(metric[&quot;avg_reward&quot;])):
+            #     print(f&quot;avg_reward_{i} {metric[&quot;avg_reward&quot;][i]}&quot;)
+            #     # print(metric[&quot;traj_batch&quot;][i].info[&#x27;agent&#x27;].keys())
+            #     for main_metric in [&quot;total_PnL&quot;,&quot;revenue_direction_normalised&quot;]:
+            #         if main_metric in metric[&quot;traj_batch&quot;][i].info[&#x27;agent&#x27;].keys():
+            #             print(f&quot;avg_PNL_{i} {metric[&quot;traj_batch&quot;][i].info[&#x27;agent&#x27;][main_metric].mean()}&quot;)
+
+            # print(f&quot;Completed Episodes: {metric[&#x27;total_dones&#x27;]}&quot;)
+
+            # Save trajectory batch to a pickle file
+
+            # Create trajectories directory if it doesn&#x27;t exist
+            os.makedirs(&quot;trajectories&quot;, exist_ok=True)
+
+            # Create an informative filename with timestamp and action type
+            timestamp = datetime.now().strftime(&quot;%Y%m%d_%H%M%S&quot;)
+            if combo_desc is None:
+                combo_desc = &quot;default&quot;
+            filename = f&quot;trajectories/traj_batch_{combo_desc}__{timestamp}.pkl&quot;
+
+
+            if config[&quot;TINY_RUN&quot;]:
+                # Save the trajectory batch
+                with open(filename, &quot;wb&quot;) as f:
+                    pickle.dump(metric[&quot;traj_batch&quot;], f)
+
+                print(f&quot;Saved trajectory batch to {filename}&quot;)
+
+            # if config[&quot;TINY_RUN&quot;]:
+            #     plot_episode_features(metric[&quot;traj_batch&quot;])
+
+        def _update_step(update_runner_state,env_params,env):
+            # COLLECT TRAJECTORIES
+            runner_state, update_steps = update_runner_state
+            def _env_step(runner_state, unused):
+                train_states, env_state, last_obs, last_done,h_states, rng = runner_state
+
+                # SELECT ACTION
+                rng, _rng = jax.random.split(rng)
+                
+                # Ignore getting the available actions for now, assume all actions are available.
+                # avail_actions = jax.vmap(env.get_avail_actions)(env_state.env_state)
+                # avail_actions = jax.lax.stop_gradient(
+                #     batchify(avail_actions, env.agents, config[&quot;NUM_ACTORS&quot;])
+                # )
+                # obs_batch = batchify(last_obs, env.agents, config[&quot;NUM_ACTORS&quot;])
+                actions=[]
+                values=[]
+                log_probs=[]
+                # for i, train_state in enumerate(train_states):
+
+                #     # print(&quot;Observation space for agent type{}, {} and actual array shape {}:&quot;,i,env.observation_spaces[i].shape,last_obs[i].shape)
+
+                    # Print all dimensions of train state pytree leaves
+                    # print(f&quot;Train state dimensions for agent type {i}:&quot;)
+                    # flat_params = jax.tree_util.tree_leaves(train_state)
+                    # for j, param in enumerate(flat_params):
+                    #     if hasattr(param, &quot;shape&quot;):
+                    #         print(f&quot;  Leaf {j}: shape={param.shape}, dtype={param.dtype}&quot;)
+
+
+
+                    # jax.debug.print(&quot;Action space for agent type{}, {}:&quot;,i,env.action_spaces[i].n)
+                    # print(i)
+
+
+
+                for i, train_state in enumerate(train_states):
+                    obs_i= last_obs[i]
+                    obs_i=batchify(obs_i,config[&quot;NUM_ACTORS_PERTYPE&quot;][i])  # Reshape to match the input shape of the network
+                    ac_in = (
+                        obs_i[jnp.newaxis, :],
+                        last_done[i][jnp.newaxis, :],
+                        # avail_actions,
+                    )
+                    # print(i, &quot; ac_in shape:&quot;, ac_in[0].shape, &quot;last_done shape:&quot;, ac_in[1].shape)
+                    # flat_params = jax.tree_util.tree_leaves(train_state)
+                    # for j, param in enumerate(flat_params):
+                    #     if hasattr(param, &quot;shape&quot;):
+                    #         print(f&quot;  Leaf {j}: shape={param.shape}, dtype={param.dtype}&quot;)
+
+                    # print(train_state.apply_fn)
+                    h_states[i], pi, value = train_state.apply_fn(train_state.params, h_states[i], ac_in)
+                    values.append(value)
+                    action = pi.sample(seed=_rng)
+                    # jax.debug.print(f&quot;Pi: {pi._probs}&quot;)
+                    log_probs.append(pi.log_prob(action))
+                    action=unbatchify(action, config[&quot;NUM_ACTORS_PERTYPE&quot;][i], env.multi_agent_config.number_of_agents_per_type[i])  # Reshape to match the action shape
+                    actions.append(action.squeeze())
+                    # print(actions)
+                    # env_act = unbatchify(
+                    #     action, env.agents, config[&quot;NUM_ENVS&quot;], env.num_agents
+                    # )
+                    # env_act = {k: v.squeeze() for k, v in env_act.items()}
+                # STEP ENV
+                rng, _rng = jax.random.split(rng)
+                rng_step = jax.random.split(_rng, config[&quot;NUM_ENVS&quot;])
+
+                obsv, env_state, reward, done, info = jax.vmap(
+                    env.step, in_axes=(0, 0, 0,None)
+                )(rng_step, env_state, actions,env_params)
+
+                # info = jax.tree.map(lambda x: x.reshape((config[&quot;NUM_ACTORS&quot;])), info)
+                
+                done_batch=done
+                transitions=[]
+                for i, train_state in enumerate(train_states):
+                    done_batch[&#x27;agents&#x27;][i] = batchify(done[&quot;agents&quot;][i],config[&quot;NUM_ACTORS_PERTYPE&quot;][i]).squeeze()
+                    obs_batch = batchify(obsv[i],config[&quot;NUM_ACTORS_PERTYPE&quot;][i])
+                    action_batch = batchify(actions[i],config[&quot;NUM_ACTORS_PERTYPE&quot;][i])
+                    value = values[i]
+                    log_prob = log_probs[i]
+
+                    info_i={&quot;world&quot;:info[&quot;world&quot;],&quot;agent&quot;:jax.tree.map(lambda x: x.reshape(config[&quot;NUM_ACTORS_PERTYPE&quot;][i],-1).squeeze(),info[&quot;agents&quot;][i])}
+                    # print(f&quot;info for agenttype {i}:&quot;, info_i)
+
+
+                    transitions.append(Transition(
+                        jnp.tile(done[&quot;__all__&quot;], config[&quot;NUM_AGENTS_PER_TYPE&quot;][i]),
+                        last_done[i],
+                        action_batch.squeeze(),
+                        value.squeeze(),
+                        batchify(reward[i], config[&quot;NUM_ACTORS_PERTYPE&quot;][i]).squeeze(),
+                        log_prob.squeeze(),
+                        obs_batch,
+                        info_i,
+                        # avail_actions,
+                    ))
+                runner_state = (train_states, env_state, obsv, done_batch[&#x27;agents&#x27;], h_states, rng)
+                return runner_state, transitions
+
+            runner_state, traj_batch = jax.lax.scan(
+                _env_step, runner_state, None, config[&quot;NUM_STEPS&quot;]
+            )
+
+            train_states, env_state, last_obs, last_dones, hstates_new, rng = runner_state
+            total_dones = []
+            for tr in traj_batch:
+                total_dones.append(jax.tree.map(lambda x: x.sum(), tr.done))
+
+
+            metrics= {}
+            metrics[&#x27;agents&#x27;] = [jax.tree.map(
+                lambda x: x.reshape(
+                    (config[&quot;NUM_STEPS&quot;], config[&quot;NUM_ENVS&quot;], config[&quot;NUM_AGENTS_PER_TYPE&quot;][i],-1)
+                ).squeeze(),
+                trjbtch.info[&#x27;agent&#x27;]) for i, trjbtch in enumerate(traj_batch)]
+            metrics[&#x27;world&#x27;] = [traj_batch.info[&#x27;world&#x27;] for i, traj_batch in enumerate(traj_batch)]
+
+            metrics[&#x27;avg_reward&#x27;] = [jnp.mean(tr.reward) for tr in traj_batch]
+            metrics[&quot;traj_batch&quot;] = traj_batch
+            metrics[&quot;total_dones&quot;] = total_dones   
+
+
+
+           
+            metrics[&quot;update_steps&quot;] = update_steps
+            update_steps = update_steps + 1
+            runner_state = (train_states, env_state, last_obs, last_dones, hstates_new, rng)
+
+            # jax.profiler.save_device_memory_profile(f&quot;memory_{update_steps}.prof&quot;)
+            return (runner_state, update_steps), metrics
+
+
+        jitted_update_step = jax.jit(_update_step,static_argnums=(2,))
+        
+        def eval_policies(rng, config):
+            &quot;&quot;&quot;
+            Run evaluation with different policy combinations:
+            - Learned vs. Baseline
+            - Baseline vs. Learned
+            - Baseline vs. Baseline
+            - Learned vs. Learned
+            
+            Generalizes to n agents per type.
+            &quot;&quot;&quot;
+
+            
+            
+            # All possible policy combinations
+            policy_combinations = []
+            
+            # For n agent types, we have 2^n possible combinations (each type can be either learned or baseline)
+            n_combos= 2 ** len(config[&quot;NUM_AGENTS_PER_TYPE&quot;])
+            for i in range(n_combos):
+                # Convert i to binary, padded to n_agent_types digits
+                # &#x27;1&#x27; means learned policy, &#x27;0&#x27; means baseline policy
+                binary = format(i, f&#x27;0{len(config[&quot;NUM_AGENTS_PER_TYPE&quot;])}b&#x27;)
+                policy_choices = [int(bit) for bit in binary]
+                policy_combinations.append(policy_choices)
+            
+            results = {}
+
+            policy_choice = policy_combinations[0]
+            
+            bl_init_hiddens , bl_train_states, bl_init_dones_agents = None, None, None
+            lrn_hstates, lrn_train_states, lrn_init_dones_agents = None, None, None
+            baselinetuple=((),(),())
+            learnedtuple=((),(),())
+            # INIT ENV
+            rng, _rng = jax.random.split(rng)
+            env_params = None
+
+
+            def eval_policy_choice(env_params,results,combo_idx,policy_choice,rng,baselinetuple,learnedtuple):
+                n_agent_types = len(config[&quot;NUM_AGENTS_PER_TYPE&quot;])    
+                # policy_choice=[1,1]
+                # Create a description of this combination (e.g., &quot;L-B&quot; for Learned-Baseline)
+                combo_desc = &#x27;&#x27;.join([&#x27;L&#x27; if choice == 1 else &#x27;B&#x27; for choice in policy_choice])
+                
+                print(f&quot;\nEvaluating policy combination {combo_idx+1}/{len(policy_combinations)}: {combo_desc}&quot;)
+
+                # Create a dictionary of agent configs based on policy choice
+                ma_config = get_ma_config(config, policy_choice, combo_desc)
+                env : MARLEnv = MARLEnv(key=init_key, multi_agent_config=ma_config)
+                if combo_idx == 0:
+                    print(&quot;Initializing baseline policies for the first combination...&quot;)
+                    baselinetuple = init_baseline_policies(config, env,rng)
+                    env_params=env.default_params
+                if combo_idx == n_combos-1:
+                    print(&quot;Loading learned policies for the last combination...&quot;)
+                    learnedtuple = load_network_from_checkpoint(config, env,rng)
+                bl_init_hiddens , bl_train_states, bl_init_dones_agents = baselinetuple
+                lrn_hstates, lrn_train_states, lrn_init_dones_agents = learnedtuple
+                # Reset environment
+                rng, _rng = jax.random.split(rng)
+                reset_rng = jax.random.split(_rng, config[&quot;NUM_ENVS&quot;])
+                obsv, env_state = jax.vmap(env.reset, in_axes=(0, None))(reset_rng, env_params)
+                
+                # Initialize hidden states and dones
+                hstates_eval = []
+                dones_eval = []
+                
+                # For each agent type, choose either learned or baseline policy
+                train_states_eval = []
+                
+                for i in range(n_agent_types):
+                    if policy_choice[i] == 1:  # Use learned policy
+                        print(&quot;appending Learned policy for agent type&quot;, i)
+                        hstates_eval.append(lrn_hstates[i])
+                        train_states_eval.append(lrn_train_states[i])
+                        dones_eval.append(lrn_init_dones_agents[i])
+                    else:  # Use baseline policy
+                        print(&quot;Appending Baseline policy for agent type&quot;, i)
+                        hstates_eval.append(bl_init_hiddens[i])
+                        train_states_eval.append(bl_train_states[i])
+                        dones_eval.append(bl_init_dones_agents[i])
+                
+                # Run evaluation
+                eval_runner_state = (
+                    train_states_eval,
+                    env_state,
+                    obsv,
+                    dones_eval,
+                    hstates_eval,
+                    rng,
+                )
+                
+                (eval_runner_state, _), eval_metrics = jitted_update_step((eval_runner_state, 0), env_params,env)
+                callback(eval_metrics, combo_desc)
+
+                # Store results
+                results[combo_desc] = {
+                    &#x27;avg_reward&#x27;: eval_metrics[&#x27;avg_reward&#x27;],
+                    &#x27;total_dones&#x27;: eval_metrics[&#x27;total_dones&#x27;],
+                    &#x27;traj_batch&#x27;: eval_metrics[&#x27;traj_batch&#x27;]
+                }
+                
+                print(f&quot;Results for {combo_desc}:&quot;)
+                for i in range(n_agent_types):
+                    agent_type = &#x27;L&#x27; if policy_choice[i] == 1 else &#x27;B&#x27;
+                    print(f&quot;  {agent_type} (Agent type {i}): avg_reward = {eval_metrics[&#x27;avg_reward&#x27;][i]:.4f}&quot;)
+                    for main_metric in [&quot;reward_portfolio_value&quot;,&quot;revenue_direction_normalised&quot;]:
+                        if main_metric in eval_metrics[&quot;traj_batch&quot;][i].info[&#x27;agent&#x27;].keys():
+                            print(f&quot;    {agent_type} (Agent type {i}): PNL = {eval_metrics[&quot;traj_batch&quot;][i].info[&#x27;agent&#x27;][main_metric].mean()}&quot;)
+                            if main_metric == &quot;reward_portfolio_value&quot;:
+                                print(f&quot;    {agent_type} (Agent type {i}): Dimensions = {eval_metrics[&quot;traj_batch&quot;][i].info[&#x27;agent&#x27;][main_metric].shape}&quot;)
+                                print(f&quot;    {agent_type} (Agent type {i}): PNL std = {eval_metrics[&quot;traj_batch&quot;][i].info[&#x27;agent&#x27;][main_metric][63::64,:].mean()}&quot;)
+                # callback(eval_metrics)
+                del eval_metrics
+                gc.collect()
+                return results,env_params,baselinetuple,learnedtuple
+
+            results,env_params,baselinetuple,learnedtuple = eval_policy_choice(env_params, results, 0, policy_combinations[0],rng=rng,baselinetuple=baselinetuple,learnedtuple=learnedtuple)
+            results,env_params,baselinetuple,learnedtuple = eval_policy_choice(env_params, results, n_combos-1, policy_combinations[-1],rng=rng,baselinetuple=baselinetuple,learnedtuple=learnedtuple)
+
+            for combo_idx, policy_choice in enumerate(policy_combinations[1:-1], start=1):
+                print(&quot;COMBOD INDEX&quot;,combo_idx)
+                results,env_params,baselinetuple,learnedtuple = eval_policy_choice(env_params, results, combo_idx, policy_choice,rng=rng,baselinetuple=baselinetuple,learnedtuple=learnedtuple)
+
+            return results
+
+        # Run all policy combinations
+        print(&quot;Running evaluations with all possible policy combinations...&quot;)
+        eval_results = eval_policies(rng, config)
+
+    
+        
+        return {&quot;results&quot;: eval_results}
+
+    return run
+
+def get_ma_config(config, policy_choice, combo_desc):
+    agent_configs = {}
+    print(policy_choice)
+    for i, use_learned in enumerate(policy_choice):
+        agent_type = list(config[&quot;AGENT_CONFIGS&quot;].keys())[i]
+        # Start with common agent config
+        
+        if use_learned == 0:  # Use baseline policy - apply baseline overrides
+            override_str=&quot;BASELINE_CONFIGS&quot;
+        elif use_learned == 1:  # Use learned policy - apply learned overrides
+            override_str=&quot;AGENT_CONFIGS&quot;
+        else:
+            raise ValueError(f&quot;In get_ma_config: \n\t Invalid policy choice {use_learned} for agent type {agent_type}&quot;)
+        
+        # Convert all keys to lowercase for the environment config
+        agent_configs=create_agent_configs(config,override_str=override_str)
+
+    # Print agent configs with decorative formatting to make it stand out
+    print(&quot;\n&quot; + &quot;=&quot;*80)
+    print(&quot;🚀 POLICY COMBINATION: &quot; + combo_desc + &quot; 🚀&quot;)
+    print(&quot;=&quot;*80)
+    print(&quot;📊 AGENT CONFIGURATIONS:&quot;)
+    for agent_type, config_obj in agent_configs.items():
+        print(f&quot;\n{&#x27;*&#x27;*40}&quot;)
+        print(f&quot;🤖 AGENT TYPE: {agent_type}&quot;)
+        print(f&quot;{&#x27;*&#x27;*40}&quot;)
+        for param_name, param_value in vars(config_obj).items():
+            print(f&quot;  • {param_name}: {param_value}&quot;)
+    print(&quot;=&quot;*80 + &quot;\n&quot;)
+
+    ma_config = MultiAgentConfig(
+        number_of_agents_per_type=config[&quot;NUM_AGENTS_PER_TYPE&quot;],
+        dict_of_agents_configs=agent_configs,
+        world_config=World_EnvironmentConfig(
+            seed=config[&quot;SEED&quot;],
+            timePeriod=config[&quot;EvalTimePeriod&quot;],
+            save_raw_observations=True,
+            # Only override parameters that exist in both config and World_EnvironmentConfig
+            **{k: v for k, v in config[&quot;world_config&quot;].items() 
+            if hasattr(World_EnvironmentConfig(), k) and k not in [&quot;seed&quot;,
+                                                                    &quot;timePeriod&quot;,
+                                                                    &quot;save_raw_observations&quot;]}
+        ))
+    print(&quot;MultiAgentConfig for Learned Agents \n&quot;,&quot;%&quot;*50,ma_config)
+    return ma_config
+
+
+
+@hydra.main(version_base=&quot;1.3&quot;, config_path=&quot;config&quot;, config_name=&quot;baseline_exec_config.yaml&quot;)
+def seperate_main(config):
+    try:
+        if config[&quot;ENV_CONFIG&quot;] is not None:
+            print(f&quot;Loading the env config from file \n\t{config[&#x27;ENV_CONFIG&#x27;]} &quot;)
+            env_config=load_config_from_file(config[&quot;ENV_CONFIG&quot;])
+            print(&quot;********* DEBUG ********** \n Loaded env_config: &quot;, env_config)
+        else:
+            print(&quot;Using default MultiAgentConfig as defined in jaxob_config.py file.&quot;)
+            env_config=MultiAgentConfig()
+            save_config_to_file(env_config,f&quot;config/env_configs/default_config_{datetime.datetime.now().strftime(&#x27;%Y%m%d_%H%M%S&#x27;)}.json&quot;)
+    except Exception as e:
+        print(f&quot;Error loading env config: {e}&quot;)
+        print(&quot;Reverting to default MultiAgentConfig as defined in jaxob_config.py file.&quot;)
+        env_config=MultiAgentConfig()
+        save_config_to_file(env_config,f&quot;config/env_configs/default_config_{datetime.datetime.now().strftime(&#x27;%Y%m%d_%H%M%S&#x27;)}.json&quot;)
+    print(&quot;Note: The sweep parameters in yaml will override these settings.&quot;)
+    env_config=OmegaConf.structured(env_config)
+    final_config=OmegaConf.merge(config,env_config)
+    config = OmegaConf.to_container(final_config)
+
+
+    # jax.profiler.start_trace(&quot;/tmp/profile-data&quot;)
+
+    
+    rng = jax.random.PRNGKey(0)
+
+    run_fn = make_sim(config)
+    # print(&quot;+++++++++++ Training turned off whilst debugging wandb ++++++++++++&quot;)
+    out = run_fn(rng)
+    # out=jax.block_until_ready(out)  # Ensure the computation is complete before proceeding
+    # (dummy * dummy).block_until_ready()
+    # jax.profiler.stop_trace()
+
+
+
+
+
+
+
+    
+
+        
+
+
+
+
+if __name__ == &quot;__main__&quot;:
+    seperate_main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../main.js"></script>
+</body>
+
+</html>

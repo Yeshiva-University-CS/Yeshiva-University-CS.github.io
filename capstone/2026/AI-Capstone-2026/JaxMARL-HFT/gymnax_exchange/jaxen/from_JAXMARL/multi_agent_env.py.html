@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../index.html">
+                    <img src="../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../index.html">2026 archive</a> / <a href="../../../../index.html">AI-Capstone-2026</a> / <a href="../../../index.html">JaxMARL-HFT</a> / <a href="../../index.html">gymnax_exchange</a> / <a href="../index.html">jaxen</a> / <a href="index.html">from_JAXMARL</a> / <span>multi_agent_env.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">106 lines · 3.4 KB · <a href="multi_agent_env.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot; 
+Abstract base class for multi agent gym environments with JAX
+Based on the Gymnax and PettingZoo APIs
+
+&quot;&quot;&quot;
+
+import jax
+import jax.numpy as jnp
+from typing import Dict
+import chex
+from functools import partial
+from flax import struct
+from typing import Tuple, Optional
+jax.config.update(&#x27;jax_disable_jit&#x27;, False)
+
+
+@struct.dataclass
+class State:
+    done: chex.Array
+    step: int
+
+
+class MultiAgentEnv(object):
+    &quot;&quot;&quot;Jittable abstract base class for all jaxmarl Environments.&quot;&quot;&quot;
+
+    def __init__(
+        self,
+        num_agents: int,
+    ) -&gt; None:
+        &quot;&quot;&quot;
+        num_agents (int): maximum number of agents within the environment, used to set array dimensions
+        &quot;&quot;&quot;
+        self.num_agents = num_agents
+        self.observation_spaces = dict()
+        self.action_spaces = dict()
+
+    @partial(jax.jit, static_argnums=(0,))
+    def reset(self, key: chex.PRNGKey) -&gt; Tuple[Dict[str, chex.Array], State]:
+        &quot;&quot;&quot;Performs resetting of the environment.&quot;&quot;&quot;
+        raise NotImplementedError
+
+    @partial(jax.jit, static_argnums=(0,))
+    def step(
+        self,
+        key: chex.PRNGKey,
+        state: State,
+        actions: Dict[str, chex.Array],
+        reset_state: Optional[State] = None,
+    ) -&gt; Tuple[Dict[str, chex.Array], State, Dict[str, float], Dict[str, bool], Dict]:
+        &quot;&quot;&quot;Performs step transitions in the environment. Resets the environment if done.
+        To control the reset state, pass `reset_state`. Otherwise, the environment will reset randomly.&quot;&quot;&quot;
+
+        key, key_reset = jax.random.split(key)
+        obs_st, states_st, rewards, dones, infos = self.step_env(key, state, actions)
+
+        if reset_state is None:
+            obs_re, states_re = self.reset(key_reset)
+        else:
+            states_re = reset_state
+            obs_re = self.get_obs(states_re)
+
+        # Auto-reset environment based on termination
+        states = jax.tree.map(
+            lambda x, y: jax.lax.select(dones[&quot;__all__&quot;], x, y), states_re, states_st
+        )
+        obs = jax.tree.map(
+            lambda x, y: jax.lax.select(dones[&quot;__all__&quot;], x, y), obs_re, obs_st
+        )
+        return obs, states, rewards, dones, infos
+
+    def step_env(
+        self, key: chex.PRNGKey, state: State, actions: Dict[str, chex.Array]
+    ) -&gt; Tuple[Dict[str, chex.Array], State, Dict[str, float], Dict[str, bool], Dict]:
+        &quot;&quot;&quot;Environment-specific step transition.&quot;&quot;&quot;
+        raise NotImplementedError
+
+    def get_obs(self, state: State) -&gt; Dict[str, chex.Array]:
+        &quot;&quot;&quot;Applies observation function to state.&quot;&quot;&quot;
+        raise NotImplementedError
+
+    def observation_space(self, agent: str):
+        &quot;&quot;&quot;Observation space for a given agent.&quot;&quot;&quot;
+        return self.observation_spaces[agent]
+
+    def action_space(self, agent: str):
+        &quot;&quot;&quot;Action space for a given agent.&quot;&quot;&quot;
+        return self.action_spaces[agent]
+
+    @partial(jax.jit, static_argnums=(0,))
+    def get_avail_actions(self, state: State) -&gt; Dict[str, chex.Array]:
+        &quot;&quot;&quot;Returns the available actions for each agent.&quot;&quot;&quot;
+        raise NotImplementedError
+
+    @property
+    def name(self) -&gt; str:
+        &quot;&quot;&quot;Environment name.&quot;&quot;&quot;
+        return type(self).__name__
+
+    @property
+    def agent_classes(self) -&gt; dict:
+        &quot;&quot;&quot;Returns a dictionary with agent classes, used in environments with hetrogenous agents.
+
+        Format:
+            agent_base_name: [agent_base_name_1, agent_base_name_2, ...]
+        &quot;&quot;&quot;
+        raise NotImplementedError</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../main.js"></script>
+</body>
+
+</html>

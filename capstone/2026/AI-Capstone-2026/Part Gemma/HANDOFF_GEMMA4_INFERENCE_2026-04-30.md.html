@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part Gemma</a> / <span>HANDOFF_GEMMA4_INFERENCE_2026-04-30.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="HANDOFF_GEMMA4_INFERENCE_2026-04-30.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="gemma-4-inference-handoff-document">Gemma 4 Inference Handoff Document</h1>
+<h3 id="date-april-30-2026">Date: April 30, 2026</h3>
+<h2 id="overview">Overview</h2>
+<p>This document summarizes the current state of the Gemma 4 (2B and 4B) inference pipelines. We have successfully stabilized the environment, written a robust custom inference loop, verified checkpoints, and explored base model decoding behavior.</p>
+<h2 id="what-we-accomplished">What We Accomplished</h2>
+<ol>
+<li>
+<p><strong>Dependency Resolution:</strong>
+   - Synchronized the <code>.venv</code> environment to match MaxText's <code>tpu-requirements.txt</code> to fix runtime crashes.
+   - Pinned <code>jax==0.10.0</code>, <code>typeguard==2.13.3</code>, and <code>tokenizers==0.22.2</code>.</p>
+</li>
+<li>
+<p><strong>Custom Inference Pipeline (<code>inference.py</code>):</strong>
+   - Bypassed the complex production <code>MaxEngine</code> in favor of a direct JAX/Flax <code>apply()</code> manual loop to provide total control and visibility over inference.
+   - Set up dynamic model presets for both the <code>gemma4-2b</code> (77K steps) and <code>gemma4-4b</code> (180K steps) models.
+   - Handled TPU device meshes, proper padding, and attention masking.
+   - Fully suppressed the massive 300+ line config dump during MaxText initialization by overriding standard python logging, <code>absl.logging</code>, and passing <code>log_config=false</code>.</p>
+</li>
+<li>
+<p><strong>Inference Execution &amp; Analysis:</strong>
+   - Successfully loaded and executed inference for both models.
+   - Verified that the 180K step checkpoint for the 4B model successfully loaded 5.098 Billion parameters.
+   - Charted and compared output results in <code>base_model_comparison.md</code>.</p>
+</li>
+</ol>
+<h2 id="key-findings-observations">Key Findings &amp; Observations</h2>
+<ul>
+<li><strong>Base Model Behavior:</strong> Both the 2B and 4B models are raw pre-trained base models (trained on the C4 dataset). Without instruction tuning, they do not understand how to "answer" prompts. They either generate an End-of-Sequence <code>[EOS]</code> token immediately or fall into repetitive sub-word loops (e.g., repeating <code>Deletion</code> or <code>000000</code>).</li>
+<li><strong>Tokenizer Importance:</strong> We identified that using the correct native tokenizer (<code>google/gemma-4-26b-a4b-it</code>) is critical. Trying to load the model with the older Gemma 2 tokenizer (<code>google/gemma-2-2b</code>) completely scrambled the input and output.</li>
+<li><strong>Decoding Strategies:</strong> Using strict Greedy Decoding (<code>temperature=0.0</code>) almost guarantees repetitive loops. Enabling Temperature Sampling (<code>temperature=0.8</code>) introduces variety but still results in incoherent text loops due to the lack of instruction tuning.</li>
+</ul>
+<h2 id="current-state">Current State</h2>
+<ul>
+<li>The system is stable.</li>
+<li>The <code>inference.py</code> script is production-ready for testing base models or future fine-tuned checkpoints directly on the TPU VM.</li>
+<li>All outputs are clean and properly formatted.</li>
+</ul>
+<h2 id="recommended-next-steps">Recommended Next Steps</h2>
+<ol>
+<li><strong>Supervised Fine-Tuning (SFT):</strong> The models urgently need to undergo instruction tuning (SFT) or RLHF on a Q&amp;A dataset to become conversational. Reference <code>gemma4-4b-fingpt-posttrain.yml</code> or similar post-training configs to start this phase.</li>
+<li><strong>Repetition Penalties:</strong> For future inference tests, experiment with <code>decode_sampling_repetition_penalty</code> to forcibly stop the model from repeating tokens.</li>
+<li><strong>Chat Templates:</strong> Once SFT is complete, the <code>inference.py</code> script will need to be updated to inject chat templates (e.g., <code>&lt;start_of_turn&gt;user\n...&lt;end_of_turn&gt;</code>) before tokenization.</li>
+</ol>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

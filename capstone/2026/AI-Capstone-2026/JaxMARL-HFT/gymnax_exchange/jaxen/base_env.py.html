@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2026 archive</a> / <a href="../../../index.html">AI-Capstone-2026</a> / <a href="../../index.html">JaxMARL-HFT</a> / <a href="../index.html">gymnax_exchange</a> / <a href="index.html">jaxen</a> / <span>base_env.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">489 lines · 21.3 KB · <a href="base_env.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+Base Environment with variable start time for episodes. 
+
+University of Oxford
+Corresponding Author: 
+Sascha Frey (removed@example.invalid)
+Kang Li     (removed@example.invalid)
+Peer Nagy   (removed@example.invalid)
+V1.0
+
+Module Description
+This module offers an advanced simulation environment for limit order books 
+ using JAX for high-performance computations. It is designed for reinforcement
+ learning applications in financial markets.
+
+Key Components
+EnvState:   Dataclass to manage the state of the environment, 
+            including order book states, trade records, and timing information.
+EnvParams:  Configuration class for environment parameters, 
+            including message data, book data, and episode timing.
+BaseLOBEnv: Main environment class inheriting from Gymnax&#x27;s base environment, 
+            providing methods for environment initialization, 
+            stepping through time steps, and resetting the environment. 
+
+Functionality Overview
+__init__:           Sets up initial values and paths. Loads data from 
+                    LOBSTER and pre-calculates all initial states for 
+                    reset.
+default_params:     Returns the default environment parameters, 
+                    including the preprocessed message and book data.
+step_env:           Advances the environment by one step. It processes both the
+                    action messages and data messages through the order book, 
+                    updates the state, and determines the reward 
+                    and termination condition.
+reset_env:          Resets the environment to an initial state. 
+                    It selects a new data window, initializes the order book, 
+                    and sets the initial state.
+is_terminal:        Checks whether the current state is terminal, 
+                    based on the elapsed time since the episode&#x27;s start.
+get_obs:            Returns the current observation from environment&#x27;s state.
+name:               Provides the name of the environment.
+num_actions:        Returns the number of possible actions in the environment.
+action_space:       Defines the action space of the environment, including 
+                    sides, quantities, and prices of actions.
+observation_space:  (Not implemented) Intended to define 
+                    the observation space of the environment.
+state_space:        Defines the state space of the environment, 
+                    including bids, asks, trades, and time.
+_get_data_messages: Fetches an array of messages for a given step 
+                    within a data window.
+&quot;&quot;&quot;
+
+# from jax import config
+# config.update(&quot;jax_enable_x64&quot;,True)
+import sys
+from ast import Dict
+from contextlib import nullcontext
+from email import message
+from random import sample
+from re import L
+import jax
+import jax.numpy as jnp
+import numpy as np
+from jax import lax
+from gymnax.environments import environment, spaces
+from typing import Tuple, Optional,Union
+import chex
+from flax import struct
+import itertools
+from gymnax_exchange.jaxob import JaxOrderBookArrays as job
+from gymnax_exchange.jaxlobster.lobster_loader import LoadLOBSTER_resample,LoadLOBSTER
+#from gymnax_exchange.jaxlobster.gen_loader import GenLoader
+from gymnax_exchange.utils.utils import *
+import pickle
+from jax.experimental import checkify
+import os
+
+#Config File:
+from gymnax_exchange.jaxob.jaxob_config import World_EnvironmentConfig
+from gymnax_exchange.jaxen.StatesandParams import LoadedEnvParams, LoadedEnvState, WorldState
+
+
+
+class BaseLOBEnv(environment.Environment):
+
+    &quot;&quot;&quot;The basic RL environment for the limit order book (LOB) using
+    JAX-LOB functions for manipulating the orderbook. 
+    Inherits from gymnax base environment. 
+    Attributes
+    ----------
+    window_selector : int
+        -1 to randomly choose start times from all available.
+        int in range(0,n_starts) to choose a specific window for debug. 
+    data_type : str
+        &quot;fixed_steps&quot; and &quot;fixed_time&quot; to defn episode end crit.
+    episode_time : int
+        Length of episode in steps or seconds based on above.
+    n_data_msg_per_step : int
+        number of messages to process per step. 
+    day_start : int
+        Beginning time of day in seconds
+    day_end : int
+        End time of day in seconds
+    nOrdersPerSide : int
+        Maximum capacity of orders for JAXLOB
+    nTradesLogged : int
+        Maximum number of trades logged (in a step)
+    book_depth : int
+        Depth considered for LOBSTER data retrieval
+    n_actions : int
+        Number of actions. Dimension of act space
+    n_ticks_in_book : int
+        Depth of passive order in act space in ticks.
+    customIDCounter : int
+        Ensures unique IDs for orders submitted by agent.
+    trader_unique_id : int
+        Offset of unique ID that can be used.
+    tick_size : int
+        Price tick size. Lobster counts in hundreths of cents.
+    start_resolution: int
+        Interval, in seconds, at which episodes may start.
+    loader : LoadLOBSTER 
+        Object that deals with data-loading.
+    max_messages_in_episode_arr : jnp.Array 
+        Total messages for each possible window.
+    messages : jnp.Array  
+        Loaded message data.
+    books : jnp.Array  
+        Loaded book data for start-points
+    n_windows : int 
+        Number of start points
+    start_indeces : jnp.Array  
+        Ineces for start points
+    end_indeces : jnp.Array  
+        Indeces for ep end for each start-point. 
+    init_states_array : jnp.Array  
+        Initial state for each start point: for reset func. 
+
+    Methods
+    -------
+    info(additional=&quot;&quot;):
+        Prints the person&#x27;s name and age.
+    &quot;&quot;&quot;
+    def __init__(self,cfg:World_EnvironmentConfig, key):
+        super().__init__()
+        self.window_selector = cfg.window_selector
+        self.ep_type = cfg.ep_type # fixed_steps, fixed_time
+        self.episode_time = cfg.episode_time # counted by seconds, 1800s=0.5h or steps
+        self.n_data_msg_per_step = cfg.n_data_msg_per_step
+        self.day_start = cfg.day_start  # 09:30
+        self.day_end = cfg.day_end  # 16:00
+        self.book_depth=cfg.book_depth
+        self.tick_size=cfg.tick_size
+        self.start_resolution = cfg.start_resolution  # Use value from config
+        self.cfg = cfg
+
+        loader=LoadLOBSTER_resample(self.cfg.dataPath,
+                                    self.cfg.alphatradePath,
+                                self.book_depth,
+                                self.ep_type,
+                                window_length=self.episode_time,
+                                n_data_msg_per_step=self.n_data_msg_per_step,
+                                window_resolution=self.start_resolution,
+                                day_start=self.day_start,
+                                day_end=self.day_end,
+                                stock=self.cfg.stock,
+                                time_period=self.cfg.timePeriod) 
+        msgs,starts,ends,books,max_messages_arr=loader.run_loading(self._get_filename_suffix())
+
+
+        self.max_messages_in_episode_arr = max_messages_arr
+        self.messages=msgs #Is different to trad. base: all msgs concat. TODO this should not be saved here
+        self.books=books
+        self.n_windows = starts.shape[0]
+        self.start_indeces=starts
+        self.end_indeces=ends
+        self._init_states(key,self.cfg.alphatradePath,self.start_indeces)
+
+    
+    @property
+    def default_params(self) -&gt; LoadedEnvParams:
+        # Default environment parameters
+        return LoadedEnvParams(
+            message_data=jnp.asarray(self.messages), 
+            book_data=jnp.asarray(self.books),
+            init_states_array=self.init_states_array
+        )
+    
+    @partial(jax.jit, static_argnums=(0,))
+    def step_env(
+        self, key: chex.PRNGKey, state: LoadedEnvState, action: Dict, params: LoadedEnvParams
+    ) -&gt; Tuple[chex.Array, LoadedEnvState, float, bool, dict]:
+        #Obtain the messages for the step from the message data
+        data_messages=self.get_data_messages(params.message_data,
+                                              state.start_index,
+                                              state.step_counter,
+                                              state.init_time[0]+self.cfg.episode_time)
+        #data_messages=self._get_generative_messages(params.message_data,n_messages)
+        
+        #Note: Action of the base environment should consistently be &quot;DO NOTHING&quot;
+
+        total_messages=data_messages
+
+        #Save time of final message to add to state
+        time=total_messages[-1:][0][-2:]
+        #Process messages of step (action+data) through the orderbook
+        
+        ordersides=job.scan_through_entire_array(self.cfg,key,total_messages,(state.ask_raw_orders,state.bid_raw_orders,state.trades))
+
+        #Update state (ask,bid,trades,init_time,current_time,OrderID counter,window index for ep, step counter)
+        state = LoadedEnvState(ordersides[0],ordersides[1],ordersides[2],state.init_time,\
+            state.window_index,state.step_counter+1,state.max_steps_in_episode,state.start_index)
+        done = self._internal_terminal_debug(state,params,time)
+        reward=0
+        #jax.debug.print(&quot;Final state after step: \n {}&quot;, state)
+        return self._get_obs(state,params),state,reward,done,{&quot;info&quot;:0}
+
+    def reset_env(
+        self, key: chex.PRNGKey, params: LoadedEnvParams
+    ) -&gt; Tuple[int,LoadedEnvState]:
+        &quot;&quot;&quot;Reset environment state by sampling initial position in OB.&quot;&quot;&quot;
+        idx_data_window = jnp.where(
+            self.cfg.window_selector == -1,
+            jax.random.randint(key, minval=0, maxval=self.n_windows, shape=()),  
+            jnp.array(self.cfg.window_selector, dtype=jnp.int32))
+        first_state = index_tree(params.init_states_array, idx_data_window)
+        # def debug_callback(selector,first_state,idx_data_window):
+        #     print(&quot;THe window selector is:&quot;,selector)
+        #     if idx_data_window == 2204:  # Debugging for specific window index
+        #         print(&quot;Debugging reset for window index:&quot;, idx_data_window)
+        #         print(&quot;Resetting environment to initial state for window index:&quot;, first_state.window_index)
+        #         print(&quot;First state details:&quot;, first_state)
+        # jax.debug.callback(debug_callback, self.cfg.window_selector,first_state, idx_data_window)
+        return 0,first_state
+    
+    def _internal_terminal_debug(self, state: LoadedEnvState, params: LoadedEnvParams,time : chex.Array) -&gt; bool:
+        return (time-state.init_time)[0]&gt;=self.cfg.episode_time
+
+
+    # def is_terminal(self, state: LoadedEnvState, params: LoadedEnvParams) -&gt; bool:
+    #     &quot;&quot;&quot;Check whether state is terminal.&quot;&quot;&quot;
+    #     #jax.debug.print(&quot;Time: {} , Init time: {}, Difference: {}&quot;,state.time, state.init_time,(state.time-state.init_time)[0])
+    #     return (state.time-state.init_time)[0]&gt;=self.cfg.episode_time
+
+    def _get_state_from_data(self,key,first_message,book_data,max_steps_in_episode,window_index,start_index)-&gt;LoadedEnvState:
+        time=jnp.array(first_message[-2:])
+        #Get initial orders (2xNdepth)x6 based on the initial L2 orderbook for this window 
+        def get_initial_orders(book_data,time):
+            orderbookLevels=self.cfg.book_depth
+            initid=self.cfg.init_id
+            #jax.debug.print(&quot;\n=== Debug Order Book Initialization ===&quot;)
+            #jax.debug.print(&quot;Raw book_data shape: {}&quot;, book_data.shape)
+            #jax.debug.print(&quot;Raw book_data: {}&quot;, book_data)
+            data=jnp.array(book_data).reshape(int(orderbookLevels*2),2)
+            #jax.debug.print(&quot;\nReshaped data: {}&quot;, data)
+            newarr = jnp.zeros((int(orderbookLevels*2),8),dtype=jnp.int32)
+            initOB = newarr \
+                .at[:,3].set(data[:,0]) \
+                .at[:,2].set(data[:,1]) \
+                .at[:,0].set(1) \
+                .at[0:orderbookLevels*4:2,1].set(-1) \
+                .at[1:orderbookLevels*4:2,1].set(1) \
+                .at[:,4].set(initid) \
+                .at[:,5].set(initid-jnp.arange(0,orderbookLevels*2)) \
+                .at[:,6].set(time[0]) \
+                .at[:,7].set(time[1])
+            #jax.debug.print(&quot;\nFinal initOB array:&quot;)
+            #jax.debug.print(&quot;Shape: {}&quot;, initOB.shape)
+            #jax.debug.print(&quot;Content: {}&quot;, initOB)
+            #jax.debug.print(&quot;Side assignments (column 1): {}&quot;, initOB[:,1])
+            #jax.debug.print(&quot;Price assignments (column 3): {}&quot;, initOB[:,3])
+            #jax.debug.print(&quot;Quantity assignments (column 2): {}&quot;, initOB[:,2])
+            return initOB
+        init_orders=get_initial_orders(book_data,time)
+        #jax.debug.print(&quot;init_orders {}&quot;,init_orders)
+        #Initialise both sides of the book as being empty
+        asks_raw=job.init_orderside(self.cfg.nOrders)
+        bids_raw=job.init_orderside(self.cfg.nOrders)
+        trades_init=(jnp.ones((self.cfg.nTrades,8))*-1).astype(jnp.int32)
+        #Process the initial messages through the orderbook
+        ordersides=job.scan_through_entire_array(self.cfg,key,init_orders,(asks_raw,bids_raw,trades_init))
+        
+ 
+        
+        return LoadedEnvState(ask_raw_orders=ordersides[0],
+                        bid_raw_orders=ordersides[1],
+                        trades=ordersides[2],
+                        init_time=jnp.array([(window_index*self.start_resolution) 
+                                                        %(self.day_end-self.day_start-self.episode_time+self.start_resolution)
+                                                        +self.day_start,0])
+                                    if self.ep_type==&quot;fixed_time&quot; else time,
+                        window_index=window_index,
+                        max_steps_in_episode=max_steps_in_episode,
+                        start_index=start_index,
+                        step_counter=0,
+)
+
+    def _init_states(self,key,alphatradePath,starts):
+        print(f&quot;{self.__class__.__name__} _init_states:  pre-reset in the initialization&quot;)
+        os.makedirs(alphatradePath + &#x27;/pre_reset_states/&#x27;, exist_ok=True)
+        pkl_file_name = (alphatradePath + &#x27;/pre_reset_states/&#x27;
+                         + &#x27;ResetStates_&#x27; 
+                         + str(self.__class__.__name__) + &#x27;_&#x27;
+                         + self._get_filename_suffix()
+                         + &#x27;.pkl&#x27;)
+
+        print(f&quot;{self.__class__.__name__} _init_states: pre-reset will be saved to or loaded from \n\t{pkl_file_name}&quot;)
+        try:
+            if self.cfg.use_pickles_for_init:
+                with open(pkl_file_name, &#x27;rb&#x27;) as f:
+                    self.init_states_array = pickle.load(f)
+                    print(f&quot;{self.__class__.__name__} _init_states: initial states have been loaded successfully&quot;)
+            else:
+                raise ValueError(&quot;Throw error so re-computes&quot;)
+        except:
+            print(f&quot;{self.__class__.__name__} _init_states: computing initial states afresh from orderbook data&quot;)
+
+            get_state_jitted= jax.jit(self._get_state_from_data)
+
+            states = [get_state_jitted(key,
+                                        self.messages[starts[i]],
+                                        self.books[i],
+                                        self.max_messages_in_episode_arr[i]
+                                            //self.n_data_msg_per_step+1,
+                                            i,
+                                            starts[i]) 
+                        for i in range(self.n_windows)]
+            self.init_states_array=tree_stack(states)
+            
+            with open(pkl_file_name, &#x27;wb&#x27;) as f:
+                pickle.dump(self.init_states_array, f)
+            print(f&quot;{self.__class__.__name__} _init_states: saved initial states successfully&quot;)
+        print(f&quot;{self.__class__.__name__} _init_states: All initial reset states are ready.&quot;)
+
+    def _get_obs(self, state: LoadedEnvState, params:LoadedEnvParams) -&gt; chex.Array:
+        &quot;&quot;&quot;Return dummy observation.&quot;&quot;&quot;
+        return 0
+    
+    def get_data_messages(self,messageData,start,step_counter,end_time_s):
+        &quot;&quot;&quot;Returns an array of messages for a given step. 
+            Parameters:
+                    messageData (Array): 2D array of all msgs with
+                                        dimensions: messages, features.
+                    start (int): Index of first message to in episode
+                    step_counter (int): desired step to consider
+                    end_time_s (int): End time of ep in seconds
+            Returns:
+                    Messages (Array): 2D array of messages for step 
+        &quot;&quot;&quot;
+        index_offset=start+self.n_data_msg_per_step*step_counter
+        
+        messages=jax.lax.dynamic_slice_in_dim(messageData,index_offset,self.n_data_msg_per_step,axis=0)
+        #jax.debug.print(&quot;{}&quot;,messages)
+        #jax.debug.print(&quot;End time: {}&quot;,end_time_s)
+        #messages=messageData[index_offset:(index_offset+self.n_data_msg_per_step),:]
+        #Replace messages after the cutoff time with padded 0s (except time)
+        #jax.debug.print(&quot;m_wout_time {}&quot;,jnp.transpose(jnp.resize(messages[:,-2]&gt;=end_time_s,messages[:,:-2].shape[::-1])))
+        if self.cfg.ep_type == &quot;fixed_time&quot;:
+            # If fixed time, we need to remove messages that are after the end time
+            # We do this by replacing the messages with 0s if they are after the end time
+            m_wout_time = jnp.where(jnp.transpose(jnp.resize(
+                                messages[:,-2]&gt;=end_time_s,
+                                messages[:,:-2].shape[::-1])),
+                              jnp.zeros_like(messages[:,:-2]),
+                              messages[:,:-2])
+        #jax.debug.print(&quot;m_wout_time {}&quot;,m_wout_time)
+
+            messages=jnp.concatenate((m_wout_time,messages[:,-2:]),axis=1,dtype=jnp.int32)
+        return messages
+    
+    def _get_generative_messages(self,previous_messages,n_messages):
+        &quot;&quot;&quot;Draft Generative Loader:
+        Inputs:
+        
+        Outputs:
+        
+        
+        &quot;&quot;&quot;
+        loader = GenLoader(
+        model=GenLoader.dummy_model,
+        initial_context=previous_messages,
+        initial_ob_state=jnp.zeros((2, 10)),
+        n_messages=100
+        )
+        messages, _ = loader.generate_step()
+        
+
+        return messages
+    
+    def _get_pass_price_quant(self, state):
+            &quot;&quot;&quot;Get price and quanitity n_ticks into books&quot;&quot;&quot;
+            bid_passive_2=state.best_bids[-1, 0] - self.tick_size * self.cfg.n_ticks_in_book
+            ask_passive_2=state.best_asks[-1, 0] + self.tick_size * self.cfg.n_ticks_in_book
+            quant_bid_passive_2 = job.get_volume_at_price(state.bid_raw_orders, bid_passive_2)
+            quant_ask_passive_2 = job.get_volume_at_price(state.ask_raw_orders, ask_passive_2)
+            return bid_passive_2,quant_bid_passive_2,ask_passive_2,quant_ask_passive_2
+
+    def _get_filename_suffix(self):
+        filename_params = [
+            str(self.cfg.stock),
+            str(self.cfg.timePeriod),
+            str(self.cfg.book_depth),
+            str(self.cfg.ep_type),
+            str(self.cfg.episode_time),
+            str(self.cfg.start_resolution),
+            str(self.n_data_msg_per_step),
+            str(self.day_start),
+            str(self.day_end),
+        ]
+        filename_params_str= &quot;_&quot;.join(filename_params)
+        return filename_params_str
+
+
+    @property
+    def name(self) -&gt; str:
+        &quot;&quot;&quot;Environment name.&quot;&quot;&quot;
+        return &quot;alphatradeBase-v0&quot;
+
+    @property
+    def num_actions(self) -&gt; int:
+        &quot;&quot;&quot;Number of actions possible in environment.&quot;&quot;&quot;
+        return self.n_actions
+
+    def action_space(
+        self, params: Optional[LoadedEnvParams] = None
+    ) -&gt; Union[spaces.Discrete,spaces.Dict]:
+        &quot;&quot;&quot;Action space of the environment.&quot;&quot;&quot;
+        return spaces.Dict(
+            {
+                &quot;sides&quot;:spaces.Box(0,2,(self.n_actions,),dtype=jnp.int32),
+                &quot;quantities&quot;:spaces.Box(0,100,(self.n_actions,),dtype=jnp.int32),
+                &quot;prices&quot;:spaces.Box(0,99999999,(self.n_actions,),dtype=jnp.int32)
+            }
+        )
+
+    #TODO: define obs space (4xnDepth) array of quants&amp;prices. Not that important right now. 
+    def observation_space(self, params: LoadedEnvParams):
+        &quot;&quot;&quot;Observation space of the environment.&quot;&quot;&quot;
+        return NotImplementedError
+
+    def state_space(self, params: LoadedEnvParams) -&gt; spaces.Dict:
+        &quot;&quot;&quot;State space of the environment. #FIXME Samples absolute
+          nonsense, don&#x27;t use.
+        &quot;&quot;&quot;
+        return spaces.Dict(
+            {
+                &quot;bids&quot;: spaces.Box(-1,999999999,shape=(6,self.cfg.nOrders),dtype=jnp.int32),
+                &quot;asks&quot;: spaces.Box(-1,999999999,shape=(6,self.cfg.nOrders),dtype=jnp.int32),
+                &quot;trades&quot;: spaces.Box(-1,999999999,shape=(8,self.cfg.nTrades),dtype=jnp.int32),
+                &quot;time&quot;: spaces.Discrete(params.max_steps_in_episode),
+            }
+        )
+    
+
+
+    
+if __name__ == &quot;__main__&quot;:
+    world_config = World_EnvironmentConfig()
+
+    rng = jax.random.PRNGKey(0)
+    rng,key_init, key_reset, key_policy, key_step = jax.random.split(rng, 5)
+
+
+    env= BaseLOBEnv(cfg=world_config,
+                    key=key_init)
+    
+    jax.profiler.start_trace(&quot;/tmp/profile-data&quot;)
+    env_params=env.default_params
+
+    obs,state=env.reset(key_reset,env_params)
+    # done=False
+
+    # while not done :
+    obs,state,rewards,done,info=env.step_env(key_step,state,{},env_params)
+    rng,key_step = jax.random.split(rng, 2)
+    obs,state,rewards,done,info=env.step_env(key_step,state,{},env_params)
+
+    rng,key_reset = jax.random.split(rng, 2)
+    obs,state=env.reset(key_reset,env_params)
+
+    #     print(done)
+
+    jax.block_until_ready(state)
+    jax.profiler.stop_trace()
+
+
+
+    # print(state)
+    # print(obs)
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

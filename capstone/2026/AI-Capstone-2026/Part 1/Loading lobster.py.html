@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part 1</a> / <span>Loading lobster.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">61 lines · 2.4 KB · <a href="Loading%20lobster.py">View raw file</a></p>
+            <pre class="code-view"><code>import pandas as pd
+import os
+import google.generativeai as genai
+
+# Configure the Gemini API
+# NOTE: In a production environment, use environment variables for keys.
+api_key = &quot;REDACTED&quot;
+genai.configure(api_key=api_key)
+
+# Define the relative path to the dataset
+# Get the directory where the script is located
+script_dir = os.path.dirname(os.path.abspath(__file__))
+# Construct the path relative to the script location
+dataset_path = os.path.join(script_dir, &#x27;..&#x27;, &#x27;Datasets&#x27;, &#x27;LOBSTER_SampleFile_GOOG_2012-06-21_1&#x27;, &#x27;GOOG_2012-06-21_34200000_57600000_orderbook_1.csv&#x27;)
+
+# Note: The folder LOBSTER_SampleFile_... usually contains a CSV file inside. 
+# Adjust the filename above if the CSV name differs within that folder.
+# If the path provided is the file itself, remove the extra join.
+
+try:
+    # Load the dataset
+    # LOBSTER data typically has no header row.
+    # For Level 1 orderbook, the columns are: Ask Price 1, Ask Size 1, Bid Price 1, Bid Size 1
+    column_names = [&#x27;Ask Price 1&#x27;, &#x27;Ask Size 1&#x27;, &#x27;Bid Price 1&#x27;, &#x27;Bid Size 1&#x27;]
+    df = pd.read_csv(dataset_path, header=None, names=column_names)
+    
+    # Print the first few lines
+    print(df.head())
+
+    # --- Send to Gemini ---
+    try:
+        # Prepare the prompt with the data
+        # We&#x27;ll convert the first 10 rows to a string representation
+        data_snippet = df.head(10).to_string()
+        
+        prompt = f&quot;&quot;&quot;
+        I have some Level 1 LOBSTER orderbook data for GOOG. 
+        The columns are Ask Price 1, Ask Size 1, Bid Price 1, Bid Size 1.
+        Optionally, there might be execution data, but here is the snapshot of the orderbook.
+        Note that prices are multiplied by 10,000 (e.g. 5802300 means $580.23).
+        
+        Here are the first 10 rows:
+        {data_snippet}
+        
+        Based on this limited snapshot (just the top of the book for a few ticks), does it look like there is more selling pressure or buying pressure? Is it a good time to buy immediately?
+        &quot;&quot;&quot;
+
+        print(&quot;\nConnecting to Gemini...&quot;)
+        model = genai.GenerativeModel(&#x27;gemini-2.5-flash&#x27;)
+        response = model.generate_content(prompt)
+        
+        print(&quot;\nGemini Response:&quot;)
+        print(response.text)
+
+    except Exception as gemini_error:
+        print(f&quot;Error calling Gemini: {gemini_error}&quot;)
+
+except FileNotFoundError:
+    print(f&quot;File not found at: {os.path.abspath(dataset_path)}&quot;)
+except Exception as e:
+    print(f&quot;An error occurred: {e}&quot;)</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

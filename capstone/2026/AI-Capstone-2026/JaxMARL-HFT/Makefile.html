@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">JaxMARL-HFT</a> / <span>Makefile</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">65 lines · 2.8 KB · <a href="Makefile">View raw file</a></p>
+            <pre class="code-view"><code>NVCC_RESULT := $(shell which nvcc 2&gt; NULL; rm NULL)
+NVCC_TEST := $(notdir $(NVCC_RESULT))
+ifeq ($(NVCC_TEST),nvcc)
+GPUS=--gpus &#x27;&quot;device=5&quot;&#x27;
+else
+GPUS=
+endif
+
+
+# Set flag for docker run command
+MYUSER=myuser
+SERVER_NAME = $(shell hostname)
+# If using flair12 server, set data directory to /homes/80/sascha/data, otherwise assume data is on same level as the repo
+ifneq (,$(filter $(SERVER_NAME),flair-node-12 flair-node-06))
+DATADIR=/homes/80/sascha/data
+else
+DATADIR=~/data_local/data
+endif
+SCRATCH_DIR=~/scratch_LOB
+BASE_FLAGS=-it --rm -v ${PWD}:/home/$(MYUSER) -v $(DATADIR):/home/$(MYUSER)/data -v $(SCRATCH_DIR):/home/$(MYUSER)/scratch --shm-size 20G
+PORT_FLAGS= -p 8077:80 -p 8076:6006
+RUN_FLAGS=$(GPUS) $(BASE_FLAGS) $(PORT_FLAGS)
+BASIC_FLAGS=$(GPUS) $(BASE_FLAGS)
+
+
+DOCKER_IMAGE_NAME = jaxmarl_sascha
+IMAGE = $(DOCKER_IMAGE_NAME):latest
+DOCKER_RUN=docker run $(RUN_FLAGS) $(IMAGE)
+DOCKER_RUN_BASIC=docker run --gpus &quot;device=$(gpu)&quot; $(BASE_FLAGS) $(IMAGE)
+USE_CUDA = $(if $(GPUS),true,false)
+ID = $(shell id -u)
+
+# make file commands
+build:
+	DOCKER_BUILDKIT=1 docker build -f Dockerfile --build-arg USE_CUDA=$(USE_CUDA) --build-arg MYUSER=$(MYUSER) --build-arg UID=$(ID) --tag $(IMAGE) --progress=plain ${PWD}/.
+	
+
+run:
+	$(DOCKER_RUN) /bin/bash
+
+test:
+	$(DOCKER_RUN) /bin/bash -c &quot;pytest ./tests/&quot;
+
+ppo_2player:
+	$(DOCKER_RUN_BASIC) /bin/bash -c &quot;python3 ./gymnax_exchange/jaxrl/MARL/ippo_rnn_JAXMARL.py --config-name=&#x27;ippo_rnn_JAXMARL_2player&#x27;&quot;
+ppo_exec_FQC:
+	$(DOCKER_RUN_BASIC) /bin/bash -c &quot;python3 ./gymnax_exchange/jaxrl/MARL/ippo_rnn_JAXMARL.py --config-name=&#x27;ippo_rnn_JAXMARL_exec_FQC&#x27;&quot;
+ppo_exec_FP:
+	$(DOCKER_RUN_BASIC) /bin/bash -c &quot;python3 ./gymnax_exchange/jaxrl/MARL/ippo_rnn_JAXMARL.py --config-name=&#x27;ippo_rnn_JAXMARL_exec_FP&#x27;&quot;
+ppo_mm_BOB:
+	$(DOCKER_RUN_BASIC) /bin/bash -c &quot;python3 ./gymnax_exchange/jaxrl/MARL/ippo_rnn_JAXMARL.py --config-name=&#x27;ippo_rnn_JAXMARL_mm_BOB&#x27;&quot;
+ppo_mm_FQ:
+	$(DOCKER_RUN_BASIC) /bin/bash -c &quot;python3 ./gymnax_exchange/jaxrl/MARL/ippo_rnn_JAXMARL.py --config-name=&#x27;ippo_rnn_JAXMARL_mm_FQ&#x27;&quot;
+baseline:
+	$(DOCKER_RUN_BASIC) /bin/bash -c &quot;python3 ./gymnax_exchange/jaxrl/MARL/baseline_eval/baseline_JAXMARL.py --config-name=&#x27;2player_config&#x27;&quot;
+baseline_only_avst:
+	$(DOCKER_RUN_BASIC) /bin/bash -c &quot;python3 ./gymnax_exchange/jaxrl/MARL/baseline_eval/baseline_only_JAXMARL.py --config-name=&#x27;baseline_mm_config_AvSt&#x27;&quot;
+baseline_only_bob:
+	$(DOCKER_RUN_BASIC) /bin/bash -c &quot;python3 ./gymnax_exchange/jaxrl/MARL/baseline_eval/baseline_only_JAXMARL.py --config-name=&#x27;baseline_mm_config_bobStrategy&#x27;&quot;
+
+plot_trajectories:
+	$(DOCKER_RUN_BASIC) /bin/bash -c &quot;python3 ./gymnax_exchange/jaxrl/MARL/baseline_eval/plotting_episodes.py --combo &quot;CURIOUS&quot; &quot;LACED&quot; --directory=trajectories&quot;
+workflow-test:
+	# without -it flag
+	docker run --rm -v ${PWD}:/home/workdir --shm-size 20G $(IMAGE) /bin/bash -c &quot;pytest ./tests/&quot;</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

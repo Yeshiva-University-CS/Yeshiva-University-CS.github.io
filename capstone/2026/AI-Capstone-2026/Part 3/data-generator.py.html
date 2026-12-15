@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part 3</a> / <span>data-generator.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">302 lines · 9.5 KB · <a href="data-generator.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+Build behavior-cloning datasets (TWAP/VWAP) from a LOBSTER day using:
+- Horizon: first 2 hours
+- Decision interval: every 5 minutes
+- Order: 600 shares
+- Batch size: 100 shares
+
+It loads your professor&#x27;s BaselineAgent from an absolute path via importlib.
+
+Outputs:
+- bc_twap_2h_5m.csv
+- bc_vwap_2h_5m.csv
+&quot;&quot;&quot;
+
+import os
+import glob
+import importlib.util
+from dataclasses import dataclass
+from typing import Tuple
+
+import numpy as np
+import pandas as pd
+
+SCALE_PRICE = 10000.0
+
+
+# -----------------------------
+# Config
+# -----------------------------
+@dataclass
+class RunConfig:
+    lobster_day_dir: str
+    baseline_agent_py: str
+
+    horizon_secs: int = 2 * 60 * 60      # 2 hours
+    step_secs: int = 5 * 60              # 5 minutes
+    total_qty: int = 600
+    batch_size: int = 100
+    direction: str = &quot;buy&quot;               # &quot;buy&quot; or &quot;sell&quot;
+
+    use_limit_orders: bool = False
+    aggression_factor: float = 1.0
+    verbose_baseline: bool = False
+
+
+# -----------------------------
+# Dynamic import (absolute path)
+# -----------------------------
+def load_baseline_agent_class(baseline_agent_py: str):
+    if not os.path.exists(baseline_agent_py):
+        raise FileNotFoundError(f&quot;baseline_agent.py not found: {baseline_agent_py}&quot;)
+
+    spec = importlib.util.spec_from_file_location(&quot;baseline_agent&quot;, baseline_agent_py)
+    if spec is None or spec.loader is None:
+        raise ImportError(f&quot;Could not load module spec from: {baseline_agent_py}&quot;)
+
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    if not hasattr(module, &quot;BaselineAgent&quot;):
+        raise AttributeError(&quot;baseline_agent.py does not define BaselineAgent&quot;)
+
+    return module.BaselineAgent
+
+
+# -----------------------------
+# LOBSTER loading
+# -----------------------------
+def load_lobster_day(data_dir: str) -&gt; Tuple[pd.DataFrame, pd.DataFrame]:
+    msg_files = glob.glob(os.path.join(data_dir, &quot;*message*.csv&quot;))
+    ob_files = glob.glob(os.path.join(data_dir, &quot;*orderbook*.csv&quot;))
+
+    if not msg_files or not ob_files:
+        raise FileNotFoundError(f&quot;LOBSTER message/orderbook files not found in: {data_dir}&quot;)
+
+    msg_cols = [&quot;Time&quot;, &quot;Type&quot;, &quot;OrderID&quot;, &quot;Size&quot;, &quot;Price&quot;, &quot;Direction&quot;]
+    messages = pd.read_csv(msg_files[0], header=None, names=msg_cols)
+    orderbook = pd.read_csv(ob_files[0], header=None)
+
+    # Level-1 book columns
+    orderbook.rename(
+        columns={0: &quot;Ask_Price_1&quot;, 1: &quot;Ask_Size_1&quot;, 2: &quot;Bid_Price_1&quot;, 3: &quot;Bid_Size_1&quot;},
+        inplace=True,
+    )
+
+    # Scale prices
+    messages[&quot;Price&quot;] = messages[&quot;Price&quot;] / SCALE_PRICE
+    orderbook[&quot;Ask_Price_1&quot;] = orderbook[&quot;Ask_Price_1&quot;] / SCALE_PRICE
+    orderbook[&quot;Bid_Price_1&quot;] = orderbook[&quot;Bid_Price_1&quot;] / SCALE_PRICE
+
+    # Align lengths
+    n = min(len(messages), len(orderbook))
+    messages = messages.iloc[:n].reset_index(drop=True)
+    orderbook = orderbook.iloc[:n].reset_index(drop=True)
+
+    return messages, orderbook
+
+
+# -----------------------------
+# Dataset builder (2h horizon, 5m steps)
+# -----------------------------
+def build_2hr_5min_dataset(
+    messages: pd.DataFrame,
+    orderbook: pd.DataFrame,
+    BaselineAgent,
+    strategy: str,                 # &quot;time&quot; (TWAP) or &quot;volume&quot; (VWAP)
+    horizon_secs: int,
+    step_secs: int,
+    total_qty: int,
+    batch_size: int,
+    direction: str,
+    use_limit_orders: bool,
+    aggression_factor: float,
+    verbose_baseline: bool,
+) -&gt; pd.DataFrame:
+    # --- Restrict to first horizon ---
+    t0 = float(messages[&quot;Time&quot;].iloc[0])
+    t_end = t0 + float(horizon_secs)
+
+    mask = messages[&quot;Time&quot;] &lt;= t_end
+    messages_ = messages.loc[mask].reset_index(drop=True)
+    orderbook_ = orderbook.loc[mask].reset_index(drop=True)
+
+    if len(messages_) &lt; 10:
+        raise ValueError(&quot;Not enough data in the first 2 hours slice.&quot;)
+
+    # --- Cumulative volume (for VWAP pacing + feature) ---
+    trade_mask = messages_[&quot;Type&quot;].isin([4, 5])
+    trade_sizes = messages_[&quot;Size&quot;].where(trade_mask, 0).astype(np.int64)
+    cum_volume = trade_sizes.cumsum().to_numpy(dtype=np.int64)
+    final_vol = int(cum_volume[-1]) if len(cum_volume) else 1
+    if final_vol &lt;= 0:
+        final_vol = 1
+
+    # --- Decision times: every 5 minutes within horizon ---
+    decision_times = t0 + np.arange(0, horizon_secs, step_secs, dtype=np.int64)
+    total_steps = len(decision_times)  # expected: 24
+
+    # Initialize agent
+    agent = BaselineAgent(
+        strategy=strategy,
+        total_qty=total_qty,
+        batch_size=batch_size,
+        total_steps=total_steps,
+        use_limit_orders=use_limit_orders,
+        aggression_factor=aggression_factor,
+        verbose=verbose_baseline,
+    )
+    agent.reset()
+
+    # Index helper: last row &lt;= decision time
+    times = messages_[&quot;Time&quot;].to_numpy(dtype=np.float64)
+
+    remaining_qty = total_qty
+    mid_prev = None
+
+    rows = []
+
+    for k, t_dec in enumerate(decision_times):
+        idx = int(np.searchsorted(times, t_dec, side=&quot;right&quot;) - 1)
+        if idx &lt; 0:
+            continue
+
+        bid = float(orderbook_.loc[idx, &quot;Bid_Price_1&quot;])
+        ask = float(orderbook_.loc[idx, &quot;Ask_Price_1&quot;])
+        if bid &lt;= 0 or ask &lt;= 0:
+            continue
+
+        mid = (bid + ask) / 2.0
+        spread = ask - bid
+        bid_sz = float(orderbook_.loc[idx, &quot;Bid_Size_1&quot;])
+        ask_sz = float(orderbook_.loc[idx, &quot;Ask_Size_1&quot;])
+        imbalance = (bid_sz - ask_sz) / (bid_sz + ask_sz + 1e-9)
+
+        mid_ret = 0.0 if (mid_prev is None or mid_prev &lt;= 0) else float(np.log(max(mid, 1e-9) / mid_prev))
+
+        market_volume = int(cum_volume[idx])
+        volume_frac = market_volume / float(final_vol)
+
+        time_frac = (k + 1) / float(total_steps)
+        time_remaining_pct = 1.0 - time_frac
+
+        action, action_str = agent.get_action(
+            features={},  # baseline doesn&#x27;t actually use these
+            remaining_qty=remaining_qty,
+            time_remaining_pct=time_remaining_pct,
+            direction=direction,
+            market_volume=market_volume,
+        )
+
+        # Binary label: BUY vs HOLD (or SELL vs HOLD if direction=&quot;sell&quot;)
+        if direction == &quot;buy&quot;:
+            label = 1 if action in (1, 3) else 0  # MARKET_BUY or LIMIT_BUY
+        else:
+            label = 1 if action in (2, 4) else 0  # MARKET_SELL or LIMIT_SELL
+
+        # Feature vector columns (start simple; you can add more later)
+        # These are the columns you&#x27;ll feed to the DNN.
+        rows.append({
+            &quot;strategy&quot;: strategy,
+            &quot;k&quot;: k,
+            &quot;t_decision&quot;: float(t_dec),
+            &quot;row_idx&quot;: idx,
+
+            &quot;time_frac&quot;: float(time_frac),
+            &quot;time_remaining_pct&quot;: float(time_remaining_pct),
+
+            &quot;remaining_qty&quot;: int(remaining_qty),
+            &quot;remaining_frac&quot;: float(remaining_qty / float(total_qty)),
+
+            &quot;market_volume&quot;: int(market_volume),
+            &quot;volume_frac&quot;: float(volume_frac),
+
+            &quot;bid&quot;: float(bid),
+            &quot;ask&quot;: float(ask),
+            &quot;mid&quot;: float(mid),
+            &quot;spread&quot;: float(spread),
+            &quot;imbalance&quot;: float(imbalance),
+            &quot;mid_ret&quot;: float(mid_ret),
+
+            &quot;action&quot;: int(action),
+            &quot;action_str&quot;: action_str,
+            &quot;label&quot;: int(label),
+        })
+
+        # Update execution state based on label
+        if label == 1 and remaining_qty &gt; 0:
+            remaining_qty = max(0, remaining_qty - batch_size)
+
+        mid_prev = mid
+
+        if remaining_qty == 0:
+            break
+
+    df = pd.DataFrame(rows)
+    if df.empty:
+        raise ValueError(&quot;No rows generated (check your time window and data).&quot;)
+
+    return df
+
+
+def main():
+    # -----------------------------
+    # Fill these two paths in
+    # -----------------------------
+    cfg = RunConfig(
+        lobster_day_dir=r&quot;../Datasets/LOBSTER_SampleFile_GOOG_2012-06-21_1&quot;,
+        baseline_agent_py=r&quot;baseline_agent.py&quot;,
+    )
+
+    BaselineAgent = load_baseline_agent_class(cfg.baseline_agent_py)
+
+    messages, orderbook = load_lobster_day(cfg.lobster_day_dir)
+
+    # Build TWAP dataset (strategy=&quot;time&quot;)
+    df_twap = build_2hr_5min_dataset(
+        messages, orderbook, BaselineAgent,
+        strategy=&quot;time&quot;,
+        horizon_secs=cfg.horizon_secs,
+        step_secs=cfg.step_secs,
+        total_qty=cfg.total_qty,
+        batch_size=cfg.batch_size,
+        direction=cfg.direction,
+        use_limit_orders=cfg.use_limit_orders,
+        aggression_factor=cfg.aggression_factor,
+        verbose_baseline=cfg.verbose_baseline,
+    )
+    out_twap = &quot;bc_twap_2h_5m.csv&quot;
+    df_twap.to_csv(out_twap, index=False)
+
+    # Build VWAP dataset (strategy=&quot;volume&quot;)
+    df_vwap = build_2hr_5min_dataset(
+        messages, orderbook, BaselineAgent,
+        strategy=&quot;volume&quot;,
+        horizon_secs=cfg.horizon_secs,
+        step_secs=cfg.step_secs,
+        total_qty=cfg.total_qty,
+        batch_size=cfg.batch_size,
+        direction=cfg.direction,
+        use_limit_orders=cfg.use_limit_orders,
+        aggression_factor=cfg.aggression_factor,
+        verbose_baseline=cfg.verbose_baseline,
+    )
+    out_vwap = &quot;bc_vwap_2h_5m.csv&quot;
+    df_vwap.to_csv(out_vwap, index=False)
+
+    print(f&quot;Saved: {out_twap} ({len(df_twap)} rows)&quot;)
+    print(df_twap[&quot;label&quot;].value_counts(dropna=False).rename(&quot;TWAP label counts&quot;))
+    print()
+    print(f&quot;Saved: {out_vwap} ({len(df_vwap)} rows)&quot;)
+    print(df_vwap[&quot;label&quot;].value_counts(dropna=False).rename(&quot;VWAP label counts&quot;))
+
+    # Note: with only ~24 steps, you can&#x27;t &quot;hold out last 100&quot;.
+    # For this horizon, a reasonable holdout is last 5 steps.
+    holdout = min(5, len(df_twap) // 3)
+    if len(df_twap) &gt; holdout:
+        print(f&quot;\nSuggested split for this 2-hour horizon: last {holdout} steps as test.&quot;)
+        print(f&quot;Train={len(df_twap)-holdout}, Test={holdout}&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

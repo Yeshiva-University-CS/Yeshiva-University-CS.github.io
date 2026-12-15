@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part Gemma</a> / <span>HANDOFF_GEMMA4_SFT_2026-05-06.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="HANDOFF_GEMMA4_SFT_2026-05-06.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="gemma-4-4b-sft-post-training-handoff">Gemma 4 4B — SFT Post-Training Handoff</h1>
+<p>Date: 2026-05-06</p>
+<h2 id="overview">Overview</h2>
+<p>We have fully prepared the SFT (Supervised Fine-Tuning) pipeline for the Gemma 4 4B model.
+A <strong>2-step dry run succeeded</strong> — config loads, dataset streams, checkpoint restores, model compiles.
+The full 10,000-step run was <strong>launched at 21:04 UTC on 2026-05-06</strong> (PID 3289474, under <code>sudo</code>).
+Actual training speed: <strong>~0.938 s/step</strong> → ETA <strong>~2.5 hours</strong> (~23:40 UTC).</p>
+<h2 id="what-was-done-today">What Was Done Today</h2>
+<ol>
+<li>
+<p><strong>Built a 100K SFT mixture dataset</strong> and uploaded it as <a href="https://huggingface.co/datasets/TeamClaude/sft-100k-mixture"><code>TeamClaude/sft-100k-mixture</code></a> on HuggingFace (public, streaming-enabled).</p>
+</li>
+<li>
+<p><strong>Fixed a critical chat template bug</strong> — the Gemma4 IT tokenizer inserts <code>&lt;|channel&gt;thought</code> markers when <code>add_generation_prompt=True</code>, which breaks MaxText's SFT loss masking. We created a simplified chat template that's compatible.</p>
+</li>
+<li>
+<p><strong>Created the SFT config</strong> at <code>maxtext-main/src/maxtext/configs/post_train/gemma4_4b_sft.yml</code>.</p>
+</li>
+<li>
+<p><strong>Created the model config</strong> at <code>maxtext-main/src/maxtext/configs/models/gemma4-4b.yml</code> (was missing from Manny's workspace — copied from Zacha's).</p>
+</li>
+<li>
+<p><strong>Validated with a 2-step dry run</strong> (under sudo). All stages passed:
+   - Config + pydantic validation ✅
+   - Dataset streaming from HuggingFace ✅
+   - Tokenizer + custom chat template ✅
+   - Checkpoint restore (19 GB in ~10 seconds) ✅
+   - Model compilation (5.098B params, 25.3 GB HBM) ✅</p>
+</li>
+</ol>
+<hr>
+<h2 id="dataset-100k-sft-mixture">Dataset: 100K SFT Mixture</h2>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>Volume</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PrimeIntellect/SYNTHETIC-2-SFT-verified</code></td>
+<td>60,000 rows (60%)</td>
+<td>Reasoning, math, coding</td>
+</tr>
+<tr>
+<td><code>Magpie-Align/Magpie-Llama-3.1-Pro-300K-Filtered</code></td>
+<td>30,000 rows (30%)</td>
+<td>Multi-turn fluidity</td>
+</tr>
+<tr>
+<td><code>allenai/WildChat-4.8M</code> (non-toxic only)</td>
+<td>10,000 rows (10%)</td>
+<td>Real-world prompts</td>
+</tr>
+</tbody>
+</table>
+<p>All rows normalized to OpenAI messages format: <code>[{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]</code></p>
+<p>HuggingFace dataset: <strong><code>TeamClaude/sft-100k-mixture</code></strong> (column: <code>messages</code>)</p>
+<hr>
+<h2 id="exact-launch-command">Exact Launch Command</h2>
+<p><strong>Run from Zacha's environment</strong> to avoid permission issues with the TPU:</p>
+<pre><code class="language-bash">sudo nohup bash -c 'cd /home/manny/AI-Capstone-2026/AI-Capstone-2026/maxtext-main &amp;&amp; \
+  PYTHONPATH=/home/manny/AI-Capstone-2026/AI-Capstone-2026/maxtext-main/src \
+  /home/Zacha/capstone/AI-Capstone-2026/.venv/bin/python3 \
+  -m maxtext.trainers.pre_train.train \
+  src/maxtext/configs/post_train/gemma4_4b_sft.yml \
+  run_name=gemma4_4b_sft_2026-05-06 \
+  base_output_directory=gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-4b-sft \
+  hf_access_token=REDACTED \
+  load_parameters_path=gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-4b-pretrain/gemma4_4b_c4_hf_pretrain_2026-04-29-16-49/checkpoints/179999/items/ \
+  override_model_config=true \
+  log_config=false' \
+  &gt; /home/Zacha/capstone/AI-Capstone-2026/training_gemma4_sft.log 2&gt;&amp;1 &amp;
+echo &quot;SFT PID: $!&quot;
+</code></pre>
+<blockquote>
+<p><strong>Important</strong>: Must use <code>sudo nohup bash -c '...'</code> — <code>nohup</code> cannot handle inline <code>VAR=val command</code> syntax directly. The <code>sudo</code> is needed for JAX gRPC port binding on this TPU VM.</p>
+<p><strong>Important</strong>: The <code>override_model_config=true</code> flag is needed because <code>model_name=gemma4-4b</code> is set in both the SFT config and the model YAML. Without it, pyconfig raises a conflict error.</p>
+</blockquote>
+<h3 id="monitor-progress">Monitor progress</h3>
+<pre><code class="language-bash">tail -f /home/Zacha/capstone/AI-Capstone-2026/training_gemma4_sft.log
+</code></pre>
+<h3 id="tensorboard-if-gcs_metrics-is-enabled">TensorBoard (if gcs_metrics is enabled)</h3>
+<pre><code class="language-bash">tensorboard --logdir=gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-4b-sft
+</code></pre>
+<hr>
+<h2 id="training-parameters">Training Parameters</h2>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>model_name</td>
+<td>gemma4-4b</td>
+</tr>
+<tr>
+<td>Params</td>
+<td>5.098B</td>
+</tr>
+<tr>
+<td>Base checkpoint</td>
+<td><code>checkpoints/179999/items/</code> (pretrain step 179,999)</td>
+</tr>
+<tr>
+<td>Steps</td>
+<td>10,000</td>
+</tr>
+<tr>
+<td>Learning rate</td>
+<td>2e-5</td>
+</tr>
+<tr>
+<td>Sequence length</td>
+<td>2048</td>
+</tr>
+<tr>
+<td>Per-device batch</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Packing</td>
+<td>Enabled</td>
+</tr>
+<tr>
+<td>SFT masking</td>
+<td>Completion-only</td>
+</tr>
+<tr>
+<td>Checkpoint period</td>
+<td>Every 1,000 steps</td>
+</tr>
+<tr>
+<td>Max checkpoints</td>
+<td>3 (reduced from 10 to save ~400 GB GCS storage)</td>
+</tr>
+<tr>
+<td>Remat policy</td>
+<td>Full</td>
+</tr>
+<tr>
+<td>FSDP parallelism</td>
+<td>Auto (-1)</td>
+</tr>
+<tr>
+<td>Tensor parallelism</td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<h3 id="observed-from-dry-run">Observed from dry-run</h3>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>HBM usage</td>
+<td>25.3 / 30.75 GB (82%)</td>
+</tr>
+<tr>
+<td>TFLOPs/step</td>
+<td>66.20</td>
+</tr>
+<tr>
+<td>Checkpoint load</td>
+<td>~10 seconds</td>
+</tr>
+</tbody>
+</table>
+<h3 id="actual-training-time-measured">Actual training time (measured)</h3>
+<p>Actual speed: <strong>~0.938 s/step</strong> at 2048 seq len (much faster than estimated).
+10,000 steps × ~0.938 s ≈ <strong>~2.5 hours</strong> (started ~21:04 UTC, ETA ~23:40 UTC).</p>
+<h3 id="checkpoint-schedule-at-1000-step-intervals">Checkpoint schedule (at 1,000-step intervals)</h3>
+<p>Steps: 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000</p>
+<p>Each checkpoint is ~57 GB (params + optimizer state). With <code>max_num_checkpoints_to_keep: 3</code>,
+only the 3 most recent are retained. Peak storage: ~171 GB.</p>
+<hr>
+<h2 id="key-metrics-to-watch">Key Metrics to Watch</h2>
+<p>MaxText exports to TensorBoard automatically:</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>What it means</th>
+<th>What to expect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>loss</code></td>
+<td>Training loss (completion tokens only)</td>
+<td>Should drop from ~3-4 to ~1.5-2.0</td>
+</tr>
+<tr>
+<td><code>lm_loss</code></td>
+<td>Language model loss</td>
+<td>Same as loss for SFT</td>
+</tr>
+<tr>
+<td><code>perplexity</code></td>
+<td>e^loss</td>
+<td>Should drop from ~30-50 to ~5-8</td>
+</tr>
+<tr>
+<td><code>learning_rate</code></td>
+<td>Current LR</td>
+<td>Should warm up then hold at 2e-5</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="chat-template-fix-technical-detail">Chat Template Fix (Technical Detail)</h2>
+<p>The Gemma4 IT tokenizer's default chat template adds <code>&lt;|channel&gt;thought\n&lt;channel|&gt;</code> when <code>add_generation_prompt=True</code>, but doesn't include these tokens in complete assistant turns. This causes MaxText's <code>verify_chat_template_generation_prompt_logic()</code> to fail.</p>
+<p><strong>Our fix</strong>: Override the tokenizer's chat template with a simplified version in the SFT config YAML (<code>chat_template</code> field). This template uses the <code>&lt;|turn&gt;role\ncontent&lt;turn|&gt;\n</code> format without the thought channel, which passes the verification check.</p>
+<p>The template:</p>
+<pre><code>{{ bos_token }}{% for message in messages %}&lt;|turn&gt;{{ message['role'] }}\n{{ message['content'] }}&lt;turn|&gt;\n{% endfor %}{% if add_generation_prompt %}&lt;|turn&gt;assistant\n{% endif %}
+</code></pre>
+<hr>
+<h2 id="files-created-modified">Files Created / Modified</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>maxtext-main/src/maxtext/configs/post_train/gemma4_4b_sft.yml</code></td>
+<td><strong>NEW</strong> — SFT config inheriting from base.yml</td>
+</tr>
+<tr>
+<td><code>maxtext-main/src/maxtext/configs/models/gemma4-4b.yml</code></td>
+<td><strong>COPIED</strong> from Zacha's workspace (was missing)</td>
+</tr>
+<tr>
+<td><code>maxtext-main/src/maxtext/configs/chat_templates/gemma4_sft.json</code></td>
+<td><strong>NEW</strong> — chat template JSON (unused by final approach but kept for reference)</td>
+</tr>
+<tr>
+<td><code>Part Gemma/build_sft_mixture.py</code></td>
+<td><strong>NEW</strong> — Script that built the 100K mixture dataset</td>
+</tr>
+<tr>
+<td><code>Part Gemma/run_sft.sh</code></td>
+<td><strong>NEW</strong> — Simple launcher script</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="next-steps-after-training-completes">Next Steps After Training Completes</h2>
+<ol>
+<li>
+<p><strong>Check TensorBoard</strong> for loss curves — confirm loss decreased smoothly.</p>
+</li>
+<li>
+<p><strong>Run inference</strong> on the SFT checkpoint to test instruction following. The inference script will need to be updated to:
+   - Load from the SFT checkpoint path instead of the pretrain checkpoint
+   - Wrap prompts in the chat template: <code>&lt;|turn&gt;user\n{prompt}&lt;turn|&gt;\n&lt;|turn&gt;assistant\n</code>
+   - Use the same tokenizer (<code>google/gemma-4-26b-a4b-it</code>)</p>
+</li>
+<li>
+<p><strong>Upload the final model to HuggingFace</strong> for team access.</p>
+</li>
+</ol>
+<hr>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<p><strong>"Permission denied"</strong>: Make sure you're running as a user with access to the Zacha venv (<code>/home/Zacha/capstone/AI-Capstone-2026/.venv/bin/python3</code>).</p>
+<p><strong>"Model config not found"</strong>: The <code>models/gemma4-4b.yml</code> must exist at <code>src/maxtext/configs/models/gemma4-4b.yml</code>. We copied it there today.</p>
+<p><strong>"Chat template generation prompt mismatch"</strong>: This means the <code>chat_template</code> override in the SFT config isn't being applied. Verify the YAML file has the <code>chat_template:</code> field.</p>
+<p><strong>Shape mismatch on restore</strong>: If you see <code>Requested shape: (2048,) not compatible with stored shape: (2688,)</code>, it means the model config (<code>gemma4-4b.yml</code>) isn't being loaded — <code>base_emb_dim</code> is defaulting to 2048 instead of 2688. Fix: ensure <code>override_model_config=true</code> is passed.</p>
+<p><strong>Segfault on JAX distributed init / "Failed to add port to server: [::]:8482"</strong>: The JAX gRPC coordinator port 8482 is still held by a previous process (zombie socket). Fix:</p>
+<pre><code class="language-bash">sudo kill -9 &lt;old_pid&gt;          # kill the zombie
+sudo fuser -k -9 8482/tcp       # force-free the port
+# If ss still shows a listener with no PID, you must run the new
+# training process under sudo so it can rebind the orphaned socket.
+</code></pre>
+<p><strong><code>nohup</code> + env vars</strong>: <code>nohup PYTHONPATH=... python3 ...</code> does NOT work — <code>nohup</code> tries to execute <code>PYTHONPATH=...</code> as a binary. Wrap in <code>nohup bash -c '...'</code> instead.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

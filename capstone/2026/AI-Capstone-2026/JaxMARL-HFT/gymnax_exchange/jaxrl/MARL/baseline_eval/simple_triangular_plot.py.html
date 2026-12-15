@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../index.html">
+                    <img src="../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../index.html">2026 archive</a> / <a href="../../../../../index.html">AI-Capstone-2026</a> / <a href="../../../../index.html">JaxMARL-HFT</a> / <a href="../../../index.html">gymnax_exchange</a> / <a href="../../index.html">jaxrl</a> / <a href="../index.html">MARL</a> / <a href="index.html">baseline_eval</a> / <span>simple_triangular_plot.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">167 lines · 6.0 KB · <a href="simple_triangular_plot.py">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;
+Simple script to create triangular heatmap showing MarketMaker and ExecutionAgent rewards
+for the 4 combinations: BB, BL, LB, LL
+&quot;&quot;&quot;
+
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.patches as mpatches
+import matplotlib.colors as mcolors
+import matplotlib.lines as mlines
+import argparse
+import sys
+
+def load_data(csv_path):
+    &quot;&quot;&quot;Load data from CSV file&quot;&quot;&quot;
+    try:
+        df = pd.read_csv(csv_path)
+        print(&quot;Loaded data:&quot;)
+        print(df)
+        return df
+    except FileNotFoundError:
+        print(f&quot;Error: File &#x27;{csv_path}&#x27; not found.&quot;)
+        sys.exit(1)
+    except Exception as e:
+        print(f&quot;Error loading file: {e}&quot;)
+        sys.exit(1)
+
+def create_triangular_plot(df, reward_label=&#x27;Reward&#x27;, save_path=None):
+    &quot;&quot;&quot;Create triangular plot with clear mapping&quot;&quot;&quot;
+    
+    # Use mean aggregation by default for multiple episodes
+    agg_data = df.groupby(&#x27;Configuration&#x27;)[[&#x27;MarketMaker&#x27;, &#x27;ExecutionAgent&#x27;]].mean()
+    
+    print(f&quot;Aggregated data (using mean):&quot;)
+    print(agg_data)
+    
+    # Create a 2x2 grid
+    fig, ax = plt.subplots(1, 1, figsize=(10, 8))
+    
+    # Define the grid positions for each configuration
+    # We want: BB bottom-left, BL bottom-right, LB top-left, LL top-right
+    positions = {
+        &#x27;Config_BB&#x27;: (1, 0),  # bottom-left (row 1, col 0)
+        &#x27;Config_BL&#x27;: (1, 1),  # bottom-right (row 1, col 1) 
+        &#x27;Config_LB&#x27;: (0, 0),  # top-left (row 0, col 0)
+        &#x27;Config_LL&#x27;: (0, 1)   # top-right (row 0, col 1)
+    }
+    
+    # Color settings
+    vmin, vmax = -40, 0
+    cmap = mcolors.LinearSegmentedColormap.from_list(&#x27;RdYlGn&#x27;, [&#x27;red&#x27;, &#x27;yellow&#x27;, &#x27;green&#x27;])
+    norm = mcolors.Normalize(vmin=vmin, vmax=vmax)
+    
+    # Process each configuration
+    for config in agg_data.index:
+        mm_reward = agg_data.loc[config, &#x27;MarketMaker&#x27;]
+        ea_reward = agg_data.loc[config, &#x27;ExecutionAgent&#x27;]
+        
+        print(f&quot;Processing {config}: MM={mm_reward:.1f}, EA={ea_reward:.1f}&quot;)
+        
+        if config in positions:
+            grid_row, grid_col = positions[config]
+            
+            # Clamp values for color mapping
+            mm_color = np.clip(mm_reward, vmin, vmax)
+            ea_color = np.clip(ea_reward, vmin, vmax)
+            
+            # Create triangular patches
+            # Upper triangle for MarketMaker
+            upper_triangle = mpatches.Polygon(
+                [(grid_col, grid_row+1), (grid_col+1, grid_row+1), (grid_col+1, grid_row)], 
+                closed=True, 
+                facecolor=cmap(norm(mm_color)), 
+                edgecolor=&#x27;black&#x27;, 
+                linewidth=1
+            )
+            ax.add_patch(upper_triangle)
+            
+            # Lower triangle for ExecutionAgent
+            lower_triangle = mpatches.Polygon(
+                [(grid_col, grid_row), (grid_col, grid_row+1), (grid_col+1, grid_row)],
+                closed=True, 
+                facecolor=cmap(norm(ea_color)),
+                edgecolor=&#x27;black&#x27;, 
+                linewidth=1
+            )
+            ax.add_patch(lower_triangle)
+            
+            # Add labels and values for both triangles
+            # Upper triangle: MM label and value
+            ax.text(grid_col+0.75, grid_row+0.85, &#x27;MM&#x27;, 
+                   ha=&#x27;center&#x27;, va=&#x27;center&#x27;, fontsize=18, fontweight=&#x27;bold&#x27;, color=&#x27;black&#x27;)
+            ax.text(grid_col+0.75, grid_row+0.65, f&#x27;{mm_reward:.1f}&#x27;, 
+                   ha=&#x27;center&#x27;, va=&#x27;center&#x27;, fontsize=18, fontweight=&#x27;bold&#x27;, color=&#x27;black&#x27;)
+            
+            # Lower triangle: EXEC label and value  
+            ax.text(grid_col+0.25, grid_row+0.35, &#x27;EXEC&#x27;, 
+                   ha=&#x27;center&#x27;, va=&#x27;center&#x27;, fontsize=18, fontweight=&#x27;bold&#x27;, color=&#x27;black&#x27;)
+            ax.text(grid_col+0.25, grid_row+0.15, f&#x27;{ea_reward:.1f}&#x27;, 
+                   ha=&#x27;center&#x27;, va=&#x27;center&#x27;, fontsize=18, fontweight=&#x27;bold&#x27;, color=&#x27;black&#x27;)
+            
+            print(f&quot;  -&gt; Placed at grid position ({grid_row}, {grid_col})&quot;)
+    
+    # Configure the plot
+    ax.set_xlim(0, 2)
+    ax.set_ylim(0, 2)
+    ax.set_aspect(&#x27;equal&#x27;)
+    
+    # Set ticks and labels
+    ax.set_xticks([0.5, 1.5])
+    ax.set_xticklabels([&#x27;Baseline&#x27;, &#x27;Learned&#x27;], fontsize=18)
+    ax.set_xlabel(&#x27;ExecutionAgent (Slippage)&#x27;, fontsize=24)
+    
+    ax.set_yticks([0.5, 1.5])
+    ax.set_yticklabels([&#x27;Learned&#x27;, &#x27;Baseline&#x27;],fontsize=18,rotation=&#x27;vertical&#x27;)  # Note: y-axis is inverted in matplotlib
+    ax.set_ylabel(&#x27;MarketMaker (Portfolio Value)&#x27;, fontsize=24)
+    
+    # Invert y-axis to make bottom-left = BB
+    ax.invert_yaxis()
+    
+    # Add title
+    ax.set_title(f&#x27;{reward_label}: Baseline vs Learned&#x27;, 
+                fontsize=24, pad=20)
+    
+    # Add colorbar
+    sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+    sm.set_array([])
+    cbar = plt.colorbar(sm, ax=ax, shrink=0.8)
+    cbar.set_label(f&#x27;{reward_label}&#x27;, rotation=270, labelpad=15, fontsize=18)
+    
+    plt.tight_layout()
+    
+    if save_path:
+        plt.savefig(save_path, dpi=300, bbox_inches=&#x27;tight&#x27;)
+        print(f&quot;Plot saved to: {save_path}&quot;)
+    
+    return fig
+
+def main():
+    # Set up command line argument parsing
+    parser = argparse.ArgumentParser(description=&#x27;Create triangular heatmap for agent rewards&#x27;)
+    parser.add_argument(&#x27;csv_file&#x27;, help=&#x27;Path to CSV file containing the data&#x27;)
+    parser.add_argument(&#x27;--reward-label&#x27;, default=&#x27;Rewards&#x27;, 
+                       help=&#x27;Label for the reward type being displayed (default: Rewards)&#x27;)
+    parser.add_argument(&#x27;--save-path&#x27;, help=&#x27;Path to save the plot (optional)&#x27;)
+    
+    args = parser.parse_args()
+    
+    # Load the data
+    df = load_data(args.csv_file)
+    
+    # Create the plot
+    save_path = args.save_path
+    if save_path is None:
+        # Generate default save path
+        import os
+        base_name = os.path.splitext(os.path.basename(args.csv_file))[0]
+        save_path = f&#x27;{base_name}_triangular.png&#x27;
+    
+    fig = create_triangular_plot(df, reward_label=args.reward_label, save_path=save_path)
+    
+    print(&quot;Plot created and saved successfully!&quot;)
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../main.js"></script>
+</body>
+
+</html>

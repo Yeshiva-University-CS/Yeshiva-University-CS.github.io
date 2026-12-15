@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part 3</a> / <span>plot_data.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">168 lines · 5.9 KB · <a href="plot_data.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+plot_data.py — Visualize bc_twap_2h_5m.csv and bc_vwap_2h_5m.csv.
+
+Produces:
+  plots/buy_timing_twap.png   — mid-price over decision steps + BUY markers (TWAP)
+  plots/buy_timing_vwap.png   — mid-price over decision steps + BUY markers (VWAP)
+  plots/label_distribution.png — HOLD vs BUY counts for TWAP and VWAP
+
+Run from Part 3 Manny/ with:
+    uv run python plot_data.py
+&quot;&quot;&quot;
+
+import os
+import pandas as pd
+import matplotlib
+matplotlib.use(&quot;Agg&quot;)
+import matplotlib.pyplot as plt
+import numpy as np
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+OUT_DIR = os.path.join(SCRIPT_DIR, &quot;plots&quot;)
+os.makedirs(OUT_DIR, exist_ok=True)
+
+
+def load_csv(path: str) -&gt; pd.DataFrame:
+    if not os.path.isabs(path):
+        path = os.path.join(SCRIPT_DIR, path)
+    if not os.path.exists(path):
+        raise FileNotFoundError(f&quot;CSV not found: {path}  — run data-generator.py first.&quot;)
+    return pd.read_csv(path)
+
+
+def plot_buy_timing(df: pd.DataFrame, strategy_label: str, fname: str):
+    &quot;&quot;&quot;Mid-price time series at every decision step, with BUY markers.&quot;&quot;&quot;
+    fig, ax = plt.subplots(figsize=(13, 4.5))
+
+    t    = df[&quot;t_decision&quot;].values
+    mid  = df[&quot;mid&quot;].values
+    buys = df[&quot;label&quot;].values == 1
+
+    # Mid-price line
+    ax.plot(t, mid, color=&quot;#888888&quot;, linewidth=1.2, label=&quot;Mid price&quot;, zorder=1)
+
+    # BUY signals
+    if buys.any():
+        ax.scatter(t[buys], mid[buys], marker=&quot;^&quot;, color=&quot;green&quot;,
+                   s=120, zorder=3, label=f&quot;BUY  (n={buys.sum()})&quot;,
+                   edgecolors=&quot;darkgreen&quot;, linewidths=0.8)
+
+    # HOLD markers (small, subtle)
+    holds = ~buys
+    ax.scatter(t[holds], mid[holds], marker=&quot;o&quot;, color=&quot;#aaaaaa&quot;,
+               s=30, zorder=2, label=f&quot;HOLD  (n={holds.sum()})&quot;,
+               alpha=0.6)
+
+    # Annotate each step with remaining_qty
+    for _, row in df.iterrows():
+        ax.annotate(f&quot;rem={int(row[&#x27;remaining_qty&#x27;])}&quot;,
+                    xy=(row[&quot;t_decision&quot;], row[&quot;mid&quot;]),
+                    xytext=(0, 10), textcoords=&quot;offset points&quot;,
+                    fontsize=6, ha=&quot;center&quot;, color=&quot;#444444&quot;)
+
+    ax.set_xlabel(&quot;Time (seconds after midnight)&quot;)
+    ax.set_ylabel(&quot;Mid Price ($)&quot;)
+    ax.set_title(f&quot;{strategy_label} — Buy Timing over 2-Hour Horizon &quot;
+                 f&quot;(5-min decision steps)&quot;,
+                 fontsize=12, fontweight=&quot;bold&quot;)
+    ax.legend(loc=&quot;upper right&quot;)
+    ax.grid(alpha=0.2)
+
+    # Secondary x-axis in minutes from start
+    t0 = t[0]
+    ax2 = ax.twiny()
+    ax2.set_xlim(ax.get_xlim())
+    tick_t = t
+    ax2.set_xticks(tick_t)
+    ax2.set_xticklabels([f&quot;{int((tt - t0)/60)}m&quot; for tt in tick_t],
+                        fontsize=7, rotation=45)
+    ax2.set_xlabel(&quot;Minutes from horizon start&quot;, fontsize=8)
+
+    plt.tight_layout()
+    plt.savefig(fname, dpi=140, bbox_inches=&quot;tight&quot;)
+    plt.close()
+    print(f&quot;  Saved → {fname}&quot;)
+
+
+def plot_label_distribution(df_twap: pd.DataFrame, df_vwap: pd.DataFrame, fname: str):
+    &quot;&quot;&quot;Grouped bar chart: HOLD vs BUY for TWAP and VWAP.&quot;&quot;&quot;
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), sharey=True)
+    fig.suptitle(&quot;Label Distribution (2-Hour Horizon, 5-Min Steps)&quot;,
+                 fontsize=13, fontweight=&quot;bold&quot;)
+
+    for ax, df, title, color_buy in zip(
+        axes,
+        [df_twap, df_vwap],
+        [&quot;TWAP&quot;, &quot;VWAP&quot;],
+        [&quot;#4C72B0&quot;, &quot;#DD8452&quot;],
+    ):
+        counts = df[&quot;label&quot;].value_counts().sort_index()
+        labels = [&quot;HOLD&quot; if i == 0 else &quot;BUY&quot; for i in counts.index]
+        colors = [&quot;#cccccc&quot; if i == 0 else color_buy for i in counts.index]
+
+        bars = ax.bar(labels, counts.values, color=colors,
+                      edgecolor=&quot;white&quot;, linewidth=1.2)
+        for bar, val in zip(bars, counts.values):
+            ax.text(bar.get_x() + bar.get_width() / 2,
+                    bar.get_height() + 0.15,
+                    str(val), ha=&quot;center&quot;, va=&quot;bottom&quot;, fontsize=11, fontweight=&quot;bold&quot;)
+
+        ax.set_title(title, fontsize=11, fontweight=&quot;bold&quot;)
+        ax.set_ylabel(&quot;Count&quot; if ax is axes[0] else &quot;&quot;)
+        ax.set_ylim(0, max(counts.values) * 1.3)
+        ax.grid(axis=&quot;y&quot;, alpha=0.3)
+
+    plt.tight_layout()
+    plt.savefig(fname, dpi=140, bbox_inches=&quot;tight&quot;)
+    plt.close()
+    print(f&quot;  Saved → {fname}&quot;)
+
+
+def plot_remaining_qty(df_twap: pd.DataFrame, df_vwap: pd.DataFrame, fname: str):
+    &quot;&quot;&quot;How remaining quantity decays over decision steps for TWAP and VWAP.&quot;&quot;&quot;
+    fig, ax = plt.subplots(figsize=(10, 4))
+
+    steps_t = df_twap[&quot;k&quot;].values
+    steps_v = df_vwap[&quot;k&quot;].values
+
+    ax.step(steps_t, df_twap[&quot;remaining_qty&quot;].values, where=&quot;mid&quot;,
+            label=&quot;TWAP&quot;, color=&quot;#4C72B0&quot;, linewidth=2)
+    ax.step(steps_v, df_vwap[&quot;remaining_qty&quot;].values, where=&quot;mid&quot;,
+            label=&quot;VWAP&quot;, color=&quot;#DD8452&quot;, linewidth=2, linestyle=&quot;--&quot;)
+
+    ax.set_xlabel(&quot;Decision Step (5-min intervals)&quot;)
+    ax.set_ylabel(&quot;Remaining Quantity (shares)&quot;)
+    ax.set_title(&quot;Remaining Quantity Decay — TWAP vs VWAP&quot;,
+                 fontsize=12, fontweight=&quot;bold&quot;)
+    ax.legend()
+    ax.grid(alpha=0.25)
+
+    plt.tight_layout()
+    plt.savefig(fname, dpi=140, bbox_inches=&quot;tight&quot;)
+    plt.close()
+    print(f&quot;  Saved → {fname}&quot;)
+
+
+def main():
+    df_twap = load_csv(&quot;bc_twap_2h_5m.csv&quot;)
+    df_vwap = load_csv(&quot;bc_vwap_2h_5m.csv&quot;)
+
+    print(f&quot;TWAP: {len(df_twap)} rows | &quot;
+          f&quot;HOLD={int((df_twap[&#x27;label&#x27;]==0).sum())}  BUY={int((df_twap[&#x27;label&#x27;]==1).sum())}&quot;)
+    print(f&quot;VWAP: {len(df_vwap)} rows | &quot;
+          f&quot;HOLD={int((df_vwap[&#x27;label&#x27;]==0).sum())}  BUY={int((df_vwap[&#x27;label&#x27;]==1).sum())}&quot;)
+
+    plot_buy_timing(df_twap, &quot;TWAP&quot;,
+                    os.path.join(OUT_DIR, &quot;buy_timing_twap.png&quot;))
+    plot_buy_timing(df_vwap, &quot;VWAP&quot;,
+                    os.path.join(OUT_DIR, &quot;buy_timing_vwap.png&quot;))
+    plot_label_distribution(df_twap, df_vwap,
+                            os.path.join(OUT_DIR, &quot;label_distribution.png&quot;))
+    plot_remaining_qty(df_twap, df_vwap,
+                       os.path.join(OUT_DIR, &quot;remaining_qty.png&quot;))
+
+    print(f&quot;\nAll plots saved to ./{OUT_DIR}/&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

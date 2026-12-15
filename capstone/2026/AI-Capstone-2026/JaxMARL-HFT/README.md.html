@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">JaxMARL-HFT</a> / <span>README.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="README.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="jaxmarl-hft-gpu-accelerated-multi-agent-reinforcement-learning-for-high-frequency-trading">JaxMARL-HFT: GPU-Accelerated Multi-Agent Reinforcement Learning for High-Frequency Trading</h1>
+<p>A JAX-based framework for multi-agent reinforcement learning for high-frequency trading, based on the <a href="https://github.com/KangOxford/jax-lob">JAX-LOB simulator</a> and an extension of <a href="https://github.com/FLAIROx/JaxMARL">JaxMARL</a> to the financial trading domain.</p>
+<h2 id="key-features">Key Features</h2>
+<ul>
+<li><strong>GPU-Accelerated</strong>: Built on JAX for high-performance parallel computation with JIT compilation</li>
+<li><strong>Two levels of Parallelization</strong>: Parallel processing across episodes and agent types using <code>vmap</code></li>
+<li><strong>Multi-Agent RL</strong>: Supports market making, execution, and directional trading agents</li>
+<li><strong>LOBSTER Data Integration</strong>: Real market data support with efficient GPU memory usage</li>
+<li><strong>Scalable</strong>: Handles thousands of parallel environments</li>
+<li><strong>Heterogeneous Agents</strong>: Supports different observation/action spaces</li>
+</ul>
+<h2 id="getting-started">Getting Started</h2>
+<h3 id="1-clone-and-install">1. Clone and install</h3>
+<pre><code class="language-bash">conda create -n jaxmarl_hft python=3.10
+conda activate jaxmarl_hft
+pip install &quot;jax[cuda12]&quot;
+pip install -r requirements.txt
+</code></pre>
+<p>Requires Python 3.8+ and a CUDA-capable GPU.</p>
+<h4 id="nvidia-grace-hopper-dgx-spark-sm_121">NVIDIA Grace Hopper / DGX Spark (sm_121)</h4>
+<p>The orthogonal weight initializer (used by default in actor/critic networks and GRU cells) relies on cuSolver's QR decomposition, which is broken on sm_121 GPUs. Set this environment variable before training to replace it with <code>lecun_normal</code>:</p>
+<pre><code class="language-bash">export JAXMARL_PATCH_ORTHOGONAL=1
+</code></pre>
+<h3 id="2-get-lobster-data">2. Get LOBSTER data</h3>
+<p>You need <a href="https://data.lobsterdata.com/info/WhatIsLOBSTER.php">LOBSTER</a> limit order book data. Each trading day needs a matched pair of <code>message</code> and <code>orderbook</code> CSV files.</p>
+<p>Create the following directory structure inside the repo (or anywhere — you'll point to it in the config):</p>
+<pre><code>data/rawLOBSTER/&lt;STOCK&gt;/&lt;TIME_PERIOD&gt;/
+├── &lt;STOCK&gt;_&lt;DATE&gt;_34200000_57600000_message_10.csv
+└── &lt;STOCK&gt;_&lt;DATE&gt;_34200000_57600000_orderbook_10.csv
+</code></pre>
+<p>For example, for GOOG data from 2022:</p>
+<pre><code>data/rawLOBSTER/GOOG/2022/
+├── GOOG_2022-01-03_34200000_57600000_message_10.csv
+├── GOOG_2022-01-03_34200000_57600000_orderbook_10.csv
+└── ...
+</code></pre>
+<h3 id="3-edit-the-environment-config">3. Edit the environment config</h3>
+<p>Pick an environment config from <code>config/env_configs/</code> (recommended starting point: <code>2_player_fq_fqc.json</code> for multi-agent market making + execution) and set these fields in the <code>world_config</code> section:</p>
+<pre><code class="language-json">&quot;alphatradePath&quot;: &quot;/absolute/path/to/JaxMARL-HFT&quot;,
+&quot;dataPath&quot;: &quot;/absolute/path/to/JaxMARL-HFT/data&quot;,
+&quot;stock&quot;: &quot;GOOG&quot;,
+&quot;timePeriod&quot;: &quot;2022&quot;
+</code></pre>
+<p><code>alphatradePath</code> is the repo root (used for caching and checkpoints), <code>dataPath</code> is the parent of <code>rawLOBSTER/</code>, <code>stock</code> matches your data folder name, and <code>timePeriod</code> is the subfolder under <code>rawLOBSTER/&lt;stock&gt;/</code>.</p>
+<p>Also set <code>TimePeriod</code> in your training config (<code>config/rl_configs/*.yaml</code>) to match.</p>
+<h3 id="4-run-training">4. Run training</h3>
+<pre><code class="language-bash">export PYTHONPATH=&quot;$(pwd):$PYTHONPATH&quot;
+
+# Multi-agent (market making + execution)
+python3 gymnax_exchange/jaxrl/MARL/ippo_rnn_JAXMARL.py \
+    --config-name=&quot;ippo_rnn_JAXMARL_2player&quot; \
+    WANDB_MODE=&quot;disabled&quot;
+</code></pre>
+<p>The first run preprocesses the LOBSTER data and caches it. Subsequent runs are much faster. Additional training configs are in <code>config/rl_configs/</code>. You can override any config value from the command line using <a href="https://hydra.cc/">Hydra</a> syntax (e.g. <code>TOTAL_TIMESTEPS=50000 NUM_ENVS=64</code>).</p>
+<h3 id="5-wandb-optional">5. WandB (optional)</h3>
+<p>To enable <a href="https://wandb.ai/">Weights &amp; Biases</a> experiment tracking, run <code>wandb login</code> and then add <code>WANDB_MODE="online" ENTITY="your-wandb-entity" PROJECT="your-project-name"</code> to the training command. These can also be set directly in the YAML configs (<code>config/rl_configs/*.yaml</code>). The YAML configs support <a href="https://docs.wandb.ai/guides/sweeps">WandB sweeps</a> — when a <code>SWEEP_PARAMETERS</code> section is present and <code>WANDB_MODE</code> is not <code>"disabled"</code>, training automatically creates a sweep.</p>
+<h2 id="docker-setup-alternative">Docker Setup (alternative)</h2>
+<p>For <strong>x86_64/amd64 only</strong> (base image: <code>nvcr.io/nvidia/jax</code>). Edit the <code>Makefile</code> to set <code>DATADIR</code> to your LOBSTER data directory, then:</p>
+<pre><code class="language-bash">make build              # build image
+make run                # interactive shell
+make ppo_2player gpu=0  # run training on GPU 0
+</code></pre>
+<p>The repo is mounted at <code>/home/myuser/</code> and data at <code>/home/myuser/data/</code>, so the default env config paths work without modification. For WandB, set <code>export WANDB_API_KEY=&lt;your-key&gt;</code> before running.</p>
+<h2 id="agent-types">Agent Types</h2>
+<h3 id="market-making-agents">Market Making Agents</h3>
+<ul>
+<li><strong>Purpose</strong>: Provide liquidity by posting bid/ask orders</li>
+<li><strong>Action Spaces</strong>: Multiple discrete action spaces (spread_skew, fixed_quants, AvSt, directional_trading, simple)</li>
+<li><strong>Reward Functions</strong>: Various PnL-based rewards with configurable inventory penalties</li>
+</ul>
+<h3 id="execution-agents">Execution Agents</h3>
+<ul>
+<li><strong>Purpose</strong>: Execute large orders with minimal market impact</li>
+<li><strong>Action Spaces</strong>: Discrete quantity selection at reference prices (fixed_quants, fixed_prices, complex variants)</li>
+<li><strong>Reward Functions</strong>: Slippage-based with configurable end-of-episode penalties</li>
+</ul>
+<h3 id="directional-trading">Directional Trading</h3>
+<ul>
+<li><strong>Purpose</strong>: Simple directional trading strategy</li>
+<li><strong>Action Spaces</strong>: Bid/ask at best prices or no action</li>
+<li><strong>Reward Function</strong>: Portfolio value</li>
+<li><strong>Note:</strong> Uses the same class as the market making agent</li>
+</ul>
+<h2 id="repository-structure">Repository Structure</h2>
+<pre><code>config/
+├── env_configs/          # Environment JSON configurations
+└── rl_configs/           # Training YAML configurations
+gymnax_exchange/
+├── jaxen/                # Environment implementations
+│   ├── marl_env.py       # Multi-agent RL environment
+│   ├── mm_env.py         # Market making (and directional trading) environment
+│   ├── exec_env.py       # Execution environment
+│   └── from_JAXMARL/     # Multi-agent base classes and spaces
+├── jaxrl/                # Reinforcement learning algorithms
+│   └── MARL/             # IPPO implementation and baseline evaluation
+├── jaxob/                # Order book implementation
+├── jaxlobster/           # LOBSTER data integration
+└── utils/                # Shared utilities
+</code></pre>
+<h2 id="configuration">Configuration</h2>
+<p>The framework uses a comprehensive configuration system with dataclasses for different components:</p>
+<h3 id="core-configuration-classes">Core Configuration Classes</h3>
+<ul>
+<li><strong><code>MultiAgentConfig</code></strong>: Main configuration combining world and agent settings</li>
+<li><strong><code>World_EnvironmentConfig</code></strong>: Global environment parameters (data paths, episode settings, market hours)</li>
+<li><strong><code>MarketMaking_EnvironmentConfig</code></strong>: Market making and directional trading agent configuration (action spaces, reward functions, observation spaces)</li>
+<li><strong><code>Execution_EnvironmentConfig</code></strong>: Execution agent configuration (task types, action spaces, reward parameters)</li>
+</ul>
+<h3 id="training-configuration">Training Configuration</h3>
+<p>Edit YAML files in <code>config/rl_configs/</code> to customize:
+- Number of parallel environments (default: 4096)
+- Training parameters (steps, learning rates, etc.)
+- Agent configurations (action spaces, reward functions)
+- Market data settings (resolution, episode length)</p>
+<p>Environment configurations are in <code>config/env_configs/</code>.</p>
+<h2 id="citation">Citation</h2>
+<p>If you use JaxMARL-HFT in your research, please cite:</p>
+<pre><code class="language-bibtex">@inproceedings{mohl2025jaxmarlhft,
+  title={JaxMARL-HFT: GPU-Accelerated Large-Scale Multi-Agent Reinforcement Learning for High-Frequency Trading},
+  author={Mohl, Valentin and Frey, Sascha and Leyland, Reuben and Li, Kang and Nigmatulin, George and Cucuringu, Mihai and Zohren, Stefan and Foerster, Jakob and Calinescu, Anisoara},
+  booktitle={Proceedings of the 6th ACM International Conference on AI in Finance (ICAIF)},
+  pages={18--26},
+  year={2025},
+  doi={10.1145/3768292.3770416}
+}
+</code></pre>
+<h2 id="acknowledgements">Acknowledgements</h2>
+<p>JaxMARL-HFT builds on:
+- <a href="https://github.com/FLAIROx/JaxMARL">JaxMARL</a> — Multi-agent RL environments and algorithms in JAX
+- <a href="https://github.com/KangOxford/jax-lob">JAX-LOB</a> — GPU-accelerated limit order book simulator</p>
+<h2 id="disclaimer">Disclaimer</h2>
+<p>This software is provided for <strong>research and educational purposes only</strong>. It is not intended for live trading, financial decision-making, or any form of real-money deployment. The authors and contributors make no warranties regarding the accuracy, reliability, or suitability of this software for any particular purpose.</p>
+<p><strong>The authors assume no responsibility or liability for any financial losses, damages, or other consequences arising from the use of this software.</strong> Use at your own risk.</p>
+<h2 id="license">License</h2>
+<p>This project is licensed under the Apache License 2.0 - see the <a href="LICENSE.html">LICENSE</a> file for details.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

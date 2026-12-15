@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2026 archive</a> / <a href="../../../index.html">AI-Capstone-2026</a> / <a href="../../index.html">JaxMARL-HFT</a> / <a href="../index.html">gymnax_exchange</a> / <a href="index.html">jaxob</a> / <span>jorderbook.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">319 lines · 10.1 KB · <a href="jorderbook.py">View raw file</a></p>
+            <pre class="code-view"><code>from functools import partial
+import importlib
+from os import remove
+from readline import remove_history_item
+from typing import Dict, NamedTuple, Optional, Tuple
+from unicodedata import bidirectional
+import gymnax_exchange.jaxob.JaxOrderBookArrays as job
+from gymnax_exchange.jaxob.jaxob_config import JAXLOB_Configuration
+job = importlib.reload(job)
+import jax
+from jax import numpy as jnp
+from jax import lax
+import chex
+
+
+
+class LobState(NamedTuple):
+    asks: jnp.ndarray
+    bids: jnp.ndarray
+    trades: jnp.ndarray
+    key : chex.PRNGKey
+
+
+
+class OrderBook():
+    def __init__(
+            self: &#x27;OrderBook&#x27;,
+            cfg: Optional[JAXLOB_Configuration] = None,
+        ) -&gt; None:
+        self.cfg = cfg if cfg is not None else JAXLOB_Configuration()
+
+    @jax.jit
+    def init(self: &#x27;OrderBook&#x27;) -&gt; LobState:
+        asks = (jnp.ones((self.cfg.nOrders, 6)) * -1).astype(jnp.int32)
+        bids = (jnp.ones((self.cfg.nOrders, 6)) * -1).astype(jnp.int32)
+        trades = (jnp.ones((self.cfg.nTrades, 8)) * -1).astype(jnp.int32)
+        key=jax.random.PRNGKey(self.cfg.seed)
+        return LobState(asks, bids, trades,key)
+
+    @jax.jit
+    def reset(
+            self: &#x27;OrderBook&#x27;,
+            l2_book: Optional[jnp.ndarray] = None,
+            time: Optional[jnp.ndarray] = None,
+        ) -&gt; LobState:
+        &quot;&quot;&quot;&quot;&quot;&quot;
+        state = self.init()
+        if l2_book is not None:
+            if time is None:
+                time=jnp.array([0,0])
+            msgs = job.init_msgs_from_l2(self.cfg,l2_book,time=time)
+            state = self.process_orders_array(state, msgs)
+        return state
+
+    def process_order(
+            self: &#x27;OrderBook&#x27;,
+            state: LobState,
+            quote: Dict,
+            from_data: bool = False,
+            verbose: bool = False
+        ) -&gt; LobState:
+        &#x27;&#x27;&#x27;Wrapper function for the object class that takes a Dict Object as the quote,
+         ensures the order is conserved and turns the values into a jnp array which is passed to the JNP ProcessOrder function&#x27;&#x27;&#x27;
+        #Type, Side,quant,price
+        inttype = 5
+        intside = -1
+        if quote[&#x27;side&#x27;] == &#x27;bid&#x27;:
+            intside = 1 
+
+        if quote[&#x27;type&#x27;] == &#x27;limit&#x27;:
+            inttype = 1
+        elif quote[&#x27;type&#x27;] == &#x27;cancel&#x27;:
+            inttype = 2
+        elif quote[&#x27;type&#x27;] == &#x27;delete&#x27;:
+            inttype = 2
+        elif quote[&#x27;type&#x27;] == &#x27;market&#x27;:
+            inttype = 1
+            intside = intside * -1
+
+        #TODO: Config so that a type 4 market order is seen as a near touch order. 
+
+        msg = jnp.array([
+            inttype,
+            intside,
+            quote[&#x27;quantity&#x27;],
+            quote[&#x27;price&#x27;],
+            quote[&#x27;trade_id&#x27;],
+            quote[&#x27;order_id&#x27;],
+            int(quote[&#x27;timestamp&#x27;].split(&#x27;.&#x27;)[0]),
+            int(quote[&#x27;timestamp&#x27;].split(&#x27;.&#x27;)[1])
+        ], dtype=jnp.int32)
+        (*ordersides,key)=state
+        key,split_key =jax.random.split(key)
+        ordersides, _ = job.cond_type_side(self.cfg,ordersides,(split_key,msg))
+        return LobState(*ordersides,key)
+
+    @jax.jit
+    def process_order_array(
+            self: &#x27;OrderBook&#x27;,
+            state: LobState,
+            quote: jax.Array,
+            from_data: bool = False,
+            verbose: bool = False,
+        ) -&gt; LobState:
+        &#x27;&#x27;&#x27;Same as process_order but quote is an array.&#x27;&#x27;&#x27;
+        (*ordersides,key)=state
+        key,split_key =jax.random.split(key)
+        ordersides, _ = job.cond_type_side(self.cfg,ordersides, (split_key,quote))
+        return LobState(*ordersides,key)
+
+    @jax.jit
+    def process_orders_array(
+        self: &#x27;OrderBook&#x27;,
+        state: LobState,
+        msgs: jax.Array,
+    ) -&gt; LobState:
+        &#x27;&#x27;&#x27;Wrapper function for the object class that takes a JNP Array of messages (Shape=Nx8), and applies them, in sequence, to the orderbook&#x27;&#x27;&#x27;
+        (*ordersides,key)=state
+        key,split_key =jax.random.split(key)
+        return LobState(*job.scan_through_entire_array(self.cfg,split_key,msgs, tuple(ordersides)),key)
+
+    @partial(jax.jit, static_argnums=(3,))
+    def process_orders_array_l2(
+            self: &#x27;OrderBook&#x27;,
+            state: LobState,
+            msgs: jax.Array,
+            n_levels: int
+        ) -&gt; Tuple[LobState, jax.Array]:
+        (*ordersides,key)=state
+        key,split_key =jax.random.split(key)
+        all_asks, all_bids, trades = job.scan_through_entire_array_save_states(self.cfg,split_key,msgs, tuple(ordersides), msgs.shape[0])
+        state = LobState(all_asks[-1], all_bids[-1], trades,key)
+        # calculate l2 states
+        l2_states = jax.vmap(job.get_L2_state, (0, 0, None,None), 0)(all_asks, all_bids, n_levels,self.cfg)
+        return state, l2_states
+
+    @partial(jax.jit, static_argnums=(2,4))
+    def get_volume_at_price(
+            self: &#x27;OrderBook&#x27;,
+            state: LobState,
+            side: int,
+            price: int,
+            init_only: bool = False
+        ) -&gt; int:
+
+        if side == 0:
+            side_array = state.asks
+        elif side == 1:
+            side_array = state.bids
+        else:
+            raise ValueError(&#x27;Side must be 0 or 1&#x27;)
+
+        if init_only:
+            return job.get_init_volume_at_price(side_array, price,self.cfg)
+        else:
+            return job.get_volume_at_price(side_array, price)
+
+    @jax.jit
+    def get_best_price(
+            self: &#x27;OrderBook&#x27;,
+            state: LobState,
+            side: int
+        ) -&gt; int:
+        return jax.lax.cond(
+            side == 1,
+            lambda s: self.get_best_bid(s),
+            lambda s: self.get_best_ask(s),
+            state
+        )
+    
+    @jax.jit
+    def get_best_bid(
+            self: &#x27;OrderBook&#x27;,
+            state: LobState
+        ) -&gt; int:
+        return job.get_best_bid(self.cfg,state.bids)
+
+    @jax.jit
+    def get_best_ask(
+            self: &#x27;OrderBook&#x27;,
+            state: LobState
+        ) -&gt; int:
+        return job.get_best_ask(self.cfg,state.asks)
+
+    @jax.jit
+    def get_best_bid_and_ask_inclQuants(
+            self: &#x27;OrderBook&#x27;,
+            state: LobState
+        ) -&gt; Tuple[jax.Array, jax.Array]:
+        return job.get_best_bid_and_ask_inclQuants(self.cfg,state.asks, state.bids)
+
+    @partial(jax.jit, static_argnums=(2,))
+    def get_L2_state(
+            self: &#x27;OrderBook&#x27;,
+            state: LobState,
+            n_levels: int
+        ) -&gt; jax.Array:
+        return job.get_L2_state(state.asks, state.bids, n_levels,self.cfg)
+    
+    @jax.jit
+    def get_side_ids(
+            self: &#x27;OrderBook&#x27;,
+            state: LobState,
+            side: int
+        ) -&gt; jax.Array:
+        side_array = jax.lax.cond(
+            side == 1,
+            lambda a, b: b,
+            lambda a, b: a,
+            state.asks, state.bids
+        )
+        return job.get_order_ids(side_array)
+
+    @jax.jit
+    def get_order(
+            self: &#x27;OrderBook&#x27;,
+            state: LobState,
+            side: int,
+            order_id: int,
+            price: Optional[int] = None,
+        ) -&gt; jax.Array:
+        &#x27;&#x27;&#x27; &#x27;&#x27;&#x27;
+        side_array = jax.lax.cond(
+            side == 1,
+            lambda a, b: b,
+            lambda a, b: a,
+            state.asks, state.bids
+        )
+        if price is not None:
+            return job.get_order_by_id_and_price(side_array, order_id, price)
+        else:
+            return job.get_order_by_id(side_array, order_id)
+        
+    @jax.jit
+    def get_order_at_time(
+            self: &#x27;OrderBook&#x27;,
+            state: LobState,
+            side: int,
+            time_s: int,
+            time_ns: int,
+            price : Optional[int] = None,
+        ) -&gt; jax.Array:
+        &#x27;&#x27;&#x27; &#x27;&#x27;&#x27;
+        side_array = jax.lax.cond(
+            side == 1,
+            lambda a, b: b,
+            lambda a, b: a,
+            state.asks, state.bids
+        )
+        if price is not None:
+            return job.get_order_by_time_and_price(side_array, time_s, time_ns, price)
+        else:
+            return job.get_order_by_time(side_array, time_s, time_ns)
+
+        
+    @jax.jit
+    def get_next_executable_order(
+            self: &#x27;OrderBook&#x27;,
+            state: LobState,
+            side: int
+        ):
+        side_array = jax.lax.cond(
+            side == 1,
+            lambda a, b: b,
+            lambda a, b: a,
+            state.asks, state.bids
+        )
+        return job.get_next_executable_order(self.cfg,side, side_array)
+    
+    #Flatten and Unflatten functions so that methods can be appropriately jitted. 
+    def _tree_flatten(self: &#x27;OrderBook&#x27;):
+        children = ()  # arrays / dynamic values
+        aux_data = {&#x27;cfg&#x27;: self.cfg,}  # static values
+        return (children, aux_data)
+
+    @classmethod
+    def _tree_unflatten(cls, aux_data, children):
+        return cls(*children, **aux_data)
+
+
+jax.tree_util.register_pytree_node(
+    OrderBook,
+    OrderBook._tree_flatten,
+    OrderBook._tree_unflatten
+)
+
+
+if __name__ == &quot;__main__&quot;:
+    print(&quot;&quot;&quot;Testing functionality of the jax OrderBook object in jorderbook.py 
+                acts as an object wrapper around the JaxOrderBookArrays functions&quot;&quot;&quot;)
+    
+    import typing
+
+    ob=OrderBook()
+    
+    dict_quote={&#x27;type&#x27;:&#x27;limit&#x27;,&#x27;side&#x27;:&#x27;bid&#x27;,&#x27;quantity&#x27;:99,&#x27;price&#x27;:346000,&#x27;trade_id&#x27;:8888,&#x27;order_id&#x27;:8888,&#x27;timestamp&#x27;:&#x27;3400.005000000&#x27;}
+
+    l2init=jnp.array([354200,452,350100,89,361200,100,344000,400,362900,100,343100,100,364000,400,338700,100,371900,1100,337100,1000,372200,100,336400,1000,372300,200,336000,300,372800,1000,333600,1000,374600,1000,332500,100,376700,100,331600,100])
+    state=ob.reset(l2init)
+    print(state)
+    print(&quot;Message dict quote processing&quot;,ob.process_order(state,dict_quote))
+    msg_array=jnp.array([1,1,99,346000,8888,8888,3400,5000000])
+    msgs_array=jnp.array([[1,1,99,346000,8888,8888,3400,5000000],
+                          [1,-1,2,346000,8777,8777,3401,5060000]])
+
+    print(&quot;Message array processing&quot;,ob.process_order_array(state,msg_array))
+
+    print(&quot;Process array of messages and return N_levels of L2 state&quot;,ob.process_orders_array_l2(state,msgs_array,10))
+
+    print(&quot;Volume at price test:&quot;,ob.get_volume_at_price(state,1,346000,True))
+
+    print(&quot;Next executable order test:&quot;, ob.get_next_executable_order(state,1))
+
+    print(&quot;Best bid price:&quot;, ob.get_best_price(state,1))
+
+    print(&quot;Best ask price:&quot;, ob.get_best_price(state,0))
+
+    print(&quot;Best bid and ask prices + quants:&quot;, ob.get_best_bid_and_ask_inclQuants(state))
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

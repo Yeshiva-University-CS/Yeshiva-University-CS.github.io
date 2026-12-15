@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part 4</a> / <span>models.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">319 lines · 10.1 KB · <a href="models.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+models.py — GRU-based Actor-Only RNN for Behavior Cloning (Flax NNX).
+
+Architecture adapted from JaxMARL ActorCriticRNN:
+  - Removed critic head entirely
+  - Kept: Dense embedding → GRU backbone → Actor head (logits)
+  - Uses Flax NNX (not Linen) for PyTorch-like mutable API
+
+Input:  (batch, seq_len, n_features)   e.g. (32, 64, 33)
+Hidden: (batch, hidden_dim)            e.g. (32, 128)
+Output: (batch, seq_len, num_classes)  e.g. (32, 64, 2)
+
+Usage:
+    uv run python &quot;Part 4/models.py&quot;   # smoke test with dummy data
+&quot;&quot;&quot;
+
+from __future__ import annotations
+
+from typing import Any
+
+import jax
+import jax.numpy as jnp
+from flax import nnx
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# ActorRNN — GRU-based actor-only model
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+class ActorRNN(nnx.Module):
+    &quot;&quot;&quot;
+    GRU-based actor-only RNN for behavior cloning.
+
+    Architecture:
+        obs → Dense(fc_dim) → ReLU
+            → GRU(hidden_dim)
+            → Dense(fc_dim) → ReLU
+            → Dense(num_classes) → logits
+
+    Adapted from JaxMARL ActorCriticRNN with critic head removed.
+    &quot;&quot;&quot;
+
+    def __init__(
+        self,
+        n_features: int,
+        num_classes: int = 2,
+        fc_dim: int = 128,
+        hidden_dim: int = 128,
+        dropout_rate: float = 0.1,
+        *,
+        rngs: nnx.Rngs,
+    ):
+        self.n_features = n_features
+        self.num_classes = num_classes
+        self.fc_dim = fc_dim
+        self.hidden_dim = hidden_dim
+        self.dropout_rate = dropout_rate
+
+        # Embedding layer: obs → fc_dim
+        self.embed = nnx.Linear(n_features, fc_dim, rngs=rngs)
+        self.embed_ln = nnx.LayerNorm(fc_dim, rngs=rngs)
+        self.embed_drop = nnx.Dropout(rate=dropout_rate, rngs=rngs)
+
+        # GRU backbone
+        self.gru_cell = nnx.GRUCell(
+            in_features=fc_dim,
+            hidden_features=hidden_dim,
+            rngs=rngs,
+        )
+        self.gru = nnx.RNN(self.gru_cell)
+
+        # Actor head: hidden → logits
+        self.actor_dense = nnx.Linear(hidden_dim, fc_dim, rngs=rngs)
+        self.actor_ln = nnx.LayerNorm(fc_dim, rngs=rngs)
+        self.actor_drop = nnx.Dropout(rate=dropout_rate, rngs=rngs)
+        self.actor_out = nnx.Linear(fc_dim, num_classes, rngs=rngs)
+
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        train: bool = True,
+    ) -&gt; jax.Array:
+        &quot;&quot;&quot;
+        Forward pass over a sequence.
+
+        Parameters
+        ----------
+        x : jax.Array, shape (batch, seq_len, n_features)
+        train : bool, whether to apply dropout
+
+        Returns
+        -------
+        logits : jax.Array, shape (batch, seq_len, num_classes)
+        &quot;&quot;&quot;
+        # Embedding
+        h = self.embed(x)                  # (B, T, fc_dim)
+        h = self.embed_ln(h)
+        h = nnx.relu(h)
+        if train:
+            h = self.embed_drop(h)
+
+        # GRU over sequence
+        h = self.gru(h)                    # (B, T, hidden_dim)
+
+        # Actor head
+        logits = self.actor_dense(h)       # (B, T, fc_dim)
+        logits = self.actor_ln(logits)
+        logits = nnx.relu(logits)
+        if train:
+            logits = self.actor_drop(logits)
+        logits = self.actor_out(logits)    # (B, T, num_classes)
+
+        return logits
+
+    def init_carry(self, batch_size: int) -&gt; jax.Array:
+        &quot;&quot;&quot;Initialize GRU hidden state (zeros).&quot;&quot;&quot;
+        return jnp.zeros((batch_size, self.hidden_dim))
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Two-layer GRU variant
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+class ActorRNN2Layer(nnx.Module):
+    &quot;&quot;&quot;
+    2-layer GRU variant — stacks two GRU layers for deeper sequence processing.
+    &quot;&quot;&quot;
+
+    def __init__(
+        self,
+        n_features: int,
+        num_classes: int = 2,
+        fc_dim: int = 128,
+        hidden_dim: int = 128,
+        dropout_rate: float = 0.1,
+        *,
+        rngs: nnx.Rngs,
+    ):
+        self.hidden_dim = hidden_dim
+
+        # Embedding
+        self.embed = nnx.Linear(n_features, fc_dim, rngs=rngs)
+        self.embed_ln = nnx.LayerNorm(fc_dim, rngs=rngs)
+        self.embed_drop = nnx.Dropout(rate=dropout_rate, rngs=rngs)
+
+        # GRU layer 1
+        self.gru_cell_1 = nnx.GRUCell(in_features=fc_dim, hidden_features=hidden_dim, rngs=rngs)
+        self.gru_1 = nnx.RNN(self.gru_cell_1)
+        self.gru_ln_1 = nnx.LayerNorm(hidden_dim, rngs=rngs)
+        self.gru_drop_1 = nnx.Dropout(rate=dropout_rate, rngs=rngs)
+
+        # GRU layer 2
+        self.gru_cell_2 = nnx.GRUCell(in_features=hidden_dim, hidden_features=hidden_dim, rngs=rngs)
+        self.gru_2 = nnx.RNN(self.gru_cell_2)
+
+        # Actor head
+        self.actor_dense = nnx.Linear(hidden_dim, fc_dim, rngs=rngs)
+        self.actor_ln = nnx.LayerNorm(fc_dim, rngs=rngs)
+        self.actor_drop = nnx.Dropout(rate=dropout_rate, rngs=rngs)
+        self.actor_out = nnx.Linear(fc_dim, num_classes, rngs=rngs)
+
+    def __call__(self, x: jax.Array, *, train: bool = True) -&gt; jax.Array:
+        h = self.embed(x)
+        h = self.embed_ln(h)
+        h = nnx.relu(h)
+        if train:
+            h = self.embed_drop(h)
+
+        # GRU layer 1
+        h = self.gru_1(h)
+        h = self.gru_ln_1(h)
+        if train:
+            h = self.gru_drop_1(h)
+
+        # GRU layer 2
+        h = self.gru_2(h)
+
+        # Actor head
+        logits = self.actor_dense(h)
+        logits = self.actor_ln(logits)
+        logits = nnx.relu(logits)
+        if train:
+            logits = self.actor_drop(logits)
+        logits = self.actor_out(logits)
+        return logits
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# MLP Baseline (for comparison with Part 3)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+class MLPActor(nnx.Module):
+    &quot;&quot;&quot;Simple MLP baseline (no recurrence) — equivalent to Part 3&#x27;s SimpleDNN.&quot;&quot;&quot;
+
+    def __init__(
+        self,
+        n_features: int,
+        num_classes: int = 2,
+        hidden_dim: int = 64,
+        dropout_rate: float = 0.1,
+        *,
+        rngs: nnx.Rngs,
+    ):
+        self.dense1 = nnx.Linear(n_features, hidden_dim, rngs=rngs)
+        self.ln1 = nnx.LayerNorm(hidden_dim, rngs=rngs)
+        self.drop1 = nnx.Dropout(rate=dropout_rate, rngs=rngs)
+
+        self.dense2 = nnx.Linear(hidden_dim, hidden_dim, rngs=rngs)
+        self.ln2 = nnx.LayerNorm(hidden_dim, rngs=rngs)
+        self.drop2 = nnx.Dropout(rate=dropout_rate, rngs=rngs)
+
+        self.dense3 = nnx.Linear(hidden_dim, hidden_dim, rngs=rngs)
+        self.ln3 = nnx.LayerNorm(hidden_dim, rngs=rngs)
+        self.drop3 = nnx.Dropout(rate=dropout_rate, rngs=rngs)
+
+        self.out = nnx.Linear(hidden_dim, num_classes, rngs=rngs)
+
+    def __call__(self, x: jax.Array, *, train: bool = True) -&gt; jax.Array:
+        &quot;&quot;&quot;x: (batch, seq_len, n_features) → logits: (batch, seq_len, num_classes)&quot;&quot;&quot;
+        h = self.dense1(x)
+        h = self.ln1(h)
+        h = nnx.relu(h)
+        if train:
+            h = self.drop1(h)
+
+        h = self.dense2(h)
+        h = self.ln2(h)
+        h = nnx.relu(h)
+        if train:
+            h = self.drop2(h)
+
+        h = self.dense3(h)
+        h = self.ln3(h)
+        h = nnx.relu(h)
+        if train:
+            h = self.drop3(h)
+
+        return self.out(h)
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Model registry
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+MODEL_REGISTRY = {
+    &quot;gru&quot;: ActorRNN,
+    &quot;gru_2layer&quot;: ActorRNN2Layer,
+    &quot;mlp&quot;: MLPActor,
+}
+
+
+def create_model(
+    arch: str,
+    n_features: int,
+    num_classes: int = 2,
+    fc_dim: int = 128,
+    hidden_dim: int = 128,
+    dropout_rate: float = 0.1,
+    seed: int = 42,
+) -&gt; nnx.Module:
+    &quot;&quot;&quot;Factory function to create a model by architecture name.&quot;&quot;&quot;
+    rngs = nnx.Rngs(seed)
+    cls = MODEL_REGISTRY[arch]
+
+    if arch == &quot;mlp&quot;:
+        return cls(
+            n_features=n_features,
+            num_classes=num_classes,
+            hidden_dim=hidden_dim,
+            dropout_rate=dropout_rate,
+            rngs=rngs,
+        )
+    else:
+        return cls(
+            n_features=n_features,
+            num_classes=num_classes,
+            fc_dim=fc_dim,
+            hidden_dim=hidden_dim,
+            dropout_rate=dropout_rate,
+            rngs=rngs,
+        )
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Smoke test
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+if __name__ == &quot;__main__&quot;:
+    print(&quot;=&quot; * 60)
+    print(&quot;  Model Smoke Test (Flax NNX)&quot;)
+    print(&quot;=&quot; * 60)
+
+    N_FEATURES = 33
+    SEQ_LEN = 64
+    BATCH = 4
+
+    dummy_x = jnp.ones((BATCH, SEQ_LEN, N_FEATURES))
+
+    for arch_name in MODEL_REGISTRY:
+        print(f&quot;\n  --- {arch_name} ---&quot;)
+        model = create_model(arch_name, N_FEATURES, seed=0)
+
+        # Training forward pass
+        logits = model(dummy_x, train=True)
+        print(f&quot;  Input shape:  {dummy_x.shape}&quot;)
+        print(f&quot;  Output shape: {logits.shape}&quot;)
+        assert logits.shape == (BATCH, SEQ_LEN, 2), f&quot;Bad shape: {logits.shape}&quot;
+
+        # Inference forward pass
+        logits_eval = model(dummy_x, train=False)
+        assert logits_eval.shape == (BATCH, SEQ_LEN, 2)
+
+        # Parameter count
+        params = nnx.state(model, nnx.Param)
+        n_params = sum(p.size for p in jax.tree.leaves(params))
+        print(f&quot;  Parameters:   {n_params:,}&quot;)
+
+    print(&quot;\n  ✓ All smoke tests passed.&quot;)
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>
