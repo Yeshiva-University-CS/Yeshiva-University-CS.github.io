@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MSK-Capstone · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository OmGaler/MSK-Capstone from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="MSK-Capstone · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository OmGaler/MSK-Capstone from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2024 archive</a> / <a href="index.html">MSK-Capstone</a> / <span>rand_files.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/OmGaler/MSK-Capstone" target="_blank" rel="noopener">OmGaler/MSK-Capstone</a>, commit <code>2c4e05fdd1c8</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">62 lines · 2.2 KB · <a href="rand_files.py">View raw file</a></p>
+            <pre class="code-view"><code>import sys
+import os
+import random
+import zipfile
+import nibabel as nib 
+import numpy as np
+
+def modify_segmentation_file(seg_file_path):
+    # load the image
+    img = nib.load(seg_file_path)
+    # get the image data
+    data = img.get_fdata()
+
+    # Round the labels
+    rounded_data = np.rint(data).astype(np.uint8)
+
+    # Set all tumor labels (2) to 1 and everything else to 0
+    # (have labels for only tumour vs no tumour)
+    rounded_data[rounded_data != 2] = 0
+    rounded_data[rounded_data == 2] = 1
+    # create the new image
+    modified_img = nib.Nifti1Image(rounded_data, img.affine, img.header)
+    # save the image
+    return modified_img
+
+def create_random_files_zip(input_dir, output_zip):
+    # Get a list of all subdirectories in the input directory
+    subdirs = [os.path.join(input_dir, d) for d in os.listdir(input_dir) if os.path.isdir(os.path.join(input_dir, d))]
+
+    # Select random subdirectories
+    random_dirs = random.sample(subdirs, min(100, len(subdirs)))
+
+    # Create a zip file
+    with zipfile.ZipFile(output_zip, &#x27;w&#x27;) as zip_file:
+        # Add the selected files to the zip file
+        for dir in random_dirs:
+            for root, dirs, files in os.walk(dir):
+                for file in files:
+                    file_path = os.path.join(root, file)
+                    arcname = os.path.relpath(file_path, input_dir)
+                    if file.split(&quot;.&quot;)[-2] == &quot;segmentation&quot;:
+                        # Modify segmentation file
+                        modified_img = modify_segmentation_file(file_path)
+                        with io.BytesIO() as buffer:
+                            nib.save(modified_img, buffer)
+                            buffer.seek(0)
+                            zip_file.writestr(arcname, buffer.read())
+                    else:
+                        zip_file.write(file_path, arcname)
+
+    print(f&#x27;Created {output_zip} with {min(100, len(subdirs))} random files from {input_dir}&#x27;)
+
+
+if __name__ == &quot;__main__&quot;:
+    if len(sys.argv) != 3:
+        print(&quot;Usage: python script.py input_directory output_zip&quot;)
+        sys.exit(1)
+    
+    input_dir = sys.argv[1]
+    output_zip = sys.argv[2]
+    
+    create_random_files_zip(input_dir, output_zip)</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

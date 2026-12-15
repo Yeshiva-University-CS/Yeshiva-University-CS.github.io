@@ -153,6 +153,89 @@
                 </div>
             </div>
 
+            <hr />
+
+            <p class="system-heading">AI Track</p>
+            <p class="system-intro">Machine-learning projects carried out with faculty mentors: one with Memorial Sloan Kettering on segmenting lung lesions in CT scans, and one on food ingredients.</p>
+            <div id="msk-lung" class="team">
+                <h2>Lung Tumor and Ablation-Zone Segmentation</h2>
+                <h3>C.S. Track: Artificial Intelligence</h3>
+                <h3>Members: Shimmy Greengart, Elad Ohayon, Judah Goldring</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Outlining lung tumors, and the scar left after a tumor is destroyed by ablation, is essential for planning treatment and checking whether it worked, but doing it by hand is slow and radiologists often disagree about the boundaries, especially on post-treatment scans. Foundation models such as NVIDIA&#x27;s VISTA-3D promise segmentation with no task-specific training, but it was not known whether they work on a hospital&#x27;s own data. The team asked whether a task-specific model, given only the region around a point a clinician clicks, could match or beat the foundation model.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">Working with Memorial Sloan Kettering (MSK), the team built a pipeline that takes the centre of a lesion, as a clinician would click it, and extracts a cube of fixed physical size around it: 40 to 110 mm for tumors and 50 to 120 mm for ablation scars, padding at the scan&#x27;s edge. A separate nnU-Net model (3D full resolution, five-fold cross-validation, ensembled) was trained on each size and on the full scan, and compared with VISTA-3D with and without the point prompt, on MSK&#x27;s institutional data and on the public Medical Segmentation Decathlon. On MSK tumors, nnU-Net on a 40 mm region reached a mean Dice score of 0.88, against 0.21 for VISTA-3D without a prompt and 0.18 with one, and 0.46 for nnU-Net on the full scan (all p&lt;0.001 by paired t-test). On ablation scars, nnU-Net on a 50 mm region reached 0.88 against 0.53 for VISTA-3D with a prompt. On the public Decathlon data the gap was small and not significant (0.78 against 0.67 and 0.70). Fine-tuning VISTA-3D on the MSK data brought it level with full-scan nnU-Net (0.45 against 0.46) but it quickly overfit. The results were submitted as an abstract to the Radiological Society of North America (RSNA) annual meeting, and the team went on to draft a journal paper.</p>
+                        <h4>AI Challenges</h4>
+                        <ul class="highlights">
+                            <li>Starting before the hospital data was available: the team learned nnU-Net, coordinate systems and region extraction on the public Decathlon dataset on Yeshiva&#x27;s servers, then set up accounts, training and environments on MSK&#x27;s systems.</li>
+                            <li>Converting between voxel indices and physical millimetres so that every extracted region has the same real-world size whatever the scan&#x27;s resolution.</li>
+                            <li>Splitting training and test data by patient rather than by scan, because some patients had several scans, and extracting a separate region for each lesion in scans with more than one.</li>
+                            <li>Running VISTA-3D with little documentation, and finding that it fails on cropped regions and on the small tumors typical of ablation patients.</li>
+                            <li>Fine-tuning VISTA-3D on small datasets (MSK, Decathlon lung and liver, and LIDC-IDRI) without overfitting.</li>
+                            <li>Showing which differences were real with paired t-tests and confidence intervals, given small test sets.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for Lung Tumor and Ablation-Zone Segmentation">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Python</li>
+                            <li>nnU-Net v2</li>
+                            <li>NVIDIA VISTA-3D</li>
+                            <li>MONAI</li>
+                            <li>PyTorch</li>
+                            <li>SimpleITK</li>
+                            <li>3D Slicer</li>
+                            <li>SciPy</li>
+                            <li>Anaconda</li>
+                            <li>Medical Segmentation Decathlon</li>
+                            <li>LIDC-IDRI</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="MSK-projects/index.html">MSK-projects</a></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="MSK-projects/MSK_2025_Capstone/BoundingBoxGenerator/box_maker.py.html">Extracting fixed-size regions around a lesion</a></li>
+                            <li><a href="MSK-projects/MSK_2025_Capstone/Vista3DScripts/vista3d.py.html">Running VISTA-3D with and without a point prompt</a></li>
+                            <li><a href="MSK-projects/MSK_2025_Capstone/FineTune/finetune_vista3d.py.html">Fine-tuning VISTA-3D</a></li>
+                            <li><a href="MSK-projects/MSK_2025_Capstone/NnunetScripts/make_t_test.py.html">Paired t-tests between models</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            <div id="ingredients" class="team">
+                <h2>Ingredients</h2>
+                <h3>C.S. Track: Artificial Intelligence</h3>
+                <h3>Members: not yet recorded</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <p class="panel-note">Only reviewer notes from the final presentation have been found for this project so far, so this entry is a placeholder.</p>
+                        <h4>The Problem</h4>
+                        <p class="summary">Not yet documented. The project modelled food ingredients, and possibly recipes.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">Not yet documented. The team presented quantitative results at the end of the semester.</p>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for Ingredients">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Machine learning</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <p class="panel-note">No code repository has been found for this project.</p>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
         </div>
 
     </main>

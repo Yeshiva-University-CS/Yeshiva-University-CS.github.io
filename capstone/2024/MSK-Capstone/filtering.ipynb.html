@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MSK-Capstone · 2024 Capstone Archive</title>
+    <meta name="description" content="Archived repository OmGaler/MSK-Capstone from the 2024 Y.C. C.S. capstone">
+    <meta property="og:title" content="MSK-Capstone · 2024 Capstone Archive">
+    <meta property="og:description" content="Archived repository OmGaler/MSK-Capstone from the 2024 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2024 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2024 archive</a> / <a href="index.html">MSK-Capstone</a> / <span>filtering.ipynb</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/OmGaler/MSK-Capstone" target="_blank" rel="noopener">OmGaler/MSK-Capstone</a>, commit <code>2c4e05fdd1c8</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">474 lines · 30.2 KB · <a href="filtering.ipynb">View raw file</a></p>
+            <pre class="code-view"><code>{
+ &quot;cells&quot;: [
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 19,
+   &quot;id&quot;: &quot;initial_id&quot;,
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: true,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-18T21:56:15.720110Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-18T21:56:15.708471Z&quot;
+    }
+   },
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;import nibabel as nib\n&quot;,
+    &quot;import numpy as np\n&quot;,
+    &quot;\n&quot;,
+    &quot;example_pred_path = \&quot;/Users/ephraimmeiri/Downloads/case_00104.nii.gz\&quot;\n&quot;,
+    &quot;example_pred_img = nib.load(example_pred_path)\n&quot;,
+    &quot;example_pred = example_pred_img.get_fdata()&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 26,
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;actual_classif_path = \&quot;/Users/ephraimmeiri/gitEtc/nnUNet/resized1/all_cases/case_00104/segmentation.nii.gz\&quot;\n&quot;,
+    &quot;actual_classif_img = nib.load(actual_classif_path)\n&quot;,
+    &quot;actual_classif = nib.load(actual_classif_path).get_fdata()\n&quot;,
+    &quot;rounded_data = np.rint(actual_classif).astype(np.uint8)\n&quot;,
+    &quot;modified_img = nib.Nifti1Image(rounded_data, actual_classif_img.affine, actual_classif_img.header)\n&quot;,
+    &quot;nib.save(modified_img, \&quot;case_00104_act.nii.gz\&quot;)\n&quot;,
+    &quot;classif_rounded_path = \&quot;/Users/ephraimmeiri/gitEtc/MSK-Capstone/case_00104_act.nii.gz\&quot;&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-18T22:06:30.028764Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-18T22:06:29.987436Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;36a269882504fb57&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 5,
+   &quot;outputs&quot;: [
+    {
+     &quot;ename&quot;: &quot;NameError&quot;,
+     &quot;evalue&quot;: &quot;name &#x27;BaseReaderWriter&#x27; is not defined&quot;,
+     &quot;output_type&quot;: &quot;error&quot;,
+     &quot;traceback&quot;: [
+      &quot;\u001B[0;31m---------------------------------------------------------------------------\u001B[0m&quot;,
+      &quot;\u001B[0;31mNameError\u001B[0m                                 Traceback (most recent call last)&quot;,
+      &quot;Cell \u001B[0;32mIn [5], line 24\u001B[0m\n\u001B[1;32m     21\u001B[0m     tn \u001B[38;5;241m=\u001B[39m np\u001B[38;5;241m.\u001B[39msum(((\u001B[38;5;241m~\u001B[39mmask_ref) \u001B[38;5;241m&amp;\u001B[39m (\u001B[38;5;241m~\u001B[39mmask_pred)) \u001B[38;5;241m&amp;\u001B[39m use_mask)\n\u001B[1;32m     22\u001B[0m     \u001B[38;5;28;01mreturn\u001B[39;00m tp, fp, fn, tn\n\u001B[0;32m---&gt; 24\u001B[0m \u001B[38;5;28;01mdef\u001B[39;00m \u001B[38;5;21mcompute_metrics\u001B[39m(reference_file: \u001B[38;5;28mstr\u001B[39m, prediction_file: \u001B[38;5;28mstr\u001B[39m, image_reader_writer: \u001B[43mBaseReaderWriter\u001B[49m,\n\u001B[1;32m     25\u001B[0m                     labels_or_regions: Union[List[\u001B[38;5;28mint\u001B[39m], List[Union[\u001B[38;5;28mint\u001B[39m, Tuple[\u001B[38;5;28mint\u001B[39m, \u001B[38;5;241m.\u001B[39m\u001B[38;5;241m.\u001B[39m\u001B[38;5;241m.\u001B[39m]]]],\n\u001B[1;32m     26\u001B[0m                     ignore_label: \u001B[38;5;28mint\u001B[39m \u001B[38;5;241m=\u001B[39m \u001B[38;5;28;01mNone\u001B[39;00m) \u001B[38;5;241m-\u001B[39m\u001B[38;5;241m&gt;\u001B[39m \u001B[38;5;28mdict\u001B[39m:\n\u001B[1;32m     27\u001B[0m     \u001B[38;5;66;03m# load images\u001B[39;00m\n\u001B[1;32m     28\u001B[0m     seg_ref, seg_ref_dict \u001B[38;5;241m=\u001B[39m image_reader_writer\u001B[38;5;241m.\u001B[39mread_seg(reference_file)\n\u001B[1;32m     29\u001B[0m     seg_pred, seg_pred_dict \u001B[38;5;241m=\u001B[39m image_reader_writer\u001B[38;5;241m.\u001B[39mread_seg(prediction_file)\n&quot;,
+      &quot;\u001B[0;31mNameError\u001B[0m: name &#x27;BaseReaderWriter&#x27; is not defined&quot;
+     ]
+    }
+   ],
+   &quot;source&quot;: [
+    &quot;# import numpy as np\n&quot;,
+    &quot;# from typing import Tuple, List, Union\n&quot;,
+    &quot;# from nnunetv2.imageio.base_reader_writer import BaseReaderWriter\n&quot;,
+    &quot;# \n&quot;,
+    &quot;# def region_or_label_to_mask(segmentation: np.ndarray, region_or_label: Union[int, Tuple[int, ...]]) -&gt; np.ndarray:\n&quot;,
+    &quot;#     if np.isscalar(region_or_label):\n&quot;,
+    &quot;#         return segmentation == region_or_label\n&quot;,
+    &quot;#     else:\n&quot;,
+    &quot;#         mask = np.zeros_like(segmentation, dtype=bool)\n&quot;,
+    &quot;#         for r in region_or_label:\n&quot;,
+    &quot;#             mask[segmentation == r] = True\n&quot;,
+    &quot;#     return mask\n&quot;,
+    &quot;# \n&quot;,
+    &quot;# def compute_tp_fp_fn_tn(mask_ref: np.ndarray, mask_pred: np.ndarray, ignore_mask: np.ndarray = None):\n&quot;,
+    &quot;#     if ignore_mask is None:\n&quot;,
+    &quot;#         use_mask = np.ones_like(mask_ref, dtype=bool)\n&quot;,
+    &quot;#     else:\n&quot;,
+    &quot;#         use_mask = ~ignore_mask\n&quot;,
+    &quot;#     tp = np.sum((mask_ref &amp; mask_pred) &amp; use_mask)\n&quot;,
+    &quot;#     fp = np.sum(((~mask_ref) &amp; mask_pred) &amp; use_mask)\n&quot;,
+    &quot;#     fn = np.sum((mask_ref &amp; (~mask_pred)) &amp; use_mask)\n&quot;,
+    &quot;#     tn = np.sum(((~mask_ref) &amp; (~mask_pred)) &amp; use_mask)\n&quot;,
+    &quot;#     return tp, fp, fn, tn\n&quot;,
+    &quot;# \n&quot;,
+    &quot;# def compute_metrics(reference_file: str, prediction_file: str, image_reader_writer: BaseReaderWriter,\n&quot;,
+    &quot;#                     labels_or_regions: Union[List[int], List[Union[int, Tuple[int, ...]]]],\n&quot;,
+    &quot;#                     ignore_label: int = None) -&gt; dict:\n&quot;,
+    &quot;#     # load images\n&quot;,
+    &quot;#     seg_ref, seg_ref_dict = image_reader_writer.read_seg(reference_file)\n&quot;,
+    &quot;#     seg_pred, seg_pred_dict = image_reader_writer.read_seg(prediction_file)\n&quot;,
+    &quot;#     # spacing = seg_ref_dict[&#x27;spacing&#x27;]\n&quot;,
+    &quot;# \n&quot;,
+    &quot;#     ignore_mask = seg_ref == ignore_label if ignore_label is not None else None\n&quot;,
+    &quot;# \n&quot;,
+    &quot;#     results = {}\n&quot;,
+    &quot;#     results[&#x27;reference_file&#x27;] = reference_file\n&quot;,
+    &quot;#     results[&#x27;prediction_file&#x27;] = prediction_file\n&quot;,
+    &quot;#     results[&#x27;metrics&#x27;] = {}\n&quot;,
+    &quot;#     for r in labels_or_regions:\n&quot;,
+    &quot;#         results[&#x27;metrics&#x27;][r] = {}\n&quot;,
+    &quot;#         mask_ref = region_or_label_to_mask(seg_ref, r)\n&quot;,
+    &quot;#         mask_pred = region_or_label_to_mask(seg_pred, r)\n&quot;,
+    &quot;#         tp, fp, fn, tn = compute_tp_fp_fn_tn(mask_ref, mask_pred, ignore_mask)\n&quot;,
+    &quot;#         if tp + fp + fn == 0:\n&quot;,
+    &quot;#             results[&#x27;metrics&#x27;][r][&#x27;Dice&#x27;] = np.nan\n&quot;,
+    &quot;#             results[&#x27;metrics&#x27;][r][&#x27;IoU&#x27;] = np.nan\n&quot;,
+    &quot;#         else:\n&quot;,
+    &quot;#             results[&#x27;metrics&#x27;][r][&#x27;Dice&#x27;] = 2 * tp / (2 * tp + fp + fn)\n&quot;,
+    &quot;#             results[&#x27;metrics&#x27;][r][&#x27;IoU&#x27;] = tp / (tp + fp + fn)\n&quot;,
+    &quot;#         results[&#x27;metrics&#x27;][r][&#x27;FP&#x27;] = fp\n&quot;,
+    &quot;#         results[&#x27;metrics&#x27;][r][&#x27;TP&#x27;] = tp\n&quot;,
+    &quot;#         results[&#x27;metrics&#x27;][r][&#x27;FN&#x27;] = fn\n&quot;,
+    &quot;#         results[&#x27;metrics&#x27;][r][&#x27;TN&#x27;] = tn\n&quot;,
+    &quot;#         results[&#x27;metrics&#x27;][r][&#x27;n_pred&#x27;] = fp + tp\n&quot;,
+    &quot;#         results[&#x27;metrics&#x27;][r][&#x27;n_ref&#x27;] = fn + tp\n&quot;,
+    &quot;#     return results\n&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-18T21:25:50.573810Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-18T21:25:50.556159Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;ae2c18862392f099&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false
+   },
+   &quot;id&quot;: &quot;12e661942d2804e3&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 27,
+   &quot;outputs&quot;: [
+    {
+     &quot;data&quot;: {
+      &quot;text/plain&quot;: &quot;{&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/case_00104_act.nii.gz&#x27;,\n &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/case_00104.nii.gz&#x27;,\n &#x27;metrics&#x27;: {0: {&#x27;Dice&#x27;: 0.9976935256039596,\n   &#x27;IoU&#x27;: 0.995397666372593,\n   &#x27;FP&#x27;: 7552,\n   &#x27;TP&#x27;: 1858287,\n   &#x27;FN&#x27;: 1040,\n   &#x27;TN&#x27;: 897,\n   &#x27;n_pred&#x27;: 1865839,\n   &#x27;n_ref&#x27;: 1859327},\n  1: {&#x27;Dice&#x27;: 0.016310103791569584,\n   &#x27;IoU&#x27;: 0.008222103577148959,\n   &#x27;FP&#x27;: 1860,\n   &#x27;TP&#x27;: 77,\n   &#x27;FN&#x27;: 7428,\n   &#x27;TN&#x27;: 1858411,\n   &#x27;n_pred&#x27;: 1937,\n   &#x27;n_ref&#x27;: 7505}}}&quot;
+     },
+     &quot;execution_count&quot;: 27,
+     &quot;metadata&quot;: {},
+     &quot;output_type&quot;: &quot;execute_result&quot;
+    }
+   ],
+   &quot;source&quot;: [
+    &quot;from nnunetv2.evaluation.evaluate_predictions import compute_metrics\n&quot;,
+    &quot;from nnunetv2.imageio.simpleitk_reader_writer import SimpleITKIO\n&quot;,
+    &quot;\n&quot;,
+    &quot;compute_metrics(classif_rounded_path, example_pred_path,SimpleITKIO(),[0,1])&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-18T22:06:38.209925Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-18T22:06:38.129178Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;68bcd8e8769472ee&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;markdown&quot;,
+   &quot;source&quot;: [],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false
+   },
+   &quot;id&quot;: &quot;6c9e1a451431d404&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 13,
+   &quot;outputs&quot;: [
+    {
+     &quot;data&quot;: {
+      &quot;text/plain&quot;: &quot;(128, 128, 114)&quot;
+     },
+     &quot;execution_count&quot;: 13,
+     &quot;metadata&quot;: {},
+     &quot;output_type&quot;: &quot;execute_result&quot;
+    }
+   ],
+   &quot;source&quot;: [
+    &quot;np.shape(actual_classif)&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-18T21:42:23.959786Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-18T21:42:23.953778Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;f8f002343f445b1b&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 14,
+   &quot;outputs&quot;: [
+    {
+     &quot;data&quot;: {
+      &quot;text/plain&quot;: &quot;(128, 128, 114)&quot;
+     },
+     &quot;execution_count&quot;: 14,
+     &quot;metadata&quot;: {},
+     &quot;output_type&quot;: &quot;execute_result&quot;
+    }
+   ],
+   &quot;source&quot;: [
+    &quot;np.shape(example_pred)&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-18T21:42:30.140151Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-18T21:42:30.131395Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;458acdad93838410&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 23,
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;for i in range(example_pred.shape[0]):\n&quot;,
+    &quot;    for j in range(example_pred.shape[1]):\n&quot;,
+    &quot;        for k in range(example_pred.shape[2]):\n&quot;,
+    &quot;            if rounded_data[i,j,k] == 0:\n&quot;,
+    &quot;                example_pred[i,j,k] = 0&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-18T22:03:02.981484Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-18T22:03:01.578091Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;a7e775716c2c3bc3&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 24,
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;nifti_image = nib.Nifti1Image(example_pred, example_pred_img.affine, example_pred_img.header)\n&quot;,
+    &quot;nifti_image.to_filename(\&quot;case_00104_mod.nii.gz\&quot;)&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-18T22:03:04.701318Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-18T22:03:04.662351Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;d6d3c118801375c0&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 21,
+   &quot;outputs&quot;: [
+    {
+     &quot;data&quot;: {
+      &quot;text/plain&quot;: &quot;array([0.00000000e+00, 1.40460455e-04, 1.77770271e-04, ...,\n       1.96892309e+00, 1.97945762e+00, 2.00000000e+00])&quot;
+     },
+     &quot;execution_count&quot;: 21,
+     &quot;metadata&quot;: {},
+     &quot;output_type&quot;: &quot;execute_result&quot;
+    }
+   ],
+   &quot;source&quot;: [
+    &quot;np.unique(actual_classif)&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-18T22:01:15.630528Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-18T22:01:15.597300Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;e496fc337c32fefd&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 28,
+   &quot;outputs&quot;: [
+    {
+     &quot;data&quot;: {
+      &quot;text/plain&quot;: &quot;{&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/case_00104_act.nii.gz&#x27;,\n &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/case_00104_mod.nii.gz&#x27;,\n &#x27;metrics&#x27;: {0: {&#x27;Dice&#x27;: 0.9979732736193329,\n   &#x27;IoU&#x27;: 0.9959547458619439,\n   &#x27;FP&#x27;: 7552,\n   &#x27;TP&#x27;: 1859327,\n   &#x27;FN&#x27;: 0,\n   &#x27;TN&#x27;: 897,\n   &#x27;n_pred&#x27;: 1866879,\n   &#x27;n_ref&#x27;: 1859327},\n  1: {&#x27;Dice&#x27;: 0.01832896929302547,\n   &#x27;IoU&#x27;: 0.009249249249249249,\n   &#x27;FP&#x27;: 820,\n   &#x27;TP&#x27;: 77,\n   &#x27;FN&#x27;: 7428,\n   &#x27;TN&#x27;: 1859451,\n   &#x27;n_pred&#x27;: 897,\n   &#x27;n_ref&#x27;: 7505}}}&quot;
+     },
+     &quot;execution_count&quot;: 28,
+     &quot;metadata&quot;: {},
+     &quot;output_type&quot;: &quot;execute_result&quot;
+    }
+   ],
+   &quot;source&quot;: [
+    &quot;compute_metrics(classif_rounded_path, \&quot;/Users/ephraimmeiri/gitEtc/MSK-Capstone/case_00104_mod.nii.gz\&quot;,SimpleITKIO(),[0,1])&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-18T22:07:09.144725Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-18T22:07:09.095953Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;efa41e333b8dd7a1&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 44,
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;import os\n&quot;,
+    &quot;\n&quot;,
+    &quot;def round_examples(dir,pred_dir,new_ref_dir):\n&quot;,
+    &quot;    if not os.path.exists(new_ref_dir):\n&quot;,
+    &quot;        os.mkdir(new_ref_dir)\n&quot;,
+    &quot;    for case in os.listdir(pred_dir):\n&quot;,
+    &quot;        if case.endswith(\&quot;.nii.gz\&quot;):\n&quot;,
+    &quot;            actual_classif_path = os.path.join(dir,case.split(\&quot;.\&quot;)[0],\&quot;segmentation.nii.gz\&quot;)\n&quot;,
+    &quot;            actual_classif_img = nib.load(actual_classif_path)\n&quot;,
+    &quot;            actual_classif = nib.load(actual_classif_path).get_fdata()\n&quot;,
+    &quot;            rounded_data = np.rint(actual_classif).astype(np.uint8)\n&quot;,
+    &quot;            modified_img = nib.Nifti1Image(rounded_data, actual_classif_img.affine, actual_classif_img.header)\n&quot;,
+    &quot;            nib.save(modified_img, os.path.join(new_ref_dir,case))&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-20T20:06:33.695922Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-20T20:06:33.694053Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;e0a49442d32f2ded&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 31,
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;dir = \&quot;/Users/ephraimmeiri/gitEtc/nnUNet/resized1/all_cases\&quot;\n&quot;,
+    &quot;pred_dir = \&quot;/Users/ephraimmeiri/Downloads/filtered_preds\&quot;\n&quot;,
+    &quot;new_ref_dir = \&quot;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs\&quot;&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-20T19:39:15.641532Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-20T19:39:15.616121Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;8622ca756b4f9c9e&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 45,
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;round_examples(dir,pred_dir,new_ref_dir)&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-20T20:06:37.029849Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-20T20:06:35.322182Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;a69e1d89ae86a634&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 34,
+   &quot;outputs&quot;: [
+    {
+     &quot;ename&quot;: &quot;TypeError&quot;,
+     &quot;evalue&quot;: &quot;endswith first arg must be str or a tuple of str, not SimpleITKIO&quot;,
+     &quot;output_type&quot;: &quot;error&quot;,
+     &quot;traceback&quot;: [
+      &quot;\u001B[0;31m---------------------------------------------------------------------------\u001B[0m&quot;,
+      &quot;\u001B[0;31mTypeError\u001B[0m                                 Traceback (most recent call last)&quot;,
+      &quot;Cell \u001B[0;32mIn [34], line 4\u001B[0m\n\u001B[1;32m      1\u001B[0m \u001B[38;5;28;01mfrom\u001B[39;00m \u001B[38;5;21;01mnnunetv2\u001B[39;00m\u001B[38;5;21;01m.\u001B[39;00m\u001B[38;5;21;01mevaluation\u001B[39;00m\u001B[38;5;21;01m.\u001B[39;00m\u001B[38;5;21;01mevaluate_predictions\u001B[39;00m \u001B[38;5;28;01mimport\u001B[39;00m compute_metrics_on_folder\n\u001B[1;32m      3\u001B[0m output_file \u001B[38;5;241m=\u001B[39m pred_dir\u001B[38;5;241m+\u001B[39m\u001B[38;5;124m&#x27;\u001B[39m\u001B[38;5;124m/summary.json\u001B[39m\u001B[38;5;124m&#x27;\u001B[39m\n\u001B[0;32m----&gt; 4\u001B[0m \u001B[43mcompute_metrics_on_folder\u001B[49m\u001B[43m(\u001B[49m\u001B[38;5;124;43m\&quot;\u001B[39;49m\u001B[38;5;124;43m/Users/ephraimmeiri/gitEtc/MSK-Capstone\u001B[39;49m\u001B[38;5;124;43m\&quot;\u001B[39;49m\u001B[43m,\u001B[49m\u001B[43m \u001B[49m\u001B[38;5;124;43m\&quot;\u001B[39;49m\u001B[38;5;124;43m/Users/ephraimmeiri/Downloads/filtered_preds\u001B[39;49m\u001B[38;5;124;43m\&quot;\u001B[39;49m\u001B[43m,\u001B[49m\u001B[43moutput_file\u001B[49m\u001B[43m,\u001B[49m\u001B[38;5;124;43m&#x27;\u001B[39;49m\u001B[38;5;124;43m.nii.gz\u001B[39;49m\u001B[38;5;124;43m&#x27;\u001B[39;49m\u001B[43m,\u001B[49m\u001B[43mSimpleITKIO\u001B[49m\u001B[43m(\u001B[49m\u001B[43m)\u001B[49m\u001B[43m,\u001B[49m\u001B[43m[\u001B[49m\u001B[38;5;241;43m0\u001B[39;49m\u001B[43m,\u001B[49m\u001B[38;5;241;43m1\u001B[39;49m\u001B[43m]\u001B[49m\u001B[43m,\u001B[49m\u001B[38;5;28;43;01mNone\u001B[39;49;00m\u001B[43m)\u001B[49m\n&quot;,
+      &quot;File \u001B[0;32m/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/site-packages/nnunetv2/evaluation/evaluate_predictions.py:135\u001B[0m, in \u001B[0;36mcompute_metrics_on_folder\u001B[0;34m(folder_ref, folder_pred, output_file, image_reader_writer, file_ending, regions_or_labels, ignore_label, num_processes, chill)\u001B[0m\n\u001B[1;32m    133\u001B[0m \u001B[38;5;28;01mif\u001B[39;00m output_file \u001B[38;5;129;01mis\u001B[39;00m \u001B[38;5;129;01mnot\u001B[39;00m \u001B[38;5;28;01mNone\u001B[39;00m:\n\u001B[1;32m    134\u001B[0m     \u001B[38;5;28;01massert\u001B[39;00m output_file\u001B[38;5;241m.\u001B[39mendswith(\u001B[38;5;124m&#x27;\u001B[39m\u001B[38;5;124m.json\u001B[39m\u001B[38;5;124m&#x27;\u001B[39m), \u001B[38;5;124m&#x27;\u001B[39m\u001B[38;5;124moutput_file should end with .json\u001B[39m\u001B[38;5;124m&#x27;\u001B[39m\n\u001B[0;32m--&gt; 135\u001B[0m files_pred \u001B[38;5;241m=\u001B[39m \u001B[43msubfiles\u001B[49m\u001B[43m(\u001B[49m\u001B[43mfolder_pred\u001B[49m\u001B[43m,\u001B[49m\u001B[43m \u001B[49m\u001B[43msuffix\u001B[49m\u001B[38;5;241;43m=\u001B[39;49m\u001B[43mfile_ending\u001B[49m\u001B[43m,\u001B[49m\u001B[43m \u001B[49m\u001B[43mjoin\u001B[49m\u001B[38;5;241;43m=\u001B[39;49m\u001B[38;5;28;43;01mFalse\u001B[39;49;00m\u001B[43m)\u001B[49m\n\u001B[1;32m    136\u001B[0m files_ref \u001B[38;5;241m=\u001B[39m subfiles(folder_ref, suffix\u001B[38;5;241m=\u001B[39mfile_ending, join\u001B[38;5;241m=\u001B[39m\u001B[38;5;28;01mFalse\u001B[39;00m)\n\u001B[1;32m    137\u001B[0m \u001B[38;5;28;01mif\u001B[39;00m \u001B[38;5;129;01mnot\u001B[39;00m chill:\n&quot;,
+      &quot;File \u001B[0;32m/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/site-packages/batchgenerators/utilities/file_and_folder_operations.py:40\u001B[0m, in \u001B[0;36msubfiles\u001B[0;34m(folder, join, prefix, suffix, sort)\u001B[0m\n\u001B[1;32m     38\u001B[0m \u001B[38;5;28;01melse\u001B[39;00m:\n\u001B[1;32m     39\u001B[0m     l \u001B[38;5;241m=\u001B[39m \u001B[38;5;28;01mlambda\u001B[39;00m x, y: y\n\u001B[0;32m---&gt; 40\u001B[0m res \u001B[38;5;241m=\u001B[39m [l(folder, i) \u001B[38;5;28;01mfor\u001B[39;00m i \u001B[38;5;129;01min\u001B[39;00m os\u001B[38;5;241m.\u001B[39mlistdir(folder) \u001B[38;5;28;01mif\u001B[39;00m os\u001B[38;5;241m.\u001B[39mpath\u001B[38;5;241m.\u001B[39misfile(os\u001B[38;5;241m.\u001B[39mpath\u001B[38;5;241m.\u001B[39mjoin(folder, i))\n\u001B[1;32m     41\u001B[0m        \u001B[38;5;129;01mand\u001B[39;00m (prefix \u001B[38;5;129;01mis\u001B[39;00m \u001B[38;5;28;01mNone\u001B[39;00m \u001B[38;5;129;01mor\u001B[39;00m i\u001B[38;5;241m.\u001B[39mstartswith(prefix))\n\u001B[1;32m     42\u001B[0m        \u001B[38;5;129;01mand\u001B[39;00m (suffix \u001B[38;5;129;01mis\u001B[39;00m \u001B[38;5;28;01mNone\u001B[39;00m \u001B[38;5;129;01mor\u001B[39;00m i\u001B[38;5;241m.\u001B[39mendswith(suffix))]\n\u001B[1;32m     43\u001B[0m \u001B[38;5;28;01mif\u001B[39;00m sort:\n\u001B[1;32m     44\u001B[0m     res\u001B[38;5;241m.\u001B[39msort()\n&quot;,
+      &quot;File \u001B[0;32m/Library/Frameworks/Python.framework/Versions/3.10/lib/python3.10/site-packages/batchgenerators/utilities/file_and_folder_operations.py:42\u001B[0m, in \u001B[0;36m&lt;listcomp&gt;\u001B[0;34m(.0)\u001B[0m\n\u001B[1;32m     38\u001B[0m \u001B[38;5;28;01melse\u001B[39;00m:\n\u001B[1;32m     39\u001B[0m     l \u001B[38;5;241m=\u001B[39m \u001B[38;5;28;01mlambda\u001B[39;00m x, y: y\n\u001B[1;32m     40\u001B[0m res \u001B[38;5;241m=\u001B[39m [l(folder, i) \u001B[38;5;28;01mfor\u001B[39;00m i \u001B[38;5;129;01min\u001B[39;00m os\u001B[38;5;241m.\u001B[39mlistdir(folder) \u001B[38;5;28;01mif\u001B[39;00m os\u001B[38;5;241m.\u001B[39mpath\u001B[38;5;241m.\u001B[39misfile(os\u001B[38;5;241m.\u001B[39mpath\u001B[38;5;241m.\u001B[39mjoin(folder, i))\n\u001B[1;32m     41\u001B[0m        \u001B[38;5;129;01mand\u001B[39;00m (prefix \u001B[38;5;129;01mis\u001B[39;00m \u001B[38;5;28;01mNone\u001B[39;00m \u001B[38;5;129;01mor\u001B[39;00m i\u001B[38;5;241m.\u001B[39mstartswith(prefix))\n\u001B[0;32m---&gt; 42\u001B[0m        \u001B[38;5;129;01mand\u001B[39;00m (suffix \u001B[38;5;129;01mis\u001B[39;00m \u001B[38;5;28;01mNone\u001B[39;00m \u001B[38;5;129;01mor\u001B[39;00m \u001B[43mi\u001B[49m\u001B[38;5;241;43m.\u001B[39;49m\u001B[43mendswith\u001B[49m\u001B[43m(\u001B[49m\u001B[43msuffix\u001B[49m\u001B[43m)\u001B[49m)]\n\u001B[1;32m     43\u001B[0m \u001B[38;5;28;01mif\u001B[39;00m sort:\n\u001B[1;32m     44\u001B[0m     res\u001B[38;5;241m.\u001B[39msort()\n&quot;,
+      &quot;\u001B[0;31mTypeError\u001B[0m: endswith first arg must be str or a tuple of str, not SimpleITKIO&quot;
+     ]
+    }
+   ],
+   &quot;source&quot;: [
+    &quot;from nnunetv2.evaluation.evaluate_predictions import compute_metrics_on_folder\n&quot;,
+    &quot;\n&quot;,
+    &quot;output_file = pred_dir+&#x27;/summary.json&#x27;\n&quot;,
+    &quot;\n&quot;,
+    &quot;compute_metrics_on_folder(, \&quot;/Users/ephraimmeiri/Downloads/filtered_preds\&quot;,output_file,&#x27;.nii.gz&#x27;,SimpleITKIO(),[0,1],None)&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-20T19:40:58.585254Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-20T19:40:58.276951Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;314e0908079c5a09&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: 47,
+   &quot;outputs&quot;: [
+    {
+     &quot;data&quot;: {
+      &quot;text/plain&quot;: &quot;{&#x27;metric_per_case&#x27;: [{&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00109.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00109.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9935596373031078,\n     &#x27;IoU&#x27;: 0.9872017002981986,\n     &#x27;FP&#x27;: 15837,\n     &#x27;TP&#x27;: 1221593,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 1237430,\n     &#x27;n_ref&#x27;: 1221593},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 15837,\n     &#x27;TN&#x27;: 1221593,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 15837}}},\n  {&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00114.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00114.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9943425685161473,\n     &#x27;IoU&#x27;: 0.9887487899820815,\n     &#x27;FP&#x27;: 54628,\n     &#x27;TP&#x27;: 4800672,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 4855300,\n     &#x27;n_ref&#x27;: 4800672},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 54458,\n     &#x27;TN&#x27;: 4800842,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 54458}}},\n  {&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00135.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00135.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9967360360503444,\n     &#x27;IoU&#x27;: 0.993493309703249,\n     &#x27;FP&#x27;: 66996,\n     &#x27;TP&#x27;: 10229483,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 10296479,\n     &#x27;n_ref&#x27;: 10229483},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 66996,\n     &#x27;TN&#x27;: 10229483,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 66996}}},\n  {&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00215.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00215.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9978177958431754,\n     &#x27;IoU&#x27;: 0.995645094978192,\n     &#x27;FP&#x27;: 5847,\n     &#x27;TP&#x27;: 1336777,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 1342624,\n     &#x27;n_ref&#x27;: 1336777},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 5739,\n     &#x27;TN&#x27;: 1336885,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 5739}}},\n  {&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00256.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00256.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9961717851166196,\n     &#x27;IoU&#x27;: 0.9923727689128061,\n     &#x27;FP&#x27;: 9370,\n     &#x27;TP&#x27;: 1219123,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 1228493,\n     &#x27;n_ref&#x27;: 1219123},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 8457,\n     &#x27;TN&#x27;: 1220036,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 8457}}},\n  {&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00276.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00276.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9972243476547609,\n     &#x27;IoU&#x27;: 0.9944640611511707,\n     &#x27;FP&#x27;: 65931,\n     &#x27;TP&#x27;: 11843702,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 11909633,\n     &#x27;n_ref&#x27;: 11843702},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 65931,\n     &#x27;TN&#x27;: 11843702,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 65931}}},\n  {&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00427.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00427.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9941396061983971,\n     &#x27;IoU&#x27;: 0.9883475006318646,\n     &#x27;FP&#x27;: 8898,\n     &#x27;TP&#x27;: 754715,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 763613,\n     &#x27;n_ref&#x27;: 754715},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 8735,\n     &#x27;TN&#x27;: 754878,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 8735}}},\n  {&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00467.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00467.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.993898361366435,\n     &#x27;IoU&#x27;: 0.9878707311482925,\n     &#x27;FP&#x27;: 19845,\n     &#x27;TP&#x27;: 1616280,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 1636125,\n     &#x27;n_ref&#x27;: 1616280},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 19845,\n     &#x27;TN&#x27;: 1616280,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 19845}}},\n  {&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00492.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00492.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9965187086549709,\n     &#x27;IoU&#x27;: 0.9930615719992889,\n     &#x27;FP&#x27;: 11124,\n     &#x27;TP&#x27;: 1592121,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 1603245,\n     &#x27;n_ref&#x27;: 1592121},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 11089,\n     &#x27;TN&#x27;: 1592156,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 11089}}},\n  {&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00507.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00507.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9973282416486049,\n     &#x27;IoU&#x27;: 0.9946707218406391,\n     &#x27;FP&#x27;: 7766,\n     &#x27;TP&#x27;: 1449467,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 1457233,\n     &#x27;n_ref&#x27;: 1449467},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 7603,\n     &#x27;TN&#x27;: 1449630,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 7603}}},\n  {&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00515.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00515.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9965043817291311,\n     &#x27;IoU&#x27;: 0.9930331170216923,\n     &#x27;FP&#x27;: 37086,\n     &#x27;TP&#x27;: 5286098,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 5323184,\n     &#x27;n_ref&#x27;: 5286098},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 29305,\n     &#x27;TN&#x27;: 5293879,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 29305}}},\n  {&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00517.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00517.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9977130683267104,\n     &#x27;IoU&#x27;: 0.9954365728993958,\n     &#x27;FP&#x27;: 39235,\n     &#x27;TP&#x27;: 8558470,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 8597705,\n     &#x27;n_ref&#x27;: 8558470},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 39235,\n     &#x27;TN&#x27;: 8558470,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 39235}}},\n  {&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00542.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00542.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9954700002410226,\n     &#x27;IoU&#x27;: 0.9909808571967701,\n     &#x27;FP&#x27;: 33267,\n     &#x27;TP&#x27;: 3655221,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 3688488,\n     &#x27;n_ref&#x27;: 3655221},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 33035,\n     &#x27;TN&#x27;: 3655453,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 33035}}},\n  {&#x27;reference_file&#x27;: &#x27;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs/case_00566.nii.gz&#x27;,\n   &#x27;prediction_file&#x27;: &#x27;/Users/ephraimmeiri/Downloads/filtered_preds/case_00566.nii.gz&#x27;,\n   &#x27;metrics&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9976600751693254,\n     &#x27;IoU&#x27;: 0.9953310752715556,\n     &#x27;FP&#x27;: 11550,\n     &#x27;TP&#x27;: 2462253,\n     &#x27;FN&#x27;: 0,\n     &#x27;TN&#x27;: 0,\n     &#x27;n_pred&#x27;: 2473803,\n     &#x27;n_ref&#x27;: 2462253},\n    (1,): {&#x27;Dice&#x27;: 0.0,\n     &#x27;IoU&#x27;: 0.0,\n     &#x27;FP&#x27;: 0,\n     &#x27;TP&#x27;: 0,\n     &#x27;FN&#x27;: 11519,\n     &#x27;TN&#x27;: 2462284,\n     &#x27;n_pred&#x27;: 0,\n     &#x27;n_ref&#x27;: 11519}}}],\n &#x27;mean&#x27;: {(0,): {&#x27;Dice&#x27;: 0.9960774724156252,\n   &#x27;IoU&#x27;: 0.9921898480739427,\n   &#x27;FP&#x27;: 27670.0,\n   &#x27;TP&#x27;: 4001855.3571428573,\n   &#x27;FN&#x27;: 0.0,\n   &#x27;TN&#x27;: 0.0,\n   &#x27;n_pred&#x27;: 4029525.3571428573,\n   &#x27;n_ref&#x27;: 4001855.3571428573},\n  (1,): {&#x27;Dice&#x27;: 0.0,\n   &#x27;IoU&#x27;: 0.0,\n   &#x27;FP&#x27;: 0.0,\n   &#x27;TP&#x27;: 0.0,\n   &#x27;FN&#x27;: 26984.571428571428,\n   &#x27;TN&#x27;: 4002540.785714286,\n   &#x27;n_pred&#x27;: 0.0,\n   &#x27;n_ref&#x27;: 26984.571428571428}},\n &#x27;foreground_mean&#x27;: {&#x27;Dice&#x27;: 0.4980387362078126,\n  &#x27;IoU&#x27;: 0.49609492403697136,\n  &#x27;FP&#x27;: 13835.0,\n  &#x27;TP&#x27;: 2000927.6785714286,\n  &#x27;FN&#x27;: 13492.285714285714,\n  &#x27;TN&#x27;: 2001270.392857143,\n  &#x27;n_pred&#x27;: 2014762.6785714286,\n  &#x27;n_ref&#x27;: 2014419.9642857143}}&quot;
+     },
+     &quot;execution_count&quot;: 47,
+     &quot;metadata&quot;: {},
+     &quot;output_type&quot;: &quot;execute_result&quot;
+    }
+   ],
+   &quot;source&quot;: [
+    &quot;from nnunetv2.evaluation.evaluate_predictions import labels_to_list_of_regions\n&quot;,
+    &quot;\n&quot;,
+    &quot;folder_ref = \&quot;/Users/ephraimmeiri/gitEtc/MSK-Capstone/rounded_refs\&quot;\n&quot;,
+    &quot;folder_pred = \&quot;/Users/ephraimmeiri/Downloads/filtered_preds\&quot;\n&quot;,
+    &quot;output_file = pred_dir+&#x27;/summary.json&#x27;\n&quot;,
+    &quot;image_reader_writer = SimpleITKIO()\n&quot;,
+    &quot;file_ending = &#x27;.nii.gz&#x27;\n&quot;,
+    &quot;regions = labels_to_list_of_regions([0,1])\n&quot;,
+    &quot;ignore_label = [2]\n&quot;,
+    &quot;num_processes = 12\n&quot;,
+    &quot;compute_metrics_on_folder(folder_ref, folder_pred, output_file, image_reader_writer, file_ending, regions, ignore_label)\n&quot;
+   ],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false,
+    &quot;ExecuteTime&quot;: {
+     &quot;end_time&quot;: &quot;2024-03-20T20:08:24.997193Z&quot;,
+     &quot;start_time&quot;: &quot;2024-03-20T20:08:20.378398Z&quot;
+    }
+   },
+   &quot;id&quot;: &quot;862f4cce58721540&quot;
+  },
+  {
+   &quot;cell_type&quot;: &quot;markdown&quot;,
+   &quot;source&quot;: [],
+   &quot;metadata&quot;: {
+    &quot;collapsed&quot;: false
+   },
+   &quot;id&quot;: &quot;feb5823366405a68&quot;
+  }
+ ],
+ &quot;metadata&quot;: {
+  &quot;kernelspec&quot;: {
+   &quot;display_name&quot;: &quot;Python 3&quot;,
+   &quot;language&quot;: &quot;python&quot;,
+   &quot;name&quot;: &quot;python3&quot;
+  },
+  &quot;language_info&quot;: {
+   &quot;codemirror_mode&quot;: {
+    &quot;name&quot;: &quot;ipython&quot;,
+    &quot;version&quot;: 2
+   },
+   &quot;file_extension&quot;: &quot;.py&quot;,
+   &quot;mimetype&quot;: &quot;text/x-python&quot;,
+   &quot;name&quot;: &quot;python&quot;,
+   &quot;nbconvert_exporter&quot;: &quot;python&quot;,
+   &quot;pygments_lexer&quot;: &quot;ipython2&quot;,
+   &quot;version&quot;: &quot;2.7.6&quot;
+  }
+ },
+ &quot;nbformat&quot;: 4,
+ &quot;nbformat_minor&quot;: 5
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

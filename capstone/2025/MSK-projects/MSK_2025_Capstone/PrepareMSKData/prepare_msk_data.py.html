@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MSK-projects · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="MSK-projects · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">MSK-projects</a> / <a href="../index.html">MSK_2025_Capstone</a> / <a href="index.html">PrepareMSKData</a> / <span>prepare_msk_data.py</span></p>
+            <p class="archive-notice">Archived copy of <code>Yeshiva-University-CS/MSK-projects</code>, commit <code>f3105d0d7403</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">157 lines · 7.3 KB · <a href="prepare_msk_data.py">View raw file</a></p>
+            <pre class="code-view"><code>import os
+import shutil
+
+# This script prepares MSK data for nnU-Net
+# It assumes that the directories below don&#x27;t already exist, and throws an error if they do (so as not to accidentally overwrite data)
+# It also identifies and separates tumors and ablations with more than one tumor/ablation to be dealt with separately
+# NOTE: This script was too narrow in focus. A new script has been made, preprocess_msk_data.py, that should be used instead
+
+# Defining these dirs here, globally
+tumor_image_dir = &quot;tumors/images&quot;
+tumor_label_dir = &quot;tumors/labels&quot;
+ablation_image_dir = &quot;ablations/images&quot;
+ablation_label_dir = &quot;ablations/labels&quot;
+multi_tumor_dir = &quot;multi/tumor&quot;
+multi_ablation_dir = &quot;multi/ablation&quot;
+
+
+def filter_msk_data(input_dir):
+    print(&#x27;Warning: This script is deprecated. Use preprocess_msk_data.py instead&#x27;)
+    # I&#x27;ve decided that it should throw an error if these already exist
+    os.makedirs(tumor_image_dir)
+    os.makedirs(tumor_label_dir)
+    os.makedirs(ablation_image_dir)
+    os.makedirs(ablation_label_dir)
+    os.makedirs(multi_tumor_dir)
+    os.makedirs(multi_ablation_dir)
+
+    subjects = os.listdir(input_dir)
+    num_tumor_ids = 0
+    num_ablation_ids = 0
+    num_tumor_scans = 0
+    num_ablation_scans = 0
+    missing_tumor_ids = set()
+    missing_ablation_ids = set()
+    for subject in subjects:
+        if &quot;subj&quot; in subject:  # They should all be, but just in case
+            subj_num = subject[4:6]
+            subj_path = os.path.join(input_dir, subject)
+            (new_tumor_ids, new_tumor_scans), (new_ablation_ids, new_ablation_scans) = \
+                process_subject(subj_path, subj_num)
+            num_tumor_ids += new_tumor_ids
+            num_tumor_scans += new_tumor_scans
+            num_ablation_ids += new_ablation_ids
+            num_ablation_scans += new_ablation_scans
+            if new_tumor_ids == 0:
+                missing_tumor_ids.add(subj_num)
+            if new_ablation_ids == 0:
+                missing_ablation_ids.add(subj_num)
+    print(&quot;Script completed successfully&quot;)
+    print(f&quot;Result is {num_tumor_ids} tumor ids with {num_tumor_scans} scans&quot;)
+    if not len(missing_tumor_ids) == 0:
+        print(f&quot;Missing tumor ids are {missing_tumor_ids}&quot;)
+    print(f&quot;Result is {num_ablation_ids} ablation ids with {num_ablation_scans} scans&quot;)
+    if not len(missing_ablation_ids) == 0:
+        print(f&quot;Missing ablation ids are {missing_ablation_ids}&quot;)
+
+
+def process_subject(subj_path, subj_num):
+    pre_dir = os.path.join(subj_path, &#x27;pre&#x27;)
+    post_dir = os.path.join(subj_path, &#x27;post&#x27;)
+    pre_results = process_tumor_or_ablation(pre_dir, &#x27;pre&#x27;, subj_num)
+    post_results = process_tumor_or_ablation(post_dir, &#x27;post&#x27;, subj_num)
+    return pre_results, post_results
+
+
+def process_tumor_or_ablation(image_dir, image_type, subj_num, version_letter=&#x27;&#x27;):
+    &quot;&quot;&quot;
+    Processes the tumor or ablation, moving it to the new dir, renaming it, and giving to Moshe if necessary
+    :param image_dir: the subject directory where the image and label are found
+    :param image_type: &#x27;pre&#x27; or &#x27;post&#x27;, where pre means tumor and post means ablation
+    :param subj_num: the two or three-digit number, a string, that identifies this subject
+    :param version_letter: if this is a single version, the letter that identifies it, blank otherwise
+    :return: a tuple of (number_of_ids, number_of_scans)
+    number_of_ids is 0 if the dir is empty, 1 otherwise
+    &quot;&quot;&quot;
+    # First, make sure it contains nrrd files
+    # If there is no version letter, it&#x27;s blank, so there is no problem doing this
+    image_name = f&#x27;{image_type}_subj{subj_num}{version_letter}.nrrd&#x27;
+    label_name = f&#x27;{image_type}_subj{subj_num}{version_letter}_seg.nrrd&#x27;
+    image_file = os.path.join(image_dir, image_name)
+    label_file = os.path.join(image_dir, label_name)
+
+    # If the files exist, we extract them
+    if os.path.exists(image_file) and os.path.exists(label_file):
+        new_image_name, new_label_name = get_nrrd_names(subj_num, image_type == &#x27;pre&#x27;)
+        # We move them, and then rename them, first with the image
+        image_dest = tumor_image_dir if image_type == &#x27;pre&#x27; else ablation_image_dir
+        move_and_rename_file(image_name, new_image_name, image_file, image_dest)
+
+        # Now again with the label
+        label_dest = tumor_label_dir if image_type == &#x27;pre&#x27; else ablation_label_dir
+        move_and_rename_file(label_name, new_label_name, label_file, label_dest)
+        return 1, 1  # Since we have one file with 1 itself
+    else:  # If not, we hand it off to Moshe
+        dest_root = multi_tumor_dir if image_type == &#x27;pre&#x27; else multi_ablation_dir
+        dest_folder = os.path.join(dest_root, subj_num)  # So, folder/06/a, for example
+        subscans = [folder for folder in os.listdir(image_dir) if &#x27;subj&#x27; in folder]
+        num_subscans = len(subscans)
+        if num_subscans == 1:
+            # Then it&#x27;s not really a multi scan
+            subversion = subscans[0][-1]  # Make sure this is correct
+            subdir = os.path.join(image_dir, subscans[0])
+            return process_tumor_or_ablation(subdir, image_type, subj_num, subversion)
+            # No count, because we&#x27;ll do it on the inside
+        elif num_subscans == 0:
+            # Then, the dir is actually empty
+            # In which case, we return failure
+            return 0, 0
+        else:  # Then it&#x27;s a real multiscan
+            successful_scans = 0
+            for folder in subscans:
+                successful_scans += process_multi_scan(folder, os.path.join(image_dir, folder), dest_folder)
+            return 1, num_subscans
+
+
+def process_multi_scan(scan_name, scan_dir, dest_folder):
+    # So, we make a new folder based on the name
+    # Then we take the important files, move them, and rename them
+    iteration_letter = scan_name[-1]  # I&#x27;m assuming no more than 26 per patient ever
+    iteration_dir = os.path.join(dest_folder, iteration_letter)
+    is_tumor = scan_name[:3] == &#x27;pre&#x27;
+    subj_num = scan_name[-3:-1]
+    image_name = f&#x27;{scan_name}.nrrd&#x27;
+    label_name = f&#x27;{scan_name}_seg.nrrd&#x27;
+    image_file = os.path.join(scan_dir, image_name)
+    label_file = os.path.join(scan_dir, label_name)
+    if not os.path.exists(image_file) or not os.path.exists(label_file):
+        print(f&#x27;Problem with {scan_name}&#x27;)
+        return 0
+    # NOTE: You will need to replace these with the real version if Moshe tells you the format
+    new_image_name, new_label_name = get_nrrd_names(subj_num, is_tumor)
+    # First we move the image, then the label
+    move_and_rename_file(image_name, new_image_name, image_file, iteration_dir)
+    move_and_rename_file(label_name, new_label_name, label_file, iteration_dir)
+    # Now it should be in its new place. Yay!
+    return 1
+
+
+# Given a number and type, get the new image names
+def get_nrrd_names(subj_num, is_tumor):
+    type_name = &#x27;tumor&#x27; if is_tumor else &#x27;ablation&#x27;
+    subj_num_3_digit = subj_num.zfill(3)
+    return f&#x27;{type_name}_{subj_num_3_digit}_0000.nrrd&#x27;, f&#x27;{type_name}_{subj_num_3_digit}.nrrd&#x27;,
+    # It&#x27;s still nrrd, we can&#x27;t forget that
+
+
+def move_and_rename_file(file_name, new_name, file_path, new_dir):
+    os.makedirs(new_dir, exist_ok=True)  # Since many times this won&#x27;t be necessary
+    shutil.copy(file_path, new_dir)
+    new_image_path = os.path.join(new_dir, file_name)
+    renamed_image_path = os.path.join(new_dir, new_name)
+    os.rename(new_image_path, renamed_image_path)
+
+
+if __name__ == &#x27;__main__&#x27;:
+    input_location = input(&quot;Location of ablation input: &quot;)
+    filter_msk_data(input_location)
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MSK-projects · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="MSK-projects · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">MSK-projects</a> / <a href="../index.html">MSK_2025_Capstone</a> / <a href="index.html">FineTune</a> / <span>prepare_lidc.py</span></p>
+            <p class="archive-notice">Archived copy of <code>Yeshiva-University-CS/MSK-projects</code>, commit <code>f3105d0d7403</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">166 lines · 7.2 KB · <a href="prepare_lidc.py">View raw file</a></p>
+            <pre class="code-view"><code>import os
+
+import SimpleITK as sitk
+
+# So, first, we find the locations of the files, both roots
+# Given them, we traverse through each one
+# All the effort done to figure out malignancy was wasted, because it turns out we don&#x27;t care
+# So, go through each one, so long as we are &lt;1000 IDs granted
+# We find its regular image. If there is more than one, we keep the one with more files in its repo
+# We then take the image, convert it to NIFTI, and save it
+# Next, we look at the labels
+# For each ID, we take only the files that include &quot;segmentation&quot;
+# We load them into sitk
+# We add them all together inside of SimpleITK, because I&#x27;m worried that they might be of different sizes and SITK can probably deal with it better
+# We make sure that they are the same size as the original image. If not, I&#x27;ll have to deal with that
+# Now, we convert it into numpy
+# We calculate the highest value in the image. That&#x27;s the number of raters we have
+# If the answer is 0 (possible but I&#x27;m skeptical), then we return and don&#x27;t save anything
+# For each point, we replace 0.5n or higher with 1, and less than that with 0
+# Then we convert it back into SimpleITK, using the spacing and origin of the original image
+# Finally, we save both of them
+# We give them an ID, increasing the number of the next one, stopping if it reaches 1000
+
+
+def prepare_lidc(images_root, labels_root, destination_folder, max_id=999):
+    # Note: This saves all images in the train dir
+    # You need to do your own train/test split later
+    # First we make the dirs if they don&#x27;t already exist
+    images_dest = os.path.join(destination_folder, &#x27;imagesTr&#x27;)
+    masks_dest = os.path.join(destination_folder, &#x27;labelsTr&#x27;)
+    os.makedirs(images_dest, exist_ok=True)
+    os.makedirs(masks_dest, exist_ok=True)
+
+    next_id = 1
+    # I&#x27;m actually going to deal with the label first, because that&#x27;s how we decide things
+    for lidc_id in os.listdir(labels_root):
+        if &#x27;LIDC&#x27; not in lidc_id:  # Don&#x27;t include the license
+            continue
+        image_path = os.path.join(images_root, lidc_id)
+        label_path = os.path.join(labels_root, lidc_id)
+        
+        # First, let&#x27;s get the image
+        image = find_and_convert_image(image_path)
+
+        # Now, let&#x27;s get the mask
+        mask = find_and_combine_mask(label_path, image)
+        if not mask:
+            print(f&#x27;Skipping {lidc_id} because it has multiple paths that are hard to interpret, or else uneven spacing broke the mask&#x27;)
+            continue
+
+        # Now we save it
+        nnunet_id = str(next_id).zfill(3)
+        next_id += 1
+        # We have to set out own IDs, because their IDs go past 1000, and nnU-Net only supports 3 digits
+        # But since we have fewer labels than that, we can still fit the numbers we are using
+        image_name = f&#x27;lung_{nnunet_id}_0000.nii.gz&#x27;
+        mask_name = f&#x27;lung_{nnunet_id}.nii.gz&#x27;
+        sitk.WriteImage(image, os.path.join(images_dest, image_name))
+        sitk.WriteImage(mask, os.path.join(masks_dest, mask_name))
+
+        print(f&#x27;Successfully converted image {nnunet_id} (originally {lidc_id})&#x27;)
+
+        if next_id &gt; max_id:
+            # This shouldn&#x27;t happen, because there aren&#x27;t that many labels
+            # Unless I specifically choose a low number
+            print(f&#x27;Returning early, because saved {max_id} images&#x27;)
+            return
+
+
+def find_and_convert_image(image_path):
+    &quot;&quot;&quot;
+    Given an image_path, find the image inside of it and convert it to NIFTI
+    Returns that image in SimpleITK
+    &quot;&quot;&quot;
+    full_paths = (os.path.join(image_path, possible_path) for possible_path in os.listdir(image_path))
+    path_results = [find_and_evaluate_path(possible_path) for possible_path in full_paths]
+    dicom_path = max(path_results, key=lambda results: results[1])[0]
+
+    reader = sitk.ImageSeriesReader()
+    dicom_series = reader.GetGDCMSeriesFileNames(dicom_path)
+    reader.SetFileNames(dicom_series)
+    return reader.Execute()
+
+
+def find_and_evaluate_path(image_path):
+    &quot;&quot;&quot;
+    Given image_path, it finds the files within it, as well as the number
+    Returns full_path, num_files
+    &quot;&quot;&quot;
+    full_path = skip_directory(image_path)
+    assert full_path
+    num_files = len(os.listdir(full_path))
+    return full_path, num_files
+
+
+def skip_directory(path):
+    &quot;&quot;&quot;
+    Given a path that you know has a single directory leading from it, but not what it is
+    Returns the path with that directory, or False if there are multiple paths
+    &quot;&quot;&quot;
+    sub_paths = os.listdir(path)
+    # assert len(sub_paths) == 1  # If there are, this makes it more complicated
+    # And this function can&#x27;t be used
+    return False if len(sub_paths) != 1 else os.path.join(path, sub_paths[0])
+
+
+def find_and_combine_mask(mask_path, image, consensus_fraction=0.5):
+    &quot;&quot;&quot;
+    Given mask_path, it finds the masks, combines them, and returns them
+    Returns false if there are multiple paths, in which case we are skipping this
+    Because I don&#x27;t know how to interpret it
+    consensus_fraction is made changeable if you want
+    &quot;&quot;&quot;
+    # First, we get them
+    full_path = skip_directory(mask_path)
+    if not full_path:
+        return False
+    for path in os.listdir(full_path):
+        if &#x27;Segmentation&#x27; in path:
+            assert len(os.listdir(os.path.join(full_path, path))) == 1
+    segmentation_files = (os.path.join(full_path, path, &#x27;1-1.dcm&#x27;) for path in os.listdir(full_path) if &#x27;Segmentation&#x27; in path)
+    masks = (sitk.ReadImage(mask) for mask in segmentation_files)
+    aligned_masks = [align_mask(mask, image) for mask in masks]
+    assert len(aligned_masks) &gt; 0
+
+    # Now, it&#x27;s time to combine them
+    combined_mask = sitk.NaryAdd(aligned_masks)  # hopefully, this works
+
+    # Now, we need to do the numpy part
+    combined_array = sitk.GetArrayFromImage(combined_mask)
+    num_radiologists = combined_array.max()  # The max value should say how many did things here
+    boolean_array = (combined_array &gt;= num_radiologists * consensus_fraction).astype(int)
+
+    # Since SimpleITK makes it stupidly difficult to detect spacing problems, it might be simpler to notice that the mask is broken
+    if 0 not in boolean_array:
+        return False
+
+    consensus_mask = sitk.GetImageFromArray(boolean_array)
+    consensus_mask.CopyInformation(combined_mask)  # To keep the spacing information
+    consensus_mask = sitk.Cast(consensus_mask, sitk.sitkUInt8)
+
+    return consensus_mask
+
+
+def align_mask(mask, image):
+    &quot;&quot;&quot;
+    Aligns mask to reference image, so that all the masks can combine and be used with the image later
+    &quot;&quot;&quot;
+    resampler = sitk.ResampleImageFilter()
+    resampler.SetReferenceImage(image)
+    resampler.SetInterpolator(sitk.sitkNearestNeighbor)
+    resampler.SetDefaultPixelValue(0)
+    resampler.SetOutputPixelType(sitk.sitkUInt8)
+
+    return resampler.Execute(mask)
+
+
+# Runs the script with a given images and labels root
+# You can call the function yourself given your own root
+if __name__ == &#x27;__main__&#x27;:
+    # Run script
+    IMAGES_ROOT = &#x27;/data/greengs/coding/finetune/lidc_lung/TCIA_LIDC-IDRI_20200921/LIDC-IDRI&#x27;
+    LABELS_ROOT = &#x27;/data/greengs/coding/finetune/lidc_lung/LIDC-IDRI-StandardizedRepresentation-March2020-manifest/LIDC-IDRI&#x27;
+    NNUNET_DIR = os.path.join(os.environ[&#x27;nnUNet_raw&#x27;], &#x27;Dataset551_LIDC&#x27;)
+    prepare_lidc(IMAGES_ROOT, LABELS_ROOT, NNUNET_DIR) # , max_id=1)
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>
