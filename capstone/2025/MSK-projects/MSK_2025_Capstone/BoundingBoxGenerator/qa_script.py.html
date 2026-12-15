@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MSK-projects · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="MSK-projects · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">MSK-projects</a> / <a href="../index.html">MSK_2025_Capstone</a> / <a href="index.html">BoundingBoxGenerator</a> / <span>qa_script.py</span></p>
+            <p class="archive-notice">Archived copy of <code>Yeshiva-University-CS/MSK-projects</code>, commit <code>f3105d0d7403</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">137 lines · 5.0 KB · <a href="qa_script.py">View raw file</a></p>
+            <pre class="code-view"><code>import sys
+import os
+import numpy as np
+import SimpleITK as sitk
+from PIL import Image
+from fpdf import FPDF
+import centroid
+import box_maker as box
+
+def process_image_and_mask_fixed_box(image, mask, box_size):
+    &quot;&quot;&quot;
+    Process the image and mask using a fixed bounding box size.
+    Returns the cropped image and mask.
+    &quot;&quot;&quot;
+    world_point = centroid.calculate_mask_center_physical_space(mask)
+    output_image, output_mask = box.make_bounding_box(image, mask, world_point, box_size)
+    return output_image, output_mask
+
+def extract_middle_slice(image):
+    &quot;&quot;&quot;
+    Extracts the middle slice from a 3D image along all three axes.
+    Returns three separate 2D slices.
+    &quot;&quot;&quot;
+    size = image.GetSize()
+
+    slice_x = sitk.GetArrayFromImage(image[size[0] // 2, :, :])  # Sagittal (X-axis)
+    slice_y = sitk.GetArrayFromImage(image[:, size[1] // 2, :])  # Coronal (Y-axis)
+    slice_z = sitk.GetArrayFromImage(image[:, :, size[2] // 2])  # Axial (Z-axis)
+
+    return slice_x, slice_y, slice_z  # Return as separate arrays
+
+def save_images_to_pdf(image_slices, mask_slices, output_pdf_path):
+    &quot;&quot;&quot;
+    Saves extracted 2D middle slices of images and masks into a single PDF.
+    Each page contains three image-mask pairs (one for each axis: X, Y, Z).
+    &quot;&quot;&quot;
+    pdf = FPDF()
+    
+    slice_labels = [&quot;Sagittal (X-Axis)&quot;, &quot;Coronal (Y-Axis)&quot;, &quot;Axial (Z-Axis)&quot;]
+
+    for img_slices, mask_slices in zip(image_slices, mask_slices):  
+        pdf.add_page()
+        pdf.set_font(&quot;Arial&quot;, size=12)
+
+        # Define fixed positions
+        x_start_img = 20  # Left margin for images
+        x_start_mask = 120  # Left margin for masks
+        y_start = 20  # Top margin
+        img_width = 80  # Fixed width for images
+        img_height = 80  # Fixed height for images
+        spacing = 90  # Spacing between rows
+
+        for i, (img_slice, mask_slice) in enumerate(zip(img_slices, mask_slices)):
+            if img_slice is None or mask_slice is None:
+                continue  
+
+            # Normalize image and mask for display
+            normalized_img_slice = ((img_slice - np.min(img_slice)) / (np.max(img_slice) - np.min(img_slice)) * 255).astype(np.uint8)
+            normalized_mask_slice = ((mask_slice - np.min(mask_slice)) / (np.max(mask_slice) - np.min(mask_slice)) * 255).astype(np.uint8)
+
+            img_pil = Image.fromarray(normalized_img_slice)  
+            mask_pil = Image.fromarray(normalized_mask_slice)  
+
+            img_filename = f&quot;temp_image_{i}.jpg&quot;
+            mask_filename = f&quot;temp_mask_{i}.jpg&quot;
+
+            img_pil.save(img_filename)
+            mask_pil.save(mask_filename)
+
+            # Compute correct y-position for each row
+            y_pos = y_start + (i * spacing)
+
+            # Add labels above each image
+            pdf.set_xy(x_start_img, y_pos - 10)  
+            pdf.cell(img_width, 10, f&quot;Image - {slice_labels[i]}&quot;, align=&quot;C&quot;)
+
+            pdf.set_xy(x_start_mask, y_pos - 10)
+            pdf.cell(img_width, 10, f&quot;Mask - {slice_labels[i]}&quot;, align=&quot;C&quot;)
+            
+            pdf.image(img_filename, x=x_start_img, y=y_pos, w=img_width, h=img_height)
+            pdf.image(mask_filename, x=x_start_mask, y=y_pos, w=img_width, h=img_height)
+            
+            os.remove(img_filename)
+            os.remove(mask_filename)
+
+    pdf.output(output_pdf_path)
+    print(f&quot;PDF saved at {output_pdf_path}&quot;)
+
+def generate_pdf_pipeline(image_dir, mask_dir, box_size, output_pdf_path):
+    &quot;&quot;&quot;
+    Pipeline to generate a fixed-size bounding box, extract middle slices, and save them to a PDF.
+    &quot;&quot;&quot;
+    image_filenames = sorted(os.listdir(image_dir))
+    mask_filenames = sorted(os.listdir(mask_dir))
+
+    image_slices = []
+    mask_slices = []
+
+    for img_filename, mask_filename in zip(image_filenames, mask_filenames):
+        img_path = os.path.join(image_dir, img_filename)
+        mask_path = os.path.join(mask_dir, mask_filename)
+
+        if not os.path.isfile(img_path) or not os.path.isfile(mask_path):
+            print(f&quot;Skipping {img_filename} or {mask_filename} (File missing).&quot;)
+            continue
+
+        image = sitk.ReadImage(img_path)
+        mask = sitk.ReadImage(mask_path)
+
+        if image is None or mask is None:
+            print(f&quot;Skipping {img_filename} or {mask_filename} (Could not load).&quot;)
+            continue
+
+        processed_image, processed_mask = process_image_and_mask_fixed_box(image, mask, box_size)
+
+        image_slices.append(extract_middle_slice(processed_image))
+        mask_slices.append(extract_middle_slice(processed_mask))
+
+    save_images_to_pdf(image_slices, mask_slices, output_pdf_path)
+
+
+def main():
+    &quot;&quot;&quot;
+    Main function for running the pipeline to generate a PDF.
+    &quot;&quot;&quot;
+    input_image_dir = sys.argv[1] if len(sys.argv) &gt; 1 else &quot;images&quot;
+    input_mask_dir = sys.argv[2] if len(sys.argv) &gt; 2 else &quot;masks&quot;
+    output_pdf_path = &quot;bounding_box_slices.pdf&quot;
+    box_size = 50  
+
+    print(f&quot;Generating bounding boxes and extracting middle slices (box size: {box_size})...&quot;)
+    generate_pdf_pipeline(input_image_dir, input_mask_dir, box_size, output_pdf_path)
+    print(&quot;PDF generation complete!&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

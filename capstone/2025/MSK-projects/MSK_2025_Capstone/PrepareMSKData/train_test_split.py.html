@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MSK-projects · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="MSK-projects · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">MSK-projects</a> / <a href="../index.html">MSK_2025_Capstone</a> / <a href="index.html">PrepareMSKData</a> / <span>train_test_split.py</span></p>
+            <p class="archive-notice">Archived copy of <code>Yeshiva-University-CS/MSK-projects</code>, commit <code>f3105d0d7403</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">64 lines · 3.2 KB · <a href="train_test_split.py">View raw file</a></p>
+            <pre class="code-view"><code>import os
+from sklearn import model_selection
+
+# This does a train-test split of either MSK tumors or ablation zones
+# It then moves them to the nnU-Net dataset that we assume already exists
+# Note that if the directory only contains some of the files (because they were separated when dealing with multiple tumors), the script will only split the files it sees and won&#x27;t throw an error
+# The assumption is that you will call it again in the other place where the files are found
+
+
+def split_data(empty_ids=None, is_ablation=True, max_id=89, test_size=0.3):
+    &quot;&quot;&quot;
+    Makes a train-test split of the data
+    :empty_ids: The set of IDs that should be ignored when splitting
+    :is_ablation: Deprecated. If empty_ids is None, gives tumor IDs if False and Ablations if True
+    :max_id: The biggest ID that is present
+    :test_size: If float, should be between 0.0 and 1.0 and represent the proportion of the dataset to include in the test split.
+        If int, represents the absolute number of test samples.
+        If None, it will be set to 0.25.
+    :return: Arrays train and test
+    &quot;&quot;&quot;
+    if empty_ids is None:
+        empty_ids = {89} if is_ablation else {33, 89, 28, 53, 71, 26, 46, 63, 29, 22, 20, 12, 60, 74, 21}
+    ids = [x for x in range(1, max_id + 1) if x not in empty_ids]
+    train, test = model_selection.train_test_split(ids, test_size=test_size, random_state=43)
+    print(f&#x27;Base sizes are train {len(train)} and test {len(test)}&#x27;)
+    return train, test
+
+
+def move_files(train, test, input_dir, output_dir, is_ablation):
+    image_type = &#x27;ablation&#x27; if is_ablation else &#x27;tumor&#x27;
+
+    train_moves = 0
+    for train_id in train:
+        # The easiest way is by calling glob from shell
+        # But, my train test split is in python
+        # This seemed like a good way of combining them
+        id_str = str(train_id).zfill(2)
+        if os.path.exists(os.path.join(input_dir, &#x27;labels&#x27;, f&#x27;{image_type}_0{id_str}.nrrd&#x27;)):
+            # If the file exists for the 0, then move all of them
+            os.system(f&#x27;cp {input_dir}/images/{image_type}_*{id_str}_0000.nrrd {output_dir}/imagesTr&#x27;)
+            os.system(f&#x27;cp {input_dir}/labels/{image_type}_*{id_str}.nrrd {output_dir}/labelsTr&#x27;)
+            train_moves += 1
+
+    print(f&#x27;Successfully moved {train_moves} ids&#x27;)
+
+    test_moves = 0
+    for test_id in test:
+        id_str = str(test_id).zfill(2)
+        if os.path.exists(os.path.join(input_dir, &#x27;labels&#x27;, f&#x27;{image_type}_0{id_str}.nrrd&#x27;)):
+            # If the file exists for the 0, then move all of them
+            os.system(f&#x27;cp {input_dir}/images/{image_type}_*{id_str}_0000.nrrd {output_dir}/imagesTs&#x27;)
+            os.system(f&#x27;cp {input_dir}/labels/{image_type}_*{id_str}.nrrd {output_dir}/labelsTs&#x27;)
+            test_moves += 1
+    print(f&#x27;Successfully moved {test_moves} ids&#x27;)
+
+
+if __name__ == &#x27;__main__&#x27;:
+    is_tumor = input(&quot;Type &#x27;y&#x27; if this is tumor, just hit enter for ablation: &quot;)
+    train_ids, test_ids = split_data(is_ablation=not is_tumor)
+    input_dir_in = input(&quot;Location of input files, like dup_results/tumors: &quot;)
+    output_dir_in = input(&quot;Location of dataset, like nnUNet_raw/Dataset: &quot;)
+    move_files(train_ids, test_ids, input_dir_in, output_dir_in, not is_tumor)
+    print(&quot;Reminder: You might have to call this script multiple times if they are split&quot;)
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

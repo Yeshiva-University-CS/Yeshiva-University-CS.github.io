@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MSK-projects · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="MSK-projects · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">MSK-projects</a> / <a href="../index.html">MSK_2025_Capstone</a> / <a href="index.html">NnunetScripts</a> / <span>inference_nnunet.py</span></p>
+            <p class="archive-notice">Archived copy of <code>Yeshiva-University-CS/MSK-projects</code>, commit <code>f3105d0d7403</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">102 lines · 4.9 KB · <a href="inference_nnunet.py">View raw file</a></p>
+            <pre class="code-view"><code>from nnunetv2.paths import nnUNet_results
+from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
+from nnunetv2.utilities.dataset_name_id_conversion import convert_id_to_dataset_name
+import os
+import nnunet_conversion
+
+# This script will not work until you set up the nnUNet paths
+# https://github.com/MIC-DKFZ/nnUNet/blob/master/documentation/setting_up_paths.md
+# Specifically, nnUNet_results
+# If you are doing it on a research server, set it to /data/REDACTED/nnunet_files/nnUNet_results
+
+
+def predict_files(input_names, output_names, model_number, gpu=0):
+    &quot;&quot;&quot;
+    :param input_names: A list of locations of the file you are passing in
+        Make sure that if the model expects a bounding box, the image is of a bounding box
+        The files must be the type expected by the model, .nrrd if on MSK data
+    :param output_names: A list of locations where the output should be created
+        The output files must include a directory in the filename (such as ./foo)
+        Because they call makedirs on it at some point
+        For this, the files must NOT end with .nrrd or the like, because nnU-Net adds the suffix automatically
+        So, if you ask for label_5.nrrd, you will end up with label_5.nrrd.nrrd
+    :param model_number: Which model you are using, by number
+        Note that the tumor numbers are 555 + the bounding box margin
+        While the ablation numbers are 557 + the margin
+        A margin of 0 means no bounding box
+    :param gpu: Which gpu you are running the script on
+    &quot;&quot;&quot;
+
+    if nnUNet_results is None:
+        raise RuntimeError(&quot;Environment variable nnUNet_results hasn&#x27;t been set. Read more here: &quot;
+                           &quot;https://github.com/MIC-DKFZ/nnUNet/blob/master/documentation/setting_up_paths.md&quot;)
+
+    os.environ[&quot;CUDA_VISIBLE_DEVICES&quot;] = str(gpu)
+
+    model_location = get_model_location(model_number)
+
+    predictor = nnUNetPredictor()
+    # noinspection PyTypeChecker
+    predictor.initialize_from_trained_model_folder(model_location, (0, 1, 2, 3, 4))
+    predictor.predict_from_files([[name] for name in input_names], output_names)
+
+    # For some reason, inference generates some extra files
+    # I&#x27;m deleting them before they confuse anyone
+    output_dir = os.path.dirname(output_names[0])
+    os.remove(os.path.join(output_dir, &#x27;dataset.json&#x27;))
+    os.remove(os.path.join(output_dir, &#x27;plans.json&#x27;))
+    os.remove(os.path.join(output_dir, &#x27;predict_from_raw_data_args.json&#x27;))
+
+
+def predict_preloaded_image(images, model_number, gpu=0):
+    &quot;&quot;&quot;
+    nnU-Net inference if you already have an image preloaded into SimpleITK
+    :param images: An iterable of SimpleITK images
+        If the model expects bounding boxes, these images must be bounding boxes
+    :param model_number: Which model you are using, by number
+        Note that the tumor numbers are 555 + the bounding box margin
+        While the ablation numbers are 557 + the margin
+        A margin of 0 means no bounding box
+    :param gpu: Which gpu you are running the script on
+    :return: A list of SimpleITK image segmentations, one per input image
+    &quot;&quot;&quot;
+    if nnUNet_results is None:
+        raise RuntimeError(&quot;Environment variable nnUNet_results hasn&#x27;t been set. Read more here: &quot;
+                           &quot;https://github.com/MIC-DKFZ/nnUNet/blob/master/documentation/setting_up_paths.md&quot;)
+
+    os.environ[&quot;CUDA_VISIBLE_DEVICES&quot;] = str(gpu)
+
+    model_location = get_model_location(model_number)
+
+    nnunet_images = (nnunet_conversion.simpleitk_to_nnunet(image) for image in images)
+    image_arrays = [image[0] for image in nnunet_images]
+    image_properties = [image[1] for image in nnunet_images]
+
+    predictor = nnUNetPredictor()
+    # noinspection PyTypeChecker
+    predictor.initialize_from_trained_model_folder(model_location, (0, 1, 2, 3, 4))
+    results = predictor.predict_from_list_of_npy_arrays(
+        image_or_list_of_images=image_arrays,
+        segs_from_prev_stage_or_list_of_segs_from_prev_stage=None,
+        properties_or_list_of_properties=image_properties,
+        truncated_ofname=None
+    )
+    # Note: I&#x27;m pretty sure, but not certain, that results only returns the numpy array, not the properties
+    # If something breaks, this is why
+    # Since I don&#x27;t currently have the access to test it
+    return [nnunet_conversion.nnunet_to_simpleitk(image, properties)
+            for image, properties in zip(results, image_properties)]
+
+
+def get_model_location(model_number):
+    dataset_name = convert_id_to_dataset_name(model_number)
+    return os.path.join(nnUNet_results, dataset_name, &#x27;nnUNetTrainer__nnUNetPlans__3d_fullres&#x27;)
+
+
+if __name__ == &quot;__main__&quot;:  # Demo
+    inputs = [
+        &#x27;/data/REDACTED/nnunet_files/nnUNet_raw/Dataset595_Tumor40/imagesTs/tumor_006_0000.nrrd&#x27;, 
+        &#x27;/data/REDACTED/nnunet_files/nnUNet_raw/Dataset595_Tumor40/imagesTs/tumor_007_0000.nrrd&#x27;]
+    outputs = [&#x27;./cool_file_6&#x27;, &#x27;./cool_file_7&#x27;]
+    model_num = 595
+    predict_files(inputs, outputs, model_num)
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

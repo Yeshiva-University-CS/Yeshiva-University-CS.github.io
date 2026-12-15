@@ -189,6 +189,125 @@
                 </div>
             </div>
 
+            <hr />
+
+            <p class="system-heading">AI Track</p>
+            <p class="system-intro">Data-science projects carried out with a faculty mentor, each built for a real organization&#x27;s data.</p>
+            <div id="hocr" class="team">
+                <h2>Hebrew OCR</h2>
+                <h3>C.S. Track: Artificial Intelligence</h3>
+                <h3>Members: Mayer Adelman, Dovid Gelbtuch, Tani Motechin, Raziel Siegman, Ezra Wildes</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Digit and letter recognition is well established for English, where datasets such as MNIST and EMNIST hold tens of thousands to hundreds of thousands of samples, but handwritten Hebrew has far less data and few tools. The Hebrew alphabet has 22 letters plus 5 final forms, with separate handwritten and printed scripts, and existing Hebrew OCR projects publish few results.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">The team trained letter classifiers on the Hebrew Handwritten Dataset (HHD), about 5,000 images in 26 classes, cleaning and normalizing the images (grayscale, contrast, noise removal) and generating extra data. A small convolutional network served as the baseline, with transfer learning from networks trained on MNIST and EMNIST to make up for the small dataset. For whole pages, the design used Tesseract to find character boxes, classified each character, and corrected the result with a dictionary. The model was served behind a website where users upload an image or draw a letter on a canvas, with a feedback button that stores corrections for future training, planned on AWS API Gateway, Lambda and S3.</p>
+                        <h4>AI Challenges</h4>
+                        <ul class="highlights">
+                            <li>Training on a small, imperfect dataset of about 5,000 images, which had to be checked by hand and supplemented with generated images.</li>
+                            <li>Reusing frozen convolutional layers from models trained on much larger English datasets.</li>
+                            <li>Segmenting a page into single characters, since OCR tools sometimes box whole words.</li>
+                            <li>Serving the model so that it scales and can be updated without downtime, with input validation on a public API.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for Hebrew OCR">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Python</li>
+                            <li>TensorFlow / Keras</li>
+                            <li>CNN</li>
+                            <li>Transfer learning</li>
+                            <li>Tesseract OCR</li>
+                            <li>Flask</li>
+                            <li>AWS Lambda</li>
+                            <li>AWS API Gateway</li>
+                            <li>Amazon S3</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <p class="panel-note">No code repository has been found for this project.</p>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            <div id="topic-tagger" class="team">
+                <h2>Torah Text Topic Tagger</h2>
+                <h3>C.S. Track: Artificial Intelligence</h3>
+                <h3>Members: Jake Silbiger, Nissim Cantor, David Lifschitz, Yair Caplan</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Sefaria is a free, open-source online library of Jewish texts with more than 300 million words. Its topic pages help readers find sources on a subject, but only about 130,000 texts carry topic labels across more than 10,000 topics, mostly taken from user-created source sheets and an existing encyclopedia. The labeling is far from complete, so many relevant sources never appear under the topics they discuss.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">The team framed tagging as multi-label classification, since one text can belong to many topics, and collected Hebrew and English texts, source sheets and existing labels through Sefaria&#x27;s API. The plan compared binary relevance (one classifier per topic) with classifier chains, which can capture correlations between topics, and text representations from Word2Vec, custom embeddings and BEREL, a BERT model for Rabbinic Hebrew. Simpler models such as logistic regression, Naive Bayes and nearest neighbours on top of the embeddings were used to keep thousands of topic classifiers tractable. Delivery was planned as a cloud-hosted model with a simple interface that shows suggested topics, with confidence levels, for a chosen text.</p>
+                        <h4>AI Challenges</h4>
+                        <ul class="highlights">
+                            <li>Incomplete labels: a text without a tag is not necessarily unrelated to that topic, so missing labels act as false negatives.</li>
+                            <li>Scaling to more than 10,000 topics with very uneven numbers of examples.</li>
+                            <li>Representing Hebrew and Aramaic Rabbinic text, for which general-purpose language models work poorly.</li>
+                            <li>Using Sefaria&#x27;s topic hierarchy and the links between sources and commentaries.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for Torah Text Topic Tagger">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Python</li>
+                            <li>Sefaria API</li>
+                            <li>scikit-learn</li>
+                            <li>Logistic regression</li>
+                            <li>Word2Vec</li>
+                            <li>BEREL</li>
+                            <li>Multi-label classification</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <p class="panel-note">No code repository has been found for this project.</p>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            <div id="match-lovers" class="team">
+                <h2>Match Lovers</h2>
+                <h3>C.S. Track: Artificial Intelligence</h3>
+                <h3>Members: Yitzy Richter, Daniel Zolty, Eitan Jeselsohn, Zachary Fish, Elie Shapiro</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Matchmakers (shadchanim) on Saw You At Sinai, a matchmaking service that spans several sites, suggest matches to singles by hand. No matchmaker can know everyone in the system, and biases can rule out good suggestions before anyone sees them.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">Using non-identifying profile fields, desired-spouse descriptions and historical match outcomes from the service&#x27;s sites, the team cleaned and joined the data, explored which factors relate to matches that singles agreed to, and built recommendation models: vector similarity between profiles and between past accepted matches, matrix factorization over pairs who agreed to go out, and content-based, collaborative and hybrid filtering. The goal was a tool in which a matchmaker enters a single and gets a ranked list of candidates, together with analysis that ties the model&#x27;s results back to factors people can understand.</p>
+                        <h4>AI Challenges</h4>
+                        <ul class="highlights">
+                            <li>Joining and cleaning years of data from many sites whose forms and fields differ, including imputing missing values.</li>
+                            <li>Defining success for a recommendation when the real outcome is a marriage.</li>
+                            <li>Respecting stated preferences that the data suggests people do not always follow, since ignoring a deal-breaker would drive users away.</li>
+                            <li>Working only with non-identifying data from a service that handles sensitive personal information.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for Match Lovers">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Python</li>
+                            <li>pandas</li>
+                            <li>Matrix factorization</li>
+                            <li>Collaborative filtering</li>
+                            <li>Vector similarity</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <p class="panel-note">No code repository has been found for this project.</p>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
         </div>
 
     </main>

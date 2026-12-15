@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MSK-projects · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="MSK-projects · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">MSK-projects</a> / <a href="../index.html">MSK_2025_Capstone</a> / <a href="index.html">Vista3DScripts</a> / <span>convert_vista3d_to_nnunet.py</span></p>
+            <p class="archive-notice">Archived copy of <code>Yeshiva-University-CS/MSK-projects</code>, commit <code>f3105d0d7403</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">79 lines · 2.9 KB · <a href="convert_vista3d_to_nnunet.py">View raw file</a></p>
+            <pre class="code-view"><code>import os
+import shutil
+import SimpleITK as sitk
+import numpy as np
+
+def load_and_process_nii_file(source_file):
+    try:
+        # Load the image
+        image = sitk.ReadImage(source_file)
+        array = sitk.GetArrayFromImage(image)
+        print(f&quot;Processing {source_file}&quot;)
+        print(f&quot;Image dimensions: {image.GetSize()}&quot;)
+        print(f&quot;Array shape: {array.shape}&quot;)
+        print(f&quot;Data type: {array.dtype}&quot;)
+
+        if np.isnan(array).any():
+            print(&quot;Warning: NaN values detected in the array&quot;)
+
+        unique_values = np.unique(array)
+        print(f&quot;Unique values: {unique_values}&quot;)
+
+        # Replace all 23&#x27;s with 1&#x27;s
+        array[array == 23] = 1
+
+        unique_values = np.unique(array)
+        print(f&quot;Unique values after transform: {unique_values}&quot;)
+        # Convert back to SimpleITK image
+        processed_image = sitk.GetImageFromArray(array)
+        processed_image.CopyInformation(image)
+
+        return processed_image
+    
+    except Exception as e:
+        print(f&quot;Error processing {source_file}: {e}&quot;)
+        return None
+
+# Original and &#x27;_array&#x27; directories
+source_dirs = [
+    &#x27;/home/REDACTED/Vista3D/VISTA/vista3d/models/prediction/0mm/&#x27;,
+    &#x27;/home/REDACTED/Vista3D/VISTA/vista3d/models/prediction/50mm/&#x27;,
+    &#x27;/home/REDACTED/Vista3D/VISTA/vista3d/models/prediction/100mm/&#x27;,
+    &#x27;/home/REDACTED/Vista3D/VISTA/vista3d/models/prediction/150mm/&#x27;,
+]
+
+# Corresponding destination directories
+destination_dirs = [
+    &#x27;/home/REDACTED/Vista3D/VISTA/results/point_click_0mm&#x27;,
+    &#x27;/home/REDACTED/Vista3D/VISTA/results/point_click_50mm&#x27;,
+    &#x27;/home/REDACTED/Vista3D/VISTA/results/point_click_100mm&#x27;,
+    &#x27;/home/REDACTED/Vista3D/VISTA/results/point_click_150mm&#x27;,
+]
+
+# Ensure all destination directories exist
+for dir in destination_dirs:
+    if not os.path.exists(dir):
+        os.makedirs(dir)
+
+# Loop through each source directory and corresponding destination directories
+for source_dir, dest_dir in zip(source_dirs, destination_dirs):
+    for root, dirs, files in os.walk(source_dir):
+        for filename in files:
+            # Check if the file ends with &#x27;_seg.nii.gz&#x27;
+            if filename.endswith(&#x27;_seg.nii.gz&#x27;):
+                # Get the full file path
+                source_file = os.path.join(root, filename)
+
+                # Construct the new filename by removing the &#x27;_seg&#x27; part
+                new_filename = filename.replace(&#x27;_0000_seg&#x27;, &#x27;&#x27;)
+
+                # Process the file
+                processed_image = load_and_process_nii_file(source_file)
+                if processed_image is not None:
+                    # Build the target path in the results directory
+                    target_file = os.path.join(dest_dir, new_filename)
+
+                    # Copy the processed file to the appropriate &#x27;results&#x27; directory
+                    sitk.WriteImage(processed_image, target_file)
+
+                    print(f&quot;Copied and processed: {filename} -&gt; {new_filename} in {dest_dir}&quot;)
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MSK-projects · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="MSK-projects · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">MSK-projects</a> / <a href="../index.html">MSK_2025_Capstone</a> / <a href="index.html">FineTune</a> / <span>finetune.ipynb</span></p>
+            <p class="archive-notice">Archived copy of <code>Yeshiva-University-CS/MSK-projects</code>, commit <code>f3105d0d7403</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">656 lines · 24.4 KB · <a href="finetune.ipynb">View raw file</a></p>
+            <pre class="code-view"><code>{
+ &quot;cells&quot;: [
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;!python -c \&quot;import monai\&quot; || pip install -q \&quot;monai-weekly[all]\&quot;\n&quot;,
+    &quot;!python -c \&quot;import matplotlib\&quot; || pip install -q matplotlib\n&quot;,
+    &quot;%matplotlib inline&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;import os\n&quot;,
+    &quot;os.environ[\&quot;CUDA_VISIBLE_DEVICES\&quot;] = \&quot;1\&quot;&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;from monai.utils import first, set_determinism\n&quot;,
+    &quot;from monai.transforms import (\n&quot;,
+    &quot;    EnsureChannelFirstd,\n&quot;,
+    &quot;    Compose,\n&quot;,
+    &quot;    CropForegroundd,\n&quot;,
+    &quot;    LoadImaged,\n&quot;,
+    &quot;    Orientationd,\n&quot;,
+    &quot;    RandCropByPosNegLabeld,\n&quot;,
+    &quot;    ResizeWithPadOrCropd,\n&quot;,
+    &quot;    ScaleIntensityRanged,\n&quot;,
+    &quot;    Spacingd,\n&quot;,
+    &quot;    Invertd,\n&quot;,
+    &quot;    LoadImage,\n&quot;,
+    &quot;)\n&quot;,
+    &quot;from monai.apps import download_url\n&quot;,
+    &quot;from monai.networks.nets import vista3d132\n&quot;,
+    &quot;from monai.apps.vista3d.sampler import sample_prompt_pairs\n&quot;,
+    &quot;from monai.apps.vista3d.transforms import Relabeld, VistaPostTransformd\n&quot;,
+    &quot;from monai.metrics import DiceMetric, compute_dice\n&quot;,
+    &quot;from monai.losses import DiceLoss\n&quot;,
+    &quot;from monai.inferers import sliding_window_inference\n&quot;,
+    &quot;from monai.data import DataLoader, Dataset, CacheDataset\n&quot;,
+    &quot;from monai.config import print_config\n&quot;,
+    &quot;from monai.apps import download_and_extract\n&quot;,
+    &quot;import torch\n&quot;,
+    &quot;import matplotlib.pyplot as plt\n&quot;,
+    &quot;import tempfile\n&quot;,
+    &quot;import shutil\n&quot;,
+    &quot;import os\n&quot;,
+    &quot;import glob\n&quot;,
+    &quot;\n&quot;,
+    &quot;print_config()&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;directory = os.environ.get(\&quot;/data/REDACTED\&quot;)\n&quot;,
+    &quot;if directory is not None:\n&quot;,
+    &quot;    os.makedirs(directory, exist_ok=True)\n&quot;,
+    &quot;root_dir = \&quot;/data/REDACTED\&quot;\n&quot;,
+    &quot;print(root_dir)&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;resource = \&quot;https://developer.download.nvidia.com/assets/Clara/monai/tutorials/model_zoo/model_vista3d.pt\&quot;\n&quot;,
+    &quot;if not os.path.exists(os.path.join(root_dir, \&quot;model.pt\&quot;)):\n&quot;,
+    &quot;    download_url(url=resource, filepath=os.path.join(root_dir, \&quot;model.pt\&quot;))\n&quot;,
+    &quot;if os.path.exists(os.path.join(root_dir, \&quot;model.pt\&quot;)):\n&quot;,
+    &quot;    print(\&quot;model downloaded successfully!\&quot;)&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;data_dir = \&quot;/data/REDACTED/nnunet_files/nnUNet_raw/Dataset555_Tumor\&quot;\n&quot;,
+    &quot;train_images = sorted(glob.glob(os.path.join(data_dir, \&quot;imagesTr\&quot;, \&quot;*.nrrd\&quot;)))\n&quot;,
+    &quot;train_labels = sorted(glob.glob(os.path.join(data_dir, \&quot;labelsTr\&quot;, \&quot;*.nrrd\&quot;)))\n&quot;,
+    &quot;data_dicts = [{\&quot;image\&quot;: image_name, \&quot;label\&quot;: label_name} for image_name, label_name in zip(train_images, train_labels)]\n&quot;,
+    &quot;train_files, val_files = data_dicts[:-9], data_dicts[-9:]&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;set_determinism(seed=0)&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;# In this case, user need to map the index in the original dataset label into the global class mapping defined in label_dict.\n&quot;,
+    &quot;# \&quot;1\&quot; represents spleen in original label, while \&quot;3\&quot; represents spleen as defined by label_dict. If the target organ is not\n&quot;,
+    &quot;# found in label_dict, user can use any value smaller than 512 (recommend using &lt; 255 since Relabeld transform use torch.unit8).\n&quot;,
+    &quot;# Relabeld transform will map \&quot;1\&quot; to \&quot;3\&quot; in the groundtruth label. if \&quot;2\&quot; is liver in this dataset (\&quot;1\&quot; in label_dict, the mapping is [[1,3],[2,1]]\n&quot;,
+    &quot;label_mappings = {\&quot;default\&quot;: [[1, 23]]}\n&quot;,
+    &quot;# label_set represents the class indexes after Relabeld that will be included during training. For finetuning, 0 can be included but not necessary.\n&quot;,
+    &quot;label_set = [0, 23]\n&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;train_transforms = Compose(\n&quot;,
+    &quot;    [\n&quot;,
+    &quot;        LoadImaged(keys=[\&quot;image\&quot;, \&quot;label\&quot;]),\n&quot;,
+    &quot;        EnsureChannelFirstd(keys=[\&quot;image\&quot;, \&quot;label\&quot;]),\n&quot;,
+    &quot;        ScaleIntensityRanged(\n&quot;,
+    &quot;            keys=[\&quot;image\&quot;],\n&quot;,
+    &quot;            a_min=-1000,\n&quot;,
+    &quot;            a_max=1000,\n&quot;,
+    &quot;            b_min=0.0,\n&quot;,
+    &quot;            b_max=1.0,\n&quot;,
+    &quot;            clip=True,\n&quot;,
+    &quot;        ),\n&quot;,
+    &quot;        Orientationd(keys=[\&quot;image\&quot;, \&quot;label\&quot;], axcodes=\&quot;RAS\&quot;),\n&quot;,
+    &quot;        Spacingd(keys=[\&quot;image\&quot;, \&quot;label\&quot;], pixdim=(1.5, 1.5, 1.5), mode=(\&quot;bilinear\&quot;, \&quot;nearest\&quot;)),\n&quot;,
+    &quot;        ResizeWithPadOrCropd(keys=[\&quot;image\&quot;, \&quot;label\&quot;], spatial_size=(64, 64, 64)),\n&quot;,
+    &quot;        # RandCropByPosNegLabeld(\n&quot;,
+    &quot;        #     keys=[\&quot;image\&quot;, \&quot;label\&quot;],\n&quot;,
+    &quot;        #     label_key=\&quot;label\&quot;,\n&quot;,
+    &quot;        #     spatial_size=(32, 32, 32),\n&quot;,
+    &quot;        #     pos=1,\n&quot;,
+    &quot;        #     neg=1,\n&quot;,
+    &quot;        #     num_samples=2,\n&quot;,
+    &quot;        #     image_key=\&quot;image\&quot;,\n&quot;,
+    &quot;        #     image_threshold=0,\n&quot;,
+    &quot;        #     allow_smaller=True\n&quot;,
+    &quot;        # ),\n&quot;,
+    &quot;        Relabeld(keys=\&quot;label\&quot;, label_mappings=label_mappings, dtype=torch.uint8),\n&quot;,
+    &quot;        # user can also add other random transforms\n&quot;,
+    &quot;        # RandAffined(\n&quot;,
+    &quot;        #     keys=[&#x27;image&#x27;, &#x27;label&#x27;],\n&quot;,
+    &quot;        #     mode=(&#x27;bilinear&#x27;, &#x27;nearest&#x27;),\n&quot;,
+    &quot;        #     prob=1.0, spatial_size=(96, 96, 96),\n&quot;,
+    &quot;        #     rotate_range=(0, 0, np.pi/15),\n&quot;,
+    &quot;        #     scale_range=(0.1, 0.1, 0.1)),\n&quot;,
+    &quot;    ]\n&quot;,
+    &quot;)\n&quot;,
+    &quot;val_transforms = Compose(\n&quot;,
+    &quot;    [\n&quot;,
+    &quot;        LoadImaged(keys=[\&quot;image\&quot;, \&quot;label\&quot;]),\n&quot;,
+    &quot;        EnsureChannelFirstd(keys=[\&quot;image\&quot;, \&quot;label\&quot;]),\n&quot;,
+    &quot;        ScaleIntensityRanged(\n&quot;,
+    &quot;            keys=[\&quot;image\&quot;],\n&quot;,
+    &quot;            a_min=-1000,\n&quot;,
+    &quot;            a_max=1000,\n&quot;,
+    &quot;            b_min=0.0,\n&quot;,
+    &quot;            b_max=1.0,\n&quot;,
+    &quot;            clip=True,\n&quot;,
+    &quot;        ),\n&quot;,
+    &quot;        Orientationd(keys=[\&quot;image\&quot;, \&quot;label\&quot;], axcodes=\&quot;RAS\&quot;),\n&quot;,
+    &quot;        Spacingd(keys=[\&quot;image\&quot;, \&quot;label\&quot;], pixdim=(1.5, 1.5, 1.5), mode=(\&quot;bilinear\&quot;, \&quot;nearest\&quot;)),\n&quot;,
+    &quot;        Relabeld(keys=\&quot;label\&quot;, label_mappings=label_mappings, dtype=torch.uint8),\n&quot;,
+    &quot;    ]\n&quot;,
+    &quot;)&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;check_ds = Dataset(data=val_files, transform=val_transforms)\n&quot;,
+    &quot;check_loader = DataLoader(check_ds, batch_size=1)\n&quot;,
+    &quot;check_data = first(check_loader)\n&quot;,
+    &quot;image, label = (check_data[\&quot;image\&quot;][0][0], check_data[\&quot;label\&quot;][0][0])\n&quot;,
+    &quot;print(f\&quot;image shape: {image.shape}, label shape: {label.shape}\&quot;)&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;plt.figure(\&quot;check\&quot;, (12, 6))\n&quot;,
+    &quot;plt.subplot(1, 2, 1)\n&quot;,
+    &quot;plt.title(\&quot;image\&quot;)\n&quot;,
+    &quot;plt.imshow(image[:, :, 16], cmap=\&quot;gray\&quot;)\n&quot;,
+    &quot;plt.subplot(1, 2, 2)\n&quot;,
+    &quot;plt.title(\&quot;label\&quot;)\n&quot;,
+    &quot;plt.imshow(label[:, :, 16])\n&quot;,
+    &quot;plt.show()&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;\n&quot;,
+    &quot;train_ds = CacheDataset(data=train_files, transform=train_transforms, cache_rate=1.0, num_workers=4)\n&quot;,
+    &quot;# train_ds = Dataset(data=train_files, transform=train_transforms)\n&quot;,
+    &quot;\n&quot;,
+    &quot;# use batch_size=1 to load images and use RandCropByPosNegLabeld. only support batch size 1\n&quot;,
+    &quot;# to generate 2 x 4 images for network training\n&quot;,
+    &quot;train_loader = DataLoader(train_ds, batch_size=1, shuffle=True, num_workers=4)\n&quot;,
+    &quot;\n&quot;,
+    &quot;val_ds = CacheDataset(data=val_files, transform=val_transforms, cache_rate=1.0, num_workers=4)\n&quot;,
+    &quot;# val_ds = Dataset(data=val_files, transform=val_transforms)\n&quot;,
+    &quot;val_loader = DataLoader(val_ds, batch_size=1, num_workers=4)&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;# standard PyTorch program style: create UNet, DiceLoss and Adam optimizer\n&quot;,
+    &quot;device = torch.device(\&quot;cuda:0\&quot;)\n&quot;,
+    &quot;model = vista3d132(encoder_embed_dim=48, in_channels=1).to(device)\n&quot;,
+    &quot;model.load_state_dict(torch.load(os.path.join(root_dir, \&quot;model.pt\&quot;), weights_only=True))\n&quot;,
+    &quot;loss_function = DiceLoss(to_onehot_y=False, sigmoid=True)\n&quot;,
+    &quot;optimizer = torch.optim.Adam(model.parameters(), 1e-5)\n&quot;,
+    &quot;dice_metric = DiceMetric(include_background=False, reduction=\&quot;mean\&quot;)&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;# In this setting, we only finetune automatic training.\n&quot;,
+    &quot;# maximum sampled points in each iteration\n&quot;,
+    &quot;max_point = 5\n&quot;,
+    &quot;# maximum sampled class prompt in each iteration\n&quot;,
+    &quot;max_prompt = 32\n&quot;,
+    &quot;# maximum sampled background class in each iteration\n&quot;,
+    &quot;max_backprompt = 4\n&quot;,
+    &quot;# maximum sampled foreground class in each iteration. None means use all.\n&quot;,
+    &quot;max_foreprompt = None\n&quot;,
+    &quot;# randomly remove class prompt\n&quot;,
+    &quot;drop_label_prob = 0.2\n&quot;,
+    &quot;# randomly remove points\n&quot;,
+    &quot;drop_point_prob = 0.2&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;max_epochs = 5\n&quot;,
+    &quot;val_interval = 1\n&quot;,
+    &quot;best_metric = -1\n&quot;,
+    &quot;best_metric_epoch = -1\n&quot;,
+    &quot;epoch_loss_values = []\n&quot;,
+    &quot;metric_values = []\n&quot;,
+    &quot;\n&quot;,
+    &quot;for epoch in range(max_epochs):\n&quot;,
+    &quot;    print(\&quot;-\&quot; * 10)\n&quot;,
+    &quot;    print(f\&quot;epoch {epoch + 1}/{max_epochs}\&quot;)\n&quot;,
+    &quot;    model.train()\n&quot;,
+    &quot;    epoch_loss = 0\n&quot;,
+    &quot;    step = 0\n&quot;,
+    &quot;    for batch_data in train_loader:\n&quot;,
+    &quot;        step += 1\n&quot;,
+    &quot;        inputs_all, labels_all = (\n&quot;,
+    &quot;            batch_data[\&quot;image\&quot;].to(device),\n&quot;,
+    &quot;            batch_data[\&quot;label\&quot;].to(device),\n&quot;,
+    &quot;        )\n&quot;,
+    &quot;        loss_batch = 0.0\n&quot;,
+    &quot;        for i in range(labels_all.shape[0]):\n&quot;,
+    &quot;            try:\n&quot;,
+    &quot;                # Current vista training only support batch size 1.\n&quot;,
+    &quot;                inputs = inputs_all[[i]]\n&quot;,
+    &quot;                labels = labels_all[[i]]\n&quot;,
+    &quot;                label_prompt, point, point_label, prompt_class = sample_prompt_pairs(\n&quot;,
+    &quot;                    labels,\n&quot;,
+    &quot;                    label_set,\n&quot;,
+    &quot;                    max_point=max_point,\n&quot;,
+    &quot;                    max_prompt=max_prompt,\n&quot;,
+    &quot;                    max_backprompt=max_backprompt,\n&quot;,
+    &quot;                    max_foreprompt=max_foreprompt,\n&quot;,
+    &quot;                    drop_label_prob=drop_label_prob,\n&quot;,
+    &quot;                    drop_point_prob=drop_point_prob,\n&quot;,
+    &quot;                )\n&quot;,
+    &quot;                if prompt_class is None:\n&quot;,
+    &quot;                    continue\n&quot;,
+    &quot;                optimizer.zero_grad()\n&quot;,
+    &quot;                outputs = model(\n&quot;,
+    &quot;                    input_images=inputs, point_coords=point, point_labels=point_label, class_vector=label_prompt\n&quot;,
+    &quot;                )\n&quot;,
+    &quot;                loss, loss_n = torch.tensor(0.0, device=device), torch.tensor(0.0, device=device)\n&quot;,
+    &quot;                for id in range(len(prompt_class)):\n&quot;,
+    &quot;                    loss += loss_function(outputs[[id]].float(), labels == prompt_class[id])\n&quot;,
+    &quot;                    loss_n += 1.0\n&quot;,
+    &quot;                loss /= max(loss_n, 1.0)\n&quot;,
+    &quot;                loss.backward()\n&quot;,
+    &quot;                optimizer.step()\n&quot;,
+    &quot;                loss_batch += loss.item()\n&quot;,
+    &quot;            except ValueError as e:\n&quot;,
+    &quot;                print(f\&quot;Skipping sample {i} due to error {str(e)}\&quot;)\n&quot;,
+    &quot;                continue\n&quot;,
+    &quot;        epoch_loss += loss_batch / labels_all.shape[0]\n&quot;,
+    &quot;        print(\n&quot;,
+    &quot;            f\&quot;{step}/{len(train_ds) // train_loader.batch_size}, \&quot; f\&quot;train_loss: {loss_batch/labels_all.shape[0]:.4f}\&quot;\n&quot;,
+    &quot;        )\n&quot;,
+    &quot;    epoch_loss /= step\n&quot;,
+    &quot;    epoch_loss_values.append(epoch_loss)\n&quot;,
+    &quot;    print(f\&quot;epoch {epoch + 1} average loss: {epoch_loss:.4f}\&quot;)\n&quot;,
+    &quot;    if (epoch + 1) % val_interval == 0:\n&quot;,
+    &quot;        model.eval()\n&quot;,
+    &quot;        dice_metric = []\n&quot;,
+    &quot;        roi_size = (64, 64, 64)\n&quot;,
+    &quot;        sw_batch_size = 1\n&quot;,
+    &quot;        with torch.no_grad():\n&quot;,
+    &quot;            for val_data in val_loader:\n&quot;,
+    &quot;                val_outputs = sliding_window_inference(\n&quot;,
+    &quot;                    val_data[\&quot;image\&quot;].to(device),\n&quot;,
+    &quot;                    roi_size,\n&quot;,
+    &quot;                    sw_batch_size,\n&quot;,
+    &quot;                    model,\n&quot;,
+    &quot;                    transpose=True,\n&quot;,
+    &quot;                    class_vector=torch.tensor(label_set[1:], device=device),\n&quot;,
+    &quot;                )\n&quot;,
+    &quot;                # VistaPostTransformd requires \&quot;0\&quot; to be excluded from label_prompt\n&quot;,
+    &quot;                val_outputs = VistaPostTransformd(keys=\&quot;pred\&quot;)(\n&quot;,
+    &quot;                    {\&quot;pred\&quot;: val_outputs[0], \&quot;label_prompt\&quot;: torch.tensor(label_set[1:], device=device)}\n&quot;,
+    &quot;                )[\&quot;pred\&quot;]\n&quot;,
+    &quot;                _dice_metric = []\n&quot;,
+    &quot;                # Must loop to calculate dice for incontinuous class indexes. 0 is excluded.\n&quot;,
+    &quot;                for i in label_set[1:]:\n&quot;,
+    &quot;                    _dice_metric.append(\n&quot;,
+    &quot;                        compute_dice(\n&quot;,
+    &quot;                            y_pred=val_outputs.unsqueeze(0) == i,\n&quot;,
+    &quot;                            y=val_data[\&quot;label\&quot;].to(device) == i,\n&quot;,
+    &quot;                            include_background=False,\n&quot;,
+    &quot;                        )\n&quot;,
+    &quot;                    )\n&quot;,
+    &quot;                dice_metric.append(_dice_metric)\n&quot;,
+    &quot;            metric = torch.nanmean(torch.tensor(dice_metric))\n&quot;,
+    &quot;            metric_values.append(metric)\n&quot;,
+    &quot;            if metric &gt; best_metric:\n&quot;,
+    &quot;                best_metric = metric\n&quot;,
+    &quot;                best_metric_epoch = epoch + 1\n&quot;,
+    &quot;                torch.save(model.state_dict(), os.path.join(root_dir, \&quot;best_metric_model.pth\&quot;))\n&quot;,
+    &quot;                print(\&quot;saved new best metric model\&quot;)\n&quot;,
+    &quot;            print(\n&quot;,
+    &quot;                f\&quot;current epoch: {epoch + 1} current mean dice: {metric:.4f}\&quot;\n&quot;,
+    &quot;                f\&quot;\\nbest mean dice: {best_metric:.4f} \&quot;\n&quot;,
+    &quot;                f\&quot;at epoch: {best_metric_epoch}\&quot;\n&quot;,
+    &quot;            )&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;print(f\&quot;train completed, best_metric: {best_metric:.4f} \&quot; f\&quot;at epoch: {best_metric_epoch}\&quot;)\n&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;# this behavior is due to overfitting. VISTA3D has already been well trained on spleen09 dataset.\n&quot;,
+    &quot;plt.figure(\&quot;train\&quot;, (12, 6))\n&quot;,
+    &quot;plt.subplot(1, 2, 1)\n&quot;,
+    &quot;plt.title(\&quot;Epoch Average Loss\&quot;)\n&quot;,
+    &quot;x = [i + 1 for i in range(len(epoch_loss_values))]\n&quot;,
+    &quot;y = epoch_loss_values\n&quot;,
+    &quot;plt.xlabel(\&quot;epoch\&quot;)\n&quot;,
+    &quot;plt.plot(x, y)\n&quot;,
+    &quot;plt.subplot(1, 2, 2)\n&quot;,
+    &quot;plt.title(\&quot;Val Mean Dice\&quot;)\n&quot;,
+    &quot;x = [val_interval * (i + 1) for i in range(len(metric_values))]\n&quot;,
+    &quot;y = metric_values\n&quot;,
+    &quot;plt.xlabel(\&quot;epoch\&quot;)\n&quot;,
+    &quot;plt.plot(x, y)\n&quot;,
+    &quot;plt.show()&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;model.load_state_dict(torch.load(os.path.join(root_dir, \&quot;best_metric_model.pth\&quot;), weights_only=True))\n&quot;,
+    &quot;model.eval()\n&quot;,
+    &quot;with torch.no_grad():\n&quot;,
+    &quot;    for i, val_data in enumerate(val_loader):\n&quot;,
+    &quot;        roi_size = (96, 96, 96)\n&quot;,
+    &quot;        sw_batch_size = 2\n&quot;,
+    &quot;        # when performing inference, 0 should be excluded from label prompt.\n&quot;,
+    &quot;        val_outputs = sliding_window_inference(\n&quot;,
+    &quot;            val_data[\&quot;image\&quot;].to(device),\n&quot;,
+    &quot;            roi_size,\n&quot;,
+    &quot;            sw_batch_size,\n&quot;,
+    &quot;            model,\n&quot;,
+    &quot;            transpose=True,\n&quot;,
+    &quot;            class_vector=torch.tensor(label_set[1:], device=device),\n&quot;,
+    &quot;        )\n&quot;,
+    &quot;        val_outputs = VistaPostTransformd(keys=\&quot;pred\&quot;)(\n&quot;,
+    &quot;            {\&quot;pred\&quot;: val_outputs, \&quot;label_prompt\&quot;: torch.tensor(label_set[1:], device=device)}\n&quot;,
+    &quot;        )[\&quot;pred\&quot;]\n&quot;,
+    &quot;        # plot the slice [:, :, 80]\n&quot;,
+    &quot;        plt.figure(\&quot;check\&quot;, (18, 6))\n&quot;,
+    &quot;        plt.subplot(1, 3, 1)\n&quot;,
+    &quot;        plt.title(f\&quot;image {i}\&quot;)\n&quot;,
+    &quot;        plt.imshow(val_data[\&quot;image\&quot;][0, 0, :, :, 80], cmap=\&quot;gray\&quot;)\n&quot;,
+    &quot;        plt.subplot(1, 3, 2)\n&quot;,
+    &quot;        plt.title(f\&quot;label {i}\&quot;)\n&quot;,
+    &quot;        plt.imshow(val_data[\&quot;label\&quot;][0, 0, :, :, 80])\n&quot;,
+    &quot;        plt.subplot(1, 3, 3)\n&quot;,
+    &quot;        plt.title(f\&quot;output {i}\&quot;)\n&quot;,
+    &quot;        plt.imshow(val_outputs.detach().cpu()[0, 0, :, :, 80])\n&quot;,
+    &quot;        plt.show()\n&quot;,
+    &quot;        if i == 2:\n&quot;,
+    &quot;            break&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;val_org_transforms = Compose(\n&quot;,
+    &quot;    [\n&quot;,
+    &quot;        LoadImaged(keys=[\&quot;image\&quot;, \&quot;label\&quot;]),\n&quot;,
+    &quot;        EnsureChannelFirstd(keys=[\&quot;image\&quot;, \&quot;label\&quot;]),\n&quot;,
+    &quot;        Orientationd(keys=[\&quot;image\&quot;], axcodes=\&quot;RAS\&quot;),\n&quot;,
+    &quot;        Spacingd(keys=[\&quot;image\&quot;], pixdim=(1.5, 1.5, 1.5), mode=\&quot;bilinear\&quot;),\n&quot;,
+    &quot;        ScaleIntensityRanged(\n&quot;,
+    &quot;            keys=[\&quot;image\&quot;],\n&quot;,
+    &quot;            a_min=-1000,\n&quot;,
+    &quot;            a_max=1000,\n&quot;,
+    &quot;            b_min=0.0,\n&quot;,
+    &quot;            b_max=1.0,\n&quot;,
+    &quot;            clip=True,\n&quot;,
+    &quot;        ),\n&quot;,
+    &quot;        CropForegroundd(keys=[\&quot;image\&quot;], source_key=\&quot;image\&quot;),\n&quot;,
+    &quot;        Relabeld(keys=\&quot;label\&quot;, label_mappings=label_mappings, dtype=torch.uint8),\n&quot;,
+    &quot;    ]\n&quot;,
+    &quot;)\n&quot;,
+    &quot;\n&quot;,
+    &quot;val_org_ds = Dataset(data=val_files, transform=val_org_transforms)\n&quot;,
+    &quot;# only supports batch_size = 1\n&quot;,
+    &quot;val_org_loader = DataLoader(val_org_ds, batch_size=1, num_workers=4)\n&quot;,
+    &quot;\n&quot;,
+    &quot;post_transforms = Invertd(\n&quot;,
+    &quot;    keys=\&quot;pred\&quot;,\n&quot;,
+    &quot;    transform=val_org_transforms,\n&quot;,
+    &quot;    orig_keys=\&quot;image\&quot;,\n&quot;,
+    &quot;    meta_keys=\&quot;pred_meta_dict\&quot;,\n&quot;,
+    &quot;    orig_meta_keys=\&quot;image_meta_dict\&quot;,\n&quot;,
+    &quot;    meta_key_postfix=\&quot;meta_dict\&quot;,\n&quot;,
+    &quot;    nearest_interp=False,\n&quot;,
+    &quot;    to_tensor=True,\n&quot;,
+    &quot;    device=\&quot;cpu\&quot;,\n&quot;,
+    &quot;)&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;model.load_state_dict(torch.load(os.path.join(root_dir, \&quot;best_metric_model.pth\&quot;), weights_only=True))\n&quot;,
+    &quot;model.eval()\n&quot;,
+    &quot;roi_size = (96, 96, 96)\n&quot;,
+    &quot;sw_batch_size = 2\n&quot;,
+    &quot;dice_metric = []\n&quot;,
+    &quot;with torch.no_grad():\n&quot;,
+    &quot;    for val_data in val_org_loader:\n&quot;,
+    &quot;        val_inputs = val_data[\&quot;image\&quot;].to(device)\n&quot;,
+    &quot;        val_outputs = None\n&quot;,
+    &quot;        val_outputs = sliding_window_inference(\n&quot;,
+    &quot;            val_inputs,\n&quot;,
+    &quot;            roi_size,\n&quot;,
+    &quot;            sw_batch_size,\n&quot;,
+    &quot;            model,\n&quot;,
+    &quot;            transpose=True,\n&quot;,
+    &quot;            class_vector=torch.tensor(label_set[1:], device=device),\n&quot;,
+    &quot;        )\n&quot;,
+    &quot;        val_outputs = VistaPostTransformd(keys=\&quot;pred\&quot;)(\n&quot;,
+    &quot;            {\&quot;pred\&quot;: val_outputs, \&quot;label_prompt\&quot;: torch.tensor(label_set[1:], device=device)}\n&quot;,
+    &quot;        )[\&quot;pred\&quot;]\n&quot;,
+    &quot;        # post transform require input of [C, H, W, D], batch dimension needs to be removed.\n&quot;,
+    &quot;        val_outputs = post_transforms({\&quot;image\&quot;: val_data[\&quot;image\&quot;][0], \&quot;pred\&quot;: val_outputs[0]})[\&quot;pred\&quot;]\n&quot;,
+    &quot;        # compute metric for current iteration\n&quot;,
+    &quot;        _dice_metric = []\n&quot;,
+    &quot;        # Must loop to calculate dice for incontinuous class indexes.\n&quot;,
+    &quot;        for i in label_set[1:]:\n&quot;,
+    &quot;            _dice_metric.append(\n&quot;,
+    &quot;                compute_dice(\n&quot;,
+    &quot;                    y_pred=val_outputs.unsqueeze(0).to(device) == i,\n&quot;,
+    &quot;                    y=val_data[\&quot;label\&quot;].to(device) == i,\n&quot;,
+    &quot;                    include_background=False,\n&quot;,
+    &quot;                )\n&quot;,
+    &quot;            )\n&quot;,
+    &quot;        dice_metric.append(_dice_metric)\n&quot;,
+    &quot;        print(dice_metric[-1])\n&quot;,
+    &quot;    metric_org = torch.nanmean(torch.tensor(dice_metric))\n&quot;,
+    &quot;print(\&quot;Metric on original image spacing: \&quot;, metric_org)&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;test_images = sorted(glob.glob(os.path.join(data_dir, \&quot;imagesTs\&quot;, \&quot;*.nrrd\&quot;)))\n&quot;,
+    &quot;\n&quot;,
+    &quot;test_data = [{\&quot;image\&quot;: image} for image in test_images]\n&quot;,
+    &quot;\n&quot;,
+    &quot;\n&quot;,
+    &quot;test_org_transforms = Compose(\n&quot;,
+    &quot;    [\n&quot;,
+    &quot;        LoadImaged(keys=\&quot;image\&quot;),\n&quot;,
+    &quot;        EnsureChannelFirstd(keys=\&quot;image\&quot;),\n&quot;,
+    &quot;        Orientationd(keys=[\&quot;image\&quot;], axcodes=\&quot;RAS\&quot;),\n&quot;,
+    &quot;        Spacingd(keys=[\&quot;image\&quot;], pixdim=(1.5, 1.5, 1.5), mode=\&quot;bilinear\&quot;),\n&quot;,
+    &quot;        ScaleIntensityRanged(\n&quot;,
+    &quot;            keys=[\&quot;image\&quot;],\n&quot;,
+    &quot;            a_min=-57,\n&quot;,
+    &quot;            a_max=164,\n&quot;,
+    &quot;            b_min=0.0,\n&quot;,
+    &quot;            b_max=1.0,\n&quot;,
+    &quot;            clip=True,\n&quot;,
+    &quot;        ),\n&quot;,
+    &quot;        CropForegroundd(keys=[\&quot;image\&quot;], source_key=\&quot;image\&quot;),\n&quot;,
+    &quot;    ]\n&quot;,
+    &quot;)\n&quot;,
+    &quot;\n&quot;,
+    &quot;test_org_ds = Dataset(data=test_data, transform=test_org_transforms)\n&quot;,
+    &quot;\n&quot;,
+    &quot;test_org_loader = DataLoader(test_org_ds, batch_size=1, num_workers=4)\n&quot;,
+    &quot;\n&quot;,
+    &quot;post_transforms = Compose(\n&quot;,
+    &quot;    Invertd(\n&quot;,
+    &quot;        keys=\&quot;pred\&quot;,\n&quot;,
+    &quot;        transform=test_org_transforms,\n&quot;,
+    &quot;        orig_keys=\&quot;image\&quot;,\n&quot;,
+    &quot;        meta_keys=\&quot;pred_meta_dict\&quot;,\n&quot;,
+    &quot;        orig_meta_keys=\&quot;image_meta_dict\&quot;,\n&quot;,
+    &quot;        meta_key_postfix=\&quot;meta_dict\&quot;,\n&quot;,
+    &quot;        nearest_interp=False,\n&quot;,
+    &quot;        to_tensor=True,\n&quot;,
+    &quot;    )\n&quot;,
+    &quot;)&quot;
+   ]
+  },
+  {
+   &quot;cell_type&quot;: &quot;code&quot;,
+   &quot;execution_count&quot;: null,
+   &quot;metadata&quot;: {},
+   &quot;outputs&quot;: [],
+   &quot;source&quot;: [
+    &quot;import numpy as np\n&quot;,
+    &quot;\n&quot;,
+    &quot;# Visualize the results.\n&quot;,
+    &quot;model.load_state_dict(torch.load(os.path.join(root_dir, \&quot;model.pt\&quot;), weights_only=True))\n&quot;,
+    &quot;model.eval()\n&quot;,
+    &quot;loader = LoadImage()\n&quot;,
+    &quot;roi_size = (96, 96, 96)\n&quot;,
+    &quot;sw_batch_size = 2\n&quot;,
+    &quot;i = 0\n&quot;,
+    &quot;with torch.no_grad():\n&quot;,
+    &quot;    for test_data in test_org_loader:\n&quot;,
+    &quot;        # only plot 2 examples.\n&quot;,
+    &quot;        if i &gt; 1:\n&quot;,
+    &quot;            break\n&quot;,
+    &quot;        i += 1\n&quot;,
+    &quot;        test_outputs = sliding_window_inference(\n&quot;,
+    &quot;            test_data[\&quot;image\&quot;].to(device),\n&quot;,
+    &quot;            roi_size,\n&quot;,
+    &quot;            sw_batch_size,\n&quot;,
+    &quot;            model,\n&quot;,
+    &quot;            transpose=True,\n&quot;,
+    &quot;            class_vector=torch.tensor(label_set[1:], device=device),\n&quot;,
+    &quot;        )\n&quot;,
+    &quot;        test_outputs = VistaPostTransformd(keys=\&quot;pred\&quot;)(\n&quot;,
+    &quot;            {\&quot;pred\&quot;: test_outputs, \&quot;label_prompt\&quot;: torch.tensor(label_set[1:], device=device)}\n&quot;,
+    &quot;        )[\&quot;pred\&quot;]\n&quot;,
+    &quot;        test_outputs = post_transforms({\&quot;image\&quot;: test_data[\&quot;image\&quot;][0], \&quot;pred\&quot;: test_outputs[0]})[\&quot;pred\&quot;]\n&quot;,
+    &quot;\n&quot;,
+    &quot;        original_image = loader(test_outputs[0].meta[\&quot;filename_or_obj\&quot;])\n&quot;,
+    &quot;        pred_img = test_outputs[0].detach().cpu().numpy().astype(np.uint8)\n&quot;,
+    &quot;\n&quot;,
+    &quot;        plt.figure(\&quot;check\&quot;, (18, 6))\n&quot;,
+    &quot;        plt.subplot(1, 2, 1)\n&quot;,
+    &quot;        plt.imshow(original_image[:, :, 20], cmap=\&quot;gray\&quot;)\n&quot;,
+    &quot;        plt.subplot(1, 2, 2)\n&quot;,
+    &quot;        plt.imshow(pred_img[:, :, 20])\n&quot;,
+    &quot;        plt.show()\n&quot;,
+    &quot;\n&quot;,
+    &quot;        &quot;
+   ]
+  }
+ ],
+ &quot;metadata&quot;: {
+  &quot;kernelspec&quot;: {
+   &quot;display_name&quot;: &quot;finetune&quot;,
+   &quot;language&quot;: &quot;python&quot;,
+   &quot;name&quot;: &quot;python3&quot;
+  },
+  &quot;language_info&quot;: {
+   &quot;codemirror_mode&quot;: {
+    &quot;name&quot;: &quot;ipython&quot;,
+    &quot;version&quot;: 3
+   },
+   &quot;file_extension&quot;: &quot;.py&quot;,
+   &quot;mimetype&quot;: &quot;text/x-python&quot;,
+   &quot;name&quot;: &quot;python&quot;,
+   &quot;nbconvert_exporter&quot;: &quot;python&quot;,
+   &quot;pygments_lexer&quot;: &quot;ipython3&quot;,
+   &quot;version&quot;: &quot;3.10.17&quot;
+  }
+ },
+ &quot;nbformat&quot;: 4,
+ &quot;nbformat_minor&quot;: 2
+}
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>
