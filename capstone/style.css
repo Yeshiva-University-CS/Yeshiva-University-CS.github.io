@@ -789,3 +789,85 @@ footer > .container #links > ul {
 .project-grid-single {
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
 }
+
+/* Course Description split into tracks: vertical tabs on a side bar ----- */
+
+.track-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  padding: 0 24px 0 16px;
+}
+
+.track-tabs {
+  position: sticky;
+  top: 70px;
+  flex: 0 0 210px;
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+  border-right: 2px solid rgb(207, 218, 226);
+}
+
+.track-tab {
+  display: block;
+  padding: 12px 16px;
+  margin-right: -2px;
+  border-right: 3px solid transparent;
+  color: #425466;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.track-tab:hover,
+.track-tab:focus {
+  color: #0076b3;
+  background: #f7fafc;
+  text-decoration: none;
+}
+
+.track-tab[aria-selected="true"] {
+  color: #0d2959;
+  border-right-color: #0076b3;
+  background: linear-gradient(160deg, #ffffff 0%, #edf6fb 100%);
+}
+
+/* The panel keeps the normal page width, centred in the space right of the tabs. */
+.track-panels {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 1170px;
+  margin: 0 auto;
+}
+
+.track-panel[hidden] {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .track-layout {
+    flex-direction: column;
+    gap: 0;
+    padding: 0 15px;
+  }
+  .track-tabs {
+    position: static;
+    flex: none;
+    flex-direction: row;
+    width: 100%;
+    margin: 0 0 16px;
+    border-right: none;
+    border-bottom: 2px solid rgb(207, 218, 226);
+  }
+  .track-tab {
+    flex: 1 1 0;
+    text-align: center;
+    margin: 0 0 -2px;
+    border-right: none;
+    border-bottom: 3px solid transparent;
+  }
+  .track-tab[aria-selected="true"] {
+    border-bottom-color: #0076b3;
+  }
+}
