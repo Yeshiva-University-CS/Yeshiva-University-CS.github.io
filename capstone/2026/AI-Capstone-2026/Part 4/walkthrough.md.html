@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part 4</a> / <span>walkthrough.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="walkthrough.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="part-4-walkthrough-rnn-behavior-cloning-on-aapl-lobster-l5">Part 4 Walkthrough: RNN Behavior Cloning on AAPL LOBSTER L5</h1>
+<h2 id="what-was-built">What Was Built</h2>
+<p>Three new files in <code>Part 4/</code> implement a full behavior cloning pipeline using Flax NNX:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="file:///home/mango/capstone/AI-Capstone-2026/Part%204/data_pipeline_l5.py">data_pipeline_l5.py</a></td>
+<td>Loads 11 AAPL trading days, engineers 33 L5 features, generates VWAP labels, builds sequences</td>
+</tr>
+<tr>
+<td><a href="file:///home/mango/capstone/AI-Capstone-2026/Part%204/models.py">models.py</a></td>
+<td>Three NNX architectures: <a href="file:///home/mango/capstone/AI-Capstone-2026/Part%204/models.py#30-119">ActorRNN</a> (1-layer GRU), <a href="file:///home/mango/capstone/AI-Capstone-2026/Part%204/models.py#125-187">ActorRNN2Layer</a>, <a href="file:///home/mango/capstone/AI-Capstone-2026/Part%204/models.py#193-240">MLPActor</a></td>
+</tr>
+<tr>
+<td><a href="file:///home/mango/capstone/AI-Capstone-2026/Part%204/train_rnn_bc.py">train_rnn_bc.py</a></td>
+<td>Training loop with weighted cross-entropy, hyperparameter sweep, experiment logging</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Dependencies updated</strong>: Flax 0.7→0.10.6 (enables NNX), JAX 0.4→0.5.3 (CUDA GPU support)</p>
+<hr>
+<h2 id="dataset">Dataset</h2>
+<ul>
+<li><strong>Source</strong>: 11 AAPL trading days from LOBSTER L5 (2012–2021)</li>
+<li><strong>Split</strong>: 9 days train (5,913 sequences) / 2 days test (1,314 sequences)</li>
+<li><strong>Features</strong>: 33 per timestep (20 raw L5 book + 9 engineered + 4 execution-state)</li>
+<li><strong>Labels</strong>: Binary HOLD (0) / BUY (1) from VWAP baseline agent</li>
+<li><strong>Label balance</strong>: ~81% HOLD / ~19% BUY (class-imbalanced)</li>
+</ul>
+<hr>
+<h2 id="sweep-results-10-experiments">Sweep Results (10 Experiments)</h2>
+<p>All runs: VWAP strategy, 100 epochs, batch_size=32, dropout=0.1</p>
+<table>
+<thead>
+<tr>
+<th>Run</th>
+<th>Config</th>
+<th>Params</th>
+<th>Test Acc</th>
+<th>Best F1</th>
+<th>Best Ep</th>
+<th>Time</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>GRU h=64</td>
+<td>31K</td>
+<td>0.746</td>
+<td><strong>0.266</strong></td>
+<td>10</td>
+<td>127s</td>
+</tr>
+<tr>
+<td>2</td>
+<td>GRU h=128</td>
+<td>120K</td>
+<td>0.769</td>
+<td><strong>0.319</strong></td>
+<td>1</td>
+<td>143s</td>
+</tr>
+<tr>
+<td>3</td>
+<td>2-layer GRU h=128</td>
+<td>219K</td>
+<td>0.755</td>
+<td><strong>0.307</strong></td>
+<td>1</td>
+<td>187s</td>
+</tr>
+<tr>
+<td>4</td>
+<td>GRU h=128 seq=32</td>
+<td>120K</td>
+<td>0.759</td>
+<td><strong>0.308</strong></td>
+<td>1</td>
+<td>103s</td>
+</tr>
+<tr>
+<td>5</td>
+<td>GRU h=128 seq=128</td>
+<td>120K</td>
+<td>0.761</td>
+<td><strong>0.275</strong></td>
+<td>1</td>
+<td>186s</td>
+</tr>
+<tr>
+<td>6</td>
+<td>GRU h=128 lr=1e-3</td>
+<td>120K</td>
+<td>0.747</td>
+<td><strong>0.330</strong></td>
+<td>1</td>
+<td>112s</td>
+</tr>
+<tr>
+<td>7</td>
+<td>GRU h=128 lr=1e-4</td>
+<td>120K</td>
+<td>0.755</td>
+<td><strong>0.306</strong></td>
+<td>10</td>
+<td>114s</td>
+</tr>
+<tr>
+<td>8</td>
+<td>GRU h=256</td>
+<td>334K</td>
+<td>0.777</td>
+<td><strong>0.372</strong></td>
+<td>1</td>
+<td>160s</td>
+</tr>
+<tr>
+<td>9</td>
+<td>GRU h=128 buy_wt=1.0</td>
+<td>120K</td>
+<td>0.759</td>
+<td><strong>0.401</strong></td>
+<td>1</td>
+<td>114s</td>
+</tr>
+<tr>
+<td><strong>10</strong></td>
+<td><strong>MLP baseline</strong></td>
+<td><strong>38K</strong></td>
+<td><strong>0.807</strong></td>
+<td><strong>0.356</strong></td>
+<td><strong>100</strong></td>
+<td><strong>67s</strong></td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="key-findings">Key Findings</h2>
+<h3 id="1-severe-overfitting-across-all-gru-models">1. Severe overfitting across all GRU models</h3>
+<p>All GRU runs reach &gt;99% train accuracy by epoch 20–30 but plateau at ~74-78% test accuracy. The best test F1 consistently occurs at <strong>epoch 1</strong> — immediately after the first pass through the data — and then degrades as the model memorizes training patterns.</p>
+<blockquote>
+<p>[!IMPORTANT]
+The F1 metric (which balances precision and recall for the minority BUY class) peaks very early and then declines. This means the models are overfitting to day-specific patterns rather than learning generalizable VWAP execution logic.</p>
+</blockquote>
+<h3 id="2-mlp-outperforms-gru-on-cross-day-generalization">2. MLP outperforms GRU on cross-day generalization</h3>
+<p>Surprisingly, the <strong>MLP baseline (Run 10)</strong> achieves the best final test metrics:
+- <strong>Test Acc = 0.807</strong> (highest across all runs)
+- <strong>Precision = 0.470</strong> (highest — fewest false BUY predictions)
+- <strong>F1 = 0.356</strong> at epoch 100 and <em>still improving</em></p>
+<p>The MLP overfits far less than the GRU because it processes each timestep independently — it can't memorize sequential patterns specific to individual trading days.</p>
+<h3 id="3-higher-buy-weight-improves-early-f1">3. Higher BUY weight improves early F1</h3>
+<p><strong>Run 9</strong> (buy_weight_scale=1.0, full inverse-frequency weighting) achieved the highest <em>peak</em> F1 = <strong>0.401</strong> at epoch 1. This suggests the class weighting helps the model learn the BUY signal faster, even though it still overfits later.</p>
+<h3 id="4-architecture-and-hyperparameter-effects">4. Architecture and hyperparameter effects</h3>
+<table>
+<thead>
+<tr>
+<th>Factor</th>
+<th>Effect on test F1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hidden dim (64→128→256)</td>
+<td>Larger models overfit faster, best peak F1 increases but final F1 can be worse</td>
+</tr>
+<tr>
+<td>Sequence length (32→64→128)</td>
+<td>Shorter sequences (32) slightly better — less room for day-specific memorization</td>
+</tr>
+<tr>
+<td>GRU layers (1→2)</td>
+<td>No improvement — deeper model overfits more</td>
+</tr>
+<tr>
+<td>Learning rate</td>
+<td>lr=1e-3 peaks slightly higher F1 (0.330 vs 0.319) but decays faster</td>
+</tr>
+<tr>
+<td>BUY weight scale (0.5→1.0)</td>
+<td>Higher weight → better early BUY recall → higher peak F1</td>
+</tr>
+</tbody>
+</table>
+<h3 id="5-the-generalization-challenge">5. The generalization challenge</h3>
+<p>VWAP behavior cloning across different market days is <strong>fundamentally harder</strong> than within-day prediction (where Part 3's MLP achieved 0.736 accuracy on the same GOOG day). The test days (2019-03-27, 2021-07-13) likely have different market microstructure (volatility, volume profiles, tick patterns) than the training days, making pattern transfer difficult.</p>
+<hr>
+<h2 id="comparison-to-part-3">Comparison to Part 3</h2>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Part 3 (MLP on GOOG, within-day)</th>
+<th>Part 4 (GRU on AAPL, cross-day)</th>
+<th>Part 4 (MLP on AAPL, cross-day)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Test Acc</td>
+<td>0.736</td>
+<td>0.746–0.777</td>
+<td><strong>0.807</strong></td>
+</tr>
+<tr>
+<td>Best F1</td>
+<td>—</td>
+<td>0.266–0.401</td>
+<td><strong>0.356</strong></td>
+</tr>
+<tr>
+<td>Train/Test split</td>
+<td>Chronological (same day)</td>
+<td>Day-level (different days)</td>
+<td>Day-level (different days)</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="next-steps">Next Steps</h2>
+<ul>
+<li><strong>Early stopping</strong>: All GRU models would benefit from stopping at epoch 1–10 based on validation F1</li>
+<li><strong>Regularization</strong>: Increase dropout, add weight decay, or use data augmentation</li>
+<li><strong>Feature normalization per-day</strong>: Remove day-specific price level effects so the model focuses on relative features</li>
+<li><strong>RL fine-tuning</strong>: Use the BC-pretrained GRU as initialization for RL training with AlphaTrade</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

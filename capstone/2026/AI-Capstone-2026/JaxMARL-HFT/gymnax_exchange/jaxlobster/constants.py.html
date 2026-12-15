@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2026 archive</a> / <a href="../../../index.html">AI-Capstone-2026</a> / <a href="../../index.html">JaxMARL-HFT</a> / <a href="../index.html">gymnax_exchange</a> / <a href="index.html">jaxlobster</a> / <span>constants.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">72 lines · 1.9 KB · <a href="constants.py">View raw file</a></p>
+            <pre class="code-view"><code>from dataclasses import dataclass
+import numpy as np
+
+TIME_COL = &quot;&lt;time&gt;&quot;
+EVENT_TYPE_COL = &quot;&lt;event_type&gt;&quot;
+ORDER_ID_COL = &quot;&lt;order_id&gt;&quot;
+SIZE_COL = &quot;&lt;size&gt;&quot;
+PRICE_COL = &quot;&lt;price&gt;&quot;
+DIRECTION_COL = &quot;&lt;direction&gt;&quot;
+
+MESSAGE_TOKEN_DTYPE_MAP = {
+    TIME_COL: int,  
+    EVENT_TYPE_COL: int,
+    ORDER_ID_COL: int,
+    SIZE_COL: int,
+    PRICE_COL: int,
+    DIRECTION_COL: int
+}
+MESSAGE_TOKEN_TYPES = list(MESSAGE_TOKEN_DTYPE_MAP.keys())
+
+def get_orderbook_token_types(levels: int) -&gt; list[str]: 
+    return np.array([
+                [f&quot;&lt;ask_price_{i}&gt;&quot;, f&quot;&lt;ask_size_{i}&gt;&quot;, f&quot;&lt;bid_price_{i}&gt;&quot;, f&quot;&lt;bid_size_{i}&gt;&quot;]
+                for i in range(1, levels + 1)]
+            ).flatten().tolist()
+
+@dataclass
+class MambaTrainArgs:
+    train_data_dir: str = &quot;./data/raw/&quot;
+    eval_data_dir: str = &quot;./data/test/&quot;
+    file_filter_train: str = &quot;&quot;
+    file_filter_eval: str = &quot;&quot;
+    save_path: str = &quot;./models/mamba2&quot;
+    nmsgs: int = 50
+    only_use_message_orderbook_matches: bool = True
+
+    tokenizer_file: str = &quot;tokenizers/lob_tok_with_time_diff.json&quot;
+
+    wandb_online: bool = True
+    wandb_project: str = &quot;lobgen&quot;
+    wandb_entity: str = &quot;gereon-franken-oxford&quot;
+
+
+
+@dataclass
+class MambaInferenceArgs:
+    model_path: str
+    tokenizer_path: str = &quot;tokenizers/lob_tok_messages.json&quot;
+    is_sharded: bool = False
+    test_dir: str = &quot;data/GOOG/test/&quot;
+    test_filter: str = &quot;2018-12-31&quot;
+    genlen: int = 100
+    iterations: int = 10
+    temperature: float = 1.0
+    topk: int = 50
+    topp: float = 1.0
+    minp: float = 0.0
+    repetition_penalty: float = 1.0
+    batch: int = 1
+
+@dataclass
+class MambaBenchmarkingArgs(MambaInferenceArgs):
+    data_dir: str = &quot;data/GOOG/2018/&quot;
+    data_time_stamp: str = &quot;2018-12-31&quot;
+    save_path: str = &quot;gen_data/&quot;
+
+@dataclass
+class TokenizerTrainArgs:
+    data_dir: str = &quot;./data/raw/&quot;
+    file_filter: str = &quot;*.csv&quot;
+    save_path: str = &quot;./tokenizers/lob_tok.json&quot;
+    vocab_size: int = 10_000</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

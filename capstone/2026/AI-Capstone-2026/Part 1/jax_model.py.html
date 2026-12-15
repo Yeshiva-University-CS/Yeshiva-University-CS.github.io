@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part 1</a> / <span>jax_model.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">172 lines · 5.6 KB · <a href="jax_model.py">View raw file</a></p>
+            <pre class="code-view"><code># python
+&quot;&quot;&quot;
+Simple MNIST training script using JAX + Flax + Optax.
+
+Save as: Part%201/jax_model.py
+&quot;&quot;&quot;
+
+from typing import Any, Tuple
+import time
+
+import jax
+import jax.numpy as jnp
+from flax import linen as nn
+from flax.training import train_state, checkpoints
+import optax
+import tensorflow as tf
+import tensorflow_datasets as tfds
+import numpy as np
+
+
+class CNN(nn.Module):
+    &quot;&quot;&quot;Simple CNN for MNIST classification.&quot;&quot;&quot;
+    num_classes: int = 10
+
+    @nn.compact
+    def __call__(self, x, train: bool = True):
+        x = x[..., None]  # add channel dim: (B,28,28,1)
+        x = x.astype(jnp.float32) / 255.0
+        x = nn.Conv(features=32, kernel_size=(3, 3))(x)
+        x = nn.relu(x)
+        x = nn.max_pool(x, (2, 2), (2, 2))
+        x = nn.Conv(features=64, kernel_size=(3, 3))(x)
+        x = nn.relu(x)
+        x = nn.max_pool(x, (2, 2), (2, 2))
+        x = x.reshape((x.shape[0], -1))
+        x = nn.Dense(features=128)(x)
+        x = nn.relu(x)
+        x = nn.Dropout(0.5)(x, deterministic=not train)
+        x = nn.Dense(features=self.num_classes)(x)
+        return x
+
+
+def create_train_state(rng, model, learning_rate):
+    # Split RNG to get one for dropout during initialization
+    init_rng, dropout_rng = jax.random.split(rng)
+    params = model.init({&#x27;params&#x27;: init_rng, &#x27;dropout&#x27;: dropout_rng}, jnp.ones([1, 28, 28]), train=True)
+    tx = optax.adam(learning_rate)
+    return train_state.TrainState.create(apply_fn=model.apply, params=params, tx=tx)
+
+
+def cross_entropy_loss(logits, labels):
+    one_hot = jax.nn.one_hot(labels, logits.shape[-1])
+    return -jnp.mean(jnp.sum(one_hot * jax.nn.log_softmax(logits), axis=-1))
+
+
+def compute_metrics(logits, labels):
+    loss = cross_entropy_loss(logits, labels)
+    accuracy = jnp.mean(jnp.argmax(logits, -1) == labels)
+    return {&#x27;loss&#x27;: loss, &#x27;accuracy&#x27;: accuracy}
+
+
+@jax.jit
+def train_step(state: train_state.TrainState, batch: Tuple[jnp.ndarray, jnp.ndarray], rng):
+    imgs, labels = batch
+
+    def loss_fn(params):
+        logits = state.apply_fn(params, imgs, train=True, rngs={&#x27;dropout&#x27;: rng})
+        loss = cross_entropy_loss(logits, labels)
+        return loss, logits
+
+    grad_fn = jax.value_and_grad(loss_fn, has_aux=True)
+    (loss, logits), grads = grad_fn(state.params)
+    state = state.apply_gradients(grads=grads)
+    metrics = compute_metrics(logits, labels)
+    return state, metrics
+
+
+@jax.jit
+def eval_step(state: train_state.TrainState, batch: Tuple[jnp.ndarray, jnp.ndarray]):
+    imgs, labels = batch
+    logits = state.apply_fn(state.params, imgs, train=False)
+    return compute_metrics(logits, labels)
+
+
+def prepare_ds(split, batch_size, shuffle=False, seed=0):
+    ds = tfds.load(&#x27;mnist&#x27;, split=split, as_supervised=True, shuffle_files=shuffle)
+    ds = ds.map(lambda img, lbl: (tf.cast(img, tf.float32), lbl))
+    if shuffle:
+        ds = ds.shuffle(10_000, seed=seed)
+    ds = ds.batch(batch_size)
+    ds = ds.prefetch(tf.data.AUTOTUNE)
+    return tfds.as_numpy(ds)
+
+
+def train_and_evaluate(
+    num_epochs: int = 5,
+    batch_size: int = 128,
+    learning_rate: float = 1e-3,
+    save_checkpoints: bool = False
+):
+    # data loaders
+    train_ds = prepare_ds(&#x27;train&#x27;, batch_size, shuffle=True, seed=42)
+    test_ds = prepare_ds(&#x27;test&#x27;, batch_size, shuffle=False)
+
+    # model and state
+    rng = jax.random.PRNGKey(0)
+    rng, init_rng = jax.random.split(rng)
+    model = CNN()
+    state = create_train_state(init_rng, model, learning_rate)
+
+    # Track best model
+    best_test_acc = 0.0
+    best_state = None
+
+    # training loop
+    for epoch in range(1, num_epochs + 1):
+        start_time = time.time()
+        # Train
+        train_metrics = []
+        for batch in train_ds:
+            imgs, labels = batch
+            # convert to jnp arrays; ensure shape (B,28,28)
+            imgs = jnp.asarray(imgs).reshape(-1, 28, 28)
+            labels = jnp.asarray(labels)
+            rng, step_rng = jax.random.split(rng)
+            state, metrics = train_step(state, (imgs, labels), step_rng)
+            train_metrics.append(metrics)
+
+        train_loss = np.mean([m[&#x27;loss&#x27;] for m in train_metrics])
+        train_acc = np.mean([m[&#x27;accuracy&#x27;] for m in train_metrics])
+
+        # Eval
+        test_metrics = []
+        for batch in test_ds:
+            imgs, labels = batch
+            imgs = jnp.asarray(imgs).reshape(-1, 28, 28)
+            labels = jnp.asarray(labels)
+            metrics = eval_step(state, (imgs, labels))
+            test_metrics.append(metrics)
+
+        test_loss = np.mean([m[&#x27;loss&#x27;] for m in test_metrics])
+        test_acc = np.mean([m[&#x27;accuracy&#x27;] for m in test_metrics])
+
+        epoch_time = time.time() - start_time
+        print(f&quot;Epoch {epoch:03d} time {epoch_time:.2f}s &quot;
+              f&quot;train_loss {train_loss:.4f} train_acc {train_acc:.4f} &quot;
+              f&quot;test_loss {test_loss:.4f} test_acc {test_acc:.4f}&quot;)
+
+        # Keep track of best model
+        if test_acc &gt; best_test_acc:
+            best_test_acc = test_acc
+            best_state = state
+            print(f&quot;  → New best accuracy: {test_acc:.4f}&quot;)
+
+        # Optional disk saving
+        if save_checkpoints:
+            import os
+            import pickle
+            os.makedirs(&#x27;./mnist_checkpoints&#x27;, exist_ok=True)
+            with open(f&#x27;./mnist_checkpoints/model_params_epoch_{epoch}.pkl&#x27;, &#x27;wb&#x27;) as f:
+                pickle.dump(state.params, f)
+
+    print(f&quot;\nTraining completed! Best test accuracy: {best_test_acc:.4f}&quot;)
+    return best_state  # Return the best model for immediate use
+
+
+if __name__ == &#x27;__main__&#x27;:
+    # Train and get the best model
+    best_model = train_and_evaluate(num_epochs=3, batch_size=128, learning_rate=1e-3)
+    
+    # Example: Use the model immediately for inference
+    # You can now use `best_model` for predictions without any disk I/O</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

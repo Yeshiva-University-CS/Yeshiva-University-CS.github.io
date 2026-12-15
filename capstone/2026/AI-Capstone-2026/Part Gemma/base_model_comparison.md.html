@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part Gemma</a> / <span>base_model_comparison.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="base_model_comparison.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="gemma-4-base-models-inference-comparison">Gemma 4 Base Models: Inference Comparison</h1>
+<p>This document charts the greedy-decoding outputs of the two base models trained on the C4 dataset: <strong>Gemma4-2B</strong> (77K steps) and <strong>Gemma4-4B</strong> (180K steps).</p>
+<p>Because these are base models, their outputs are raw text continuations. They lack instruction-tuning, causing them to frequently hit immediate End-Of-Sequence <code>[EOS]</code> tokens or fall into repetitive greedy decoding loops.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Prompt</th>
+<th style="text-align: left;">Gemma4-2B (2.039B) Output</th>
+<th style="text-align: left;">Gemma4-4B (5.098B) Output</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>The meaning of life is</code></strong></td>
+<td style="text-align: left;"><code>[EOS at step 1]</code></td>
+<td style="text-align: left;"><code>[EOS at step 1]</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>A funny joke about YU computer science is</code></strong></td>
+<td style="text-align: left;"><code>2DeletionDeletionDeletion...</code> (repeats to 64 tokens)</td>
+<td style="text-align: left;"><code>[EOS at step 1]</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>A funny joke about Yeshiva University is</code></strong></td>
+<td style="text-align: left;"><code>2FACTFACTFACTFACT...</code> (repeats to 64 tokens)</td>
+<td style="text-align: left;"><code>[EOS at step 1]</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>Why is AI a religious issue? Because</code></strong></td>
+<td style="text-align: left;"><code>2ținutținutținutținut...</code> (repeats to 64 tokens)</td>
+<td style="text-align: left;"><code>2014 is the</code> <br> <code>[EOS at step 7]</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>1+1=</code></strong></td>
+<td style="text-align: left;"><code>énon énon énon...</code> (repeats to 64 tokens)</td>
+<td style="text-align: left;"><code>[64 blank space characters]</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="the-effect-of-tokenizers-and-sampling-jacob-neuer-eitan-traurigs-run-vs-our-run">The Effect of Tokenizers and Sampling (Jacob Neuer &amp; Eitan Traurig's Run vs. Our Run)</h3>
+<p>We tested the <strong>Gemma4-4B</strong> model with a new set of prompts and compared our outputs against a known good run from another team, comprised of <a href="https://www.linkedin.com/in/jacob-neuer/">Jacob Neuer</a> and <a href="https://www.linkedin.com/in/eitan-traurig-3332b2261/">Eitan Traurig</a>. </p>
+<p><strong>What we did differently:</strong>
+1. <strong>Tokenizer Mismatch:</strong> We used the <code>google/gemma-4-26b-a4b-it</code> tokenizer, while the other team correctly used the <code>google/gemma-2-2b</code> tokenizer which the model was actually trained on. Using the wrong tokenizer completely scrambles the text before it even reaches the model, causing the severe degradation we saw.
+2. <strong>Decoding Strategy:</strong> We used strict greedy decoding (<code>temperature=0.0</code>), which almost guarantees repetitive loops for base models. They used sampling (<code>temperature=0.8</code>), which introduces variety and breaks the loops.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Prompt</th>
+<th style="text-align: left;">Our Model <br> (Native Gemma-4 Tokenizer + Greedy)</th>
+<th style="text-align: left;">Our Model <br> (Native Gemma-4 Tokenizer + Temp 0.8)</th>
+<th style="text-align: left;">Our Model <br> (Wrong Gemma-2 Tokenizer + Temp 0.8)</th>
+<th style="text-align: left;">Jacob &amp; Eitan's Model <br> (Gemma-2 Tokenizer + Temp 0.8)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>The capital of France is</code></strong></td>
+<td style="text-align: left;"><code>[EOS at step 1]</code></td>
+<td style="text-align: left;"><code>[EOS at step 1]</code></td>
+<td style="text-align: left;"><code>[EOS / Empty]</code></td>
+<td style="text-align: left;"><code>the capital of the Italian state of France. It is the capital...</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>Once upon a time in a land far away</code></strong></td>
+<td style="text-align: left;"><code>away away away...</code> (repeats)</td>
+<td style="text-align: left;"><code>away away away...</code> (repeats)</td>
+<td style="text-align: left;"><code>essential ^ previewsattended...</code> (garbage)</td>
+<td style="text-align: left;"><code>, the world was a place of great beauty and beauty...</code> (repeats)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>The theory of relativity states that</code></strong></td>
+<td style="text-align: left;"><code>relativity states that...</code> (repeats)</td>
+<td style="text-align: left;"><code>the and the is the</code> <br> <code>[EOS at step 6]</code></td>
+<td style="text-align: left;"><code>обовDEEDEEattended...</code> (garbage)</td>
+<td style="text-align: left;"><code>the universe is a system of systems of systems...</code> (repeats)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>Artificial intelligence will</code></strong></td>
+<td style="text-align: left;"><code>󠁳󠁳󠁳󠁳...</code> (repeats)</td>
+<td style="text-align: left;"><code>програми além além...</code> (repeats)</td>
+<td style="text-align: left;"><code>北海道北海道北海道...</code> (garbage)</td>
+<td style="text-align: left;"><code>be the next big thing in the world of AI.</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>The best way to learn a new language is</code></strong></td>
+<td style="text-align: left;"><code>[EOS at step 1]</code></td>
+<td style="text-align: left;"><code>[EOS at step 1]</code></td>
+<td style="text-align: left;"><code>ख्याВопросыВопросы...</code> (garbage)</td>
+<td style="text-align: left;"><code>to learn a new language.</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>In the year 2050</code></strong></td>
+<td style="text-align: left;"><code>000000...</code> (repeats)</td>
+<td style="text-align: left;"><code>000000...</code> (repeats)</td>
+<td style="text-align: left;"><code>tetentetentetenteten...</code> (garbage)</td>
+<td style="text-align: left;"><code>, the United States was the world's largest economy...</code> (repeats)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="observations">Observations:</h3>
+<ul>
+<li><strong>Gemma4-4B</strong> is highly prone to falling into repetitive sub-word token loops.</li>
+<li>Neither model can properly answer questions or converse, confirming the need for a Supervised Fine-Tuning (SFT) stage.</li>
+<li><strong>Note on 64 tokens:</strong> When a model enters an infinite generation loop, it stops at exactly 64 tokens because of the <code>--max_new_tokens 64</code> default limit enforced in the <code>inference.py</code> script.</li>
+</ul>
+<h3 id="the-missing-bos-token-bug-fixed">The Missing <code>&lt;bos&gt;</code> Token Bug (Fixed)</h3>
+<p>Upon further investigation, we discovered that the "Tokenizer Mismatch" and "Decoding Strategy" were not the true root causes of the broken text generation. The actual issue was a <strong>missing Start-of-Sequence (<code>&lt;bos&gt;</code>) token</strong>.</p>
+<p>Gemma models are extremely sensitive to the <code>&lt;bos&gt;</code> token (Token ID <code>2</code>). When <code>inference.py</code> encoded the prompts, it relied on <code>tokenizer.encode(prompt, add_special_tokens=True)</code>. However, the HuggingFace implementation for the <code>gemma-4-26b-a4b-it</code> tokenizer does <em>not</em> automatically prepend the <code>&lt;bos&gt;</code> token during encoding. Without it, the model fails to recognize the start of a sequence, resulting in immediate <code>[EOS]</code> outputs or infinite token loops.</p>
+<p>By manually prepending <code>tokenizer.bos_token_id</code> to the input sequence, both the 2B and 4B models successfully generate syntactically coherent text.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">Prompt</th>
+<th style="text-align: left;">Our Gemma4-2B (Fixed <code>&lt;bos&gt;</code> + Temp 0.8)</th>
+<th style="text-align: left;">Our Gemma4-4B (Fixed <code>&lt;bos&gt;</code> + Temp 0.8)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;"><strong><code>The capital of France is</code></strong></td>
+<td style="text-align: left;"><code>a city of only a few places in the Philippines. It has a population</code></td>
+<td style="text-align: left;"><code>the world’s second-highest-ever capital of the country, according</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>Once upon a time in a land far away</code></strong></td>
+<td style="text-align: left;"><code>, and the only time to be in a land of land has come to</code></td>
+<td style="text-align: left;"><code>, a lot is known about the name of this region and the place it</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>The theory of relativity states that</code></strong></td>
+<td style="text-align: left;"><code>the world is only a few years away from a particular point of view.</code></td>
+<td style="text-align: left;"><code>the world is only a few years old. This is a more general description</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>Artificial intelligence will</code></strong></td>
+<td style="text-align: left;"><code>tell you about the various ways to deal with your medical needs. For example</code></td>
+<td style="text-align: left;"><code>grow up to 60% by the year 2050</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>The best way to learn a new language is</code></strong></td>
+<td style="text-align: left;"><code>to use the word "I have no clue where it is." This is</code></td>
+<td style="text-align: left;"><code>to have some new friends! We have a variety of resources to help you</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong><code>In the year 2050</code></strong></td>
+<td style="text-align: left;"><code>, a lot is known about the fact that a lot of people are still</code></td>
+<td style="text-align: left;"><code>, a number of companies were looking for ways to improve their operations as a</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="updated-observations">Updated Observations:</h3>
+<ul>
+<li>Both models are now correctly parsing prompts and generating human-readable text.</li>
+<li>The 4B model demonstrates slightly more sophisticated grammatical structures and coherent (though hallucinated) continuations compared to the 2B model.</li>
+<li>Because these are raw pre-trained base models without instruction-tuning (SFT), they do not answer questions. They simply predict the most probable next words based on their training data.</li>
+</ul>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

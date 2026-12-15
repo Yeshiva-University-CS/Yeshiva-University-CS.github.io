@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2026 archive</a> / <a href="../../../index.html">AI-Capstone-2026</a> / <a href="../../index.html">JaxMARL-HFT</a> / <a href="../index.html">gymnax_exchange</a> / <a href="index.html">jaxen</a> / <span>StatesandParams.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">126 lines · 3.4 KB · <a href="StatesandParams.py">View raw file</a></p>
+            <pre class="code-view"><code>import jax.numpy as jnp
+from flax import struct
+from typing import Any
+import chex
+
+
+
+########################################################################################
+########################################################################################
+# States
+########################################################################################
+########################################################################################
+
+@struct.dataclass
+class LoadedEnvState:
+    ask_raw_orders: chex.Array
+    bid_raw_orders: chex.Array
+    trades: chex.Array
+    init_time: chex.Array
+    window_index:int # i in [0, n_starts]
+    max_steps_in_episode: int 
+    start_index: int # s_i actual start pos in msg data
+    step_counter: int
+    
+
+
+@struct.dataclass
+class WorldState(LoadedEnvState):
+    # But everything here that is not loaded from the base config but shared by all agents
+    best_bids: jnp.ndarray
+    best_asks: jnp.ndarray
+    time: chex.Array
+    order_id_counter: int
+    #Skip in writeup, redundant and should be removed. 
+    mid_price:float
+    delta_time: float
+
+
+# Define a combined (multi–agent) state that extends the base order book state
+@struct.dataclass
+class MultiAgentState():
+    # Sub–state for market maker and execution agent.
+    world_state: WorldState
+    agent_states: list[Any]
+
+
+
+@struct.dataclass
+class MMEnvState():
+    posted_distance_bid: int
+    posted_distance_ask: int
+    inventory: int
+    total_PnL: float
+    cash_balance: float
+
+
+@struct.dataclass
+class ExecEnvState():
+    init_price: int
+    task_to_execute: int
+    quant_executed: int
+    is_sell_task: int
+    # rewards total over ep.
+    p_vwap : float
+    total_revenue: float
+    drift_return: float
+    advantage_return: float
+    # Rolling means for reward components
+    slippage_rm: float
+    price_adv_rm: float
+    price_drift_rm: float
+    vwap_rm: float
+    trade_duration: float
+    # VWAP tracking accumulators (sum of price*volume and sum of volume from other traders)
+    market_vwap_num: float
+    market_vwap_den: float
+
+
+
+
+
+
+########################################################################################
+########################################################################################
+# Params
+########################################################################################
+########################################################################################
+
+@struct.dataclass
+class LoadedEnvParams:
+    message_data: chex.Array
+    book_data: chex.Array
+    init_states_array: chex.Array
+
+
+
+# Define a combined parameters class.
+# Logic: All the data is in BaseParams. All the things that depend on all agents are added to it (e.g. num_msgs_per_step). The rest stays in the config
+@struct.dataclass
+class MultiAgentParams():
+    loaded_params: LoadedEnvParams
+
+    # Put everything here that is shared by all agents, and will be determined by the world config (if its hard encoded but it in world config)
+    # However put static things on the self if they have to be calculated (num_msg_per_step) or in the config if not
+    #num_msgs_per_step: int
+
+    agent_params: list[Any] # List of either MMEnvParams or ExecEnvParams
+
+
+@struct.dataclass
+class MMEnvParams():
+    trader_id: chex.Array
+    time_delay_obs_act: chex.Array
+    normalize: chex.Array
+
+
+
+@struct.dataclass
+class ExecEnvParams():
+    trader_id: chex.Array
+    task_size: chex.Array 
+    reward_lambda: chex.Array
+    time_delay_obs_act: chex.Array
+    normalize: chex.Array
+
+
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

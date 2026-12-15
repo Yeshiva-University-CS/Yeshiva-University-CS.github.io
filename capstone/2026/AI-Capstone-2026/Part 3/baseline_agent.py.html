@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part 3</a> / <span>baseline_agent.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">140 lines · 5.0 KB · <a href="baseline_agent.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+Baseline execution agents for VWAP/TWAP execution tasks.
+
+Strategies map to tasks:
+- strategy=&quot;time&quot; → TWAP task (benchmark: avg mid-price at each step)
+- strategy=&quot;volume&quot; → VWAP task (benchmark: volume-weighted avg trade price)
+&quot;&quot;&quot;
+
+from typing import Dict, Tuple
+
+ACTION_HOLD = 0
+ACTION_MARKET_BUY = 1
+ACTION_MARKET_SELL = 2
+ACTION_LIMIT_BUY = 3
+ACTION_LIMIT_SELL = 4
+
+ACTION_NAMES = {0: &quot;HOLD&quot;, 1: &quot;MARKET_BUY&quot;, 2: &quot;MARKET_SELL&quot;, 3: &quot;LIMIT_BUY&quot;, 4: &quot;LIMIT_SELL&quot;}
+
+
+class BaselineAgent:
+    &quot;&quot;&quot;Baseline execution agent for VWAP/TWAP tasks.
+
+    Use strategy=&quot;time&quot; for TWAP task, strategy=&quot;volume&quot; for VWAP task.
+    &quot;&quot;&quot;
+
+    def __init__(
+        self,
+        strategy: str = &quot;time&quot;,
+        total_qty: int = 100,
+        batch_size: int = 10,
+        total_steps: int = 100,
+        use_limit_orders: bool = False,
+        aggression_factor: float = 1.0,
+        verbose: bool = False,
+        total_market_volume: int = 0,
+    ):
+        assert strategy in (&quot;time&quot;, &quot;volume&quot;), f&quot;Unknown strategy: {strategy}&quot;
+        self.strategy = strategy
+        self.total_qty = total_qty
+        self.batch_size = batch_size
+        self.total_steps = total_steps
+        self.use_limit_orders = use_limit_orders
+        self.aggression_factor = aggression_factor
+        self.verbose = verbose
+        # Total market volume over the horizon (known from historical data).
+        # When &gt; 0, VWAP uses exact volume fraction instead of an estimate.
+        self.total_market_volume = total_market_volume
+
+        self.num_batches = (total_qty + batch_size - 1) // batch_size
+        self.execution_interval = total_steps / self.num_batches if self.num_batches &gt; 0 else float(&#x27;inf&#x27;)
+
+        self.current_step = 0
+        self.batches_executed = 0
+        self.prev_market_volume = 0
+        self.step_volumes = []
+
+    def _get_volume_progress(self, time_remaining_pct: float, market_volume: int = 0) -&gt; float:
+        &quot;&quot;&quot;Return fraction of market volume elapsed, used to pace VWAP execution.
+
+        If total_market_volume is known (historical simulation), we use the exact
+        fraction: market_volume / total_market_volume. Otherwise we fall back to
+        a heuristic that estimates the total from the recent per-step volume rate.
+        &quot;&quot;&quot;
+        time_elapsed_pct = 1.0 - time_remaining_pct
+
+        if market_volume &lt;= 0:
+            return time_elapsed_pct
+
+        # --- Exact path (preferred): total horizon volume is known upfront ---
+        if self.total_market_volume &gt; 0:
+            return min(market_volume / self.total_market_volume, 1.0)
+
+        # --- Fallback: estimate total volume from recent per-step rate ---
+        step_volume = market_volume - self.prev_market_volume
+        self.prev_market_volume = market_volume
+        self.step_volumes.append(step_volume)
+
+        steps_elapsed = len(self.step_volumes)
+        if steps_elapsed &lt; 2:
+            return time_elapsed_pct
+
+        lookback = min(10, steps_elapsed)
+        recent_avg = sum(self.step_volumes[-lookback:]) / lookback
+        steps_remaining = self.total_steps - steps_elapsed
+        estimated_remaining = recent_avg * steps_remaining
+        estimated_total = market_volume + estimated_remaining
+
+        if estimated_total &lt;= 0:
+            return time_elapsed_pct
+
+        return market_volume / estimated_total
+
+    def get_action(
+        self,
+        features: Dict[str, float],
+        remaining_qty: int = 0,
+        time_remaining_pct: float = 1.0,
+        direction: str = &quot;buy&quot;,
+        market_volume: int = 0,
+        **kwargs
+    ) -&gt; Tuple[int, str]:
+        if remaining_qty &lt;= 0:
+            self.current_step += 1
+            return ACTION_HOLD, &quot;HOLD&quot;
+
+        if self.strategy == &quot;time&quot;:
+            expected_batches = int((self.current_step + 1) / self.execution_interval)
+            progress = (self.current_step + 1) / self.total_steps
+        else:
+            progress = self._get_volume_progress(time_remaining_pct, market_volume)
+            expected_batches = int(progress * self.num_batches * self.aggression_factor)
+
+        expected_batches = min(expected_batches, self.num_batches)
+
+        if self.batches_executed &lt; expected_batches:
+            if self.use_limit_orders:
+                action = ACTION_LIMIT_BUY if direction == &quot;buy&quot; else ACTION_LIMIT_SELL
+            else:
+                action = ACTION_MARKET_BUY if direction == &quot;buy&quot; else ACTION_MARKET_SELL
+            self.batches_executed += 1
+        else:
+            action = ACTION_HOLD
+
+        self.current_step += 1
+        action_str = ACTION_NAMES[action]
+
+        if self.verbose:
+            print(f&quot;[Baseline-{self.strategy.upper()}] step={self.current_step-1}, &quot;
+                  f&quot;progress={progress:.1%}, &quot;
+                  f&quot;batches={self.batches_executed}/{self.num_batches}, action={action_str}&quot;)
+
+        return action, action_str
+
+    def reset(self):
+        self.current_step = 0
+        self.batches_executed = 0
+        self.prev_market_volume = 0
+        self.step_volumes = []
+        # Note: total_market_volume is intentionally NOT reset — it is a
+        # property of the horizon, not of a single execution run.
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

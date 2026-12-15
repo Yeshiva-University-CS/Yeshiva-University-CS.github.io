@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../../index.html">
+                    <img src="../../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../../index.html">2026 archive</a> / <a href="../../../../../../index.html">AI-Capstone-2026</a> / <a href="../../../../../index.html">JaxMARL-HFT</a> / <a href="../../../../index.html">gymnax_exchange</a> / <a href="../../../index.html">jaxrl</a> / <a href="../../index.html">MARL</a> / <a href="../index.html">baseline_eval</a> / <a href="index.html">config</a> / <span>baseline_mm_config_bobStrategy.yaml</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">82 lines · 1.9 KB · <a href="baseline_mm_config_bobStrategy.yaml">View raw file</a></p>
+            <pre class="code-view"><code># Those hparams which are in a list 
+# apply differently to each ntwrk
+# Should match with NUM_AGENTS_PER_TYPE
+
+&quot;NUM_ENVS&quot;: 2048
+&quot;NUM_STEPS&quot;: 6400 #128
+&quot;TINY_RUN&quot;: False
+
+# &quot;NUM_ENVS&quot;: 16
+# &quot;NUM_STEPS&quot;: 256000
+# &quot;TINY_RUN&quot;: True
+
+
+&quot;ENV_NAME&quot;: &quot;JAXMARL-Lob-v0&quot;
+&quot;NUM_AGENTS_PER_TYPE&quot;: [1]
+&quot;SEED&quot;: 3436
+&quot;N_DEVICES&quot;: 1
+&quot;FIXED_ACTIONS&quot; : [[3]]
+
+# WandB Params
+&quot;ENTITY&quot;: &quot;oxford-lob&quot;
+&quot;PROJECT&quot;: &quot;Baseline_JAXMARL&quot;
+&quot;WANDB_MODE&quot; : &quot;disabled&quot;
+
+# High-Level Params
+&quot;CALC_EVAL&quot; : False
+&quot;EvalTimePeriod&quot; : &quot;2024&quot; #&quot;2024&quot;
+&quot;ENV_CONFIG&quot;: &quot;config/env_configs/mm_bobStrategy.json&quot;
+
+
+
+#Network params that must be manually matched with the config used in the original training
+&quot;GRU_HIDDEN_DIM&quot;: 128
+&quot;FC_DIM_SIZE&quot;: 128
+#Training params which are reqquired to build the target network for the chkpt restore. 
+&quot;ANNEAL_LR&quot;: False
+&quot;LR&quot;: 20
+&quot;MAX_GRAD_NORM&quot; : 25
+
+
+&quot;RESTORE_PROJECT&quot; : &quot;v2_Exec_FixedQuantsComplex_Ablations&quot;
+&quot;RESTORE_RUN&quot; : &quot;usual-sweep-10&quot;
+
+
+
+&quot;BASELINE_CONFIGS&quot; : {
+                  &quot;MarketMaking&quot; : {&quot;action_space&quot;: &quot;bobStrategy&quot;,} #fixed_quants,fixed_quants_complex}
+                }
+
+&quot;AGENT_CONFIGS&quot; : {&quot;MarketMaking&quot; : {&quot;action_space&quot;: &quot;bobStrategy&quot;,}
+                }
+
+
+      #   &quot;&quot;&quot;Action function for the fixed Quant Action space
+      #   Pick for a ladder of quant execution options
+      #   Always send 4 messages
+      #   0 = No trade
+      #   1=      # FT
+      #   2=     # M
+      #   3=    # NT
+      #   4=    # PP
+      #   5=    # FT*2 quant
+      #   6=    # M*2 quant
+      #   7=    # NT*2 quant
+      #   8=    # PP*2 quant
+      #   9=    # FT*5 quant
+      #   10=   # M*5 quant
+      #   11=   # NT*5 quant
+      #   12=   # PP*5 quant
+
+        
+      #  &quot;&quot;&quot;
+
+
+        # Mapping:
+        # 0: tight spread, bid skew
+        # 1: tight spread, neutral 
+        # 2: tight spread, ask skew
+        # 3: wide spread, bid skew
+        # 4: wide spread, neutral
+        # 5: wide spread, ask skew
+        # &#x27;&#x27;&#x27;</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../../main.js"></script>
+</body>
+
+</html>

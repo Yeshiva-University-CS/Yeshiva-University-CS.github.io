@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part 4</a> / <span>experiment_log.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="experiment_log.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="experiment-log-part-4-rnn-behavior-cloning-aapl-lobster-l5">Experiment Log — Part 4: RNN Behavior Cloning (AAPL LOBSTER L5)</h1>
+<h2 id="column-definitions">Column Definitions</h2>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>run_id</code></td>
+<td>Experiment ID</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>Short experiment name</td>
+</tr>
+<tr>
+<td><code>date</code></td>
+<td>Date (YYYY-MM-DD)</td>
+</tr>
+<tr>
+<td><code>dataset</code></td>
+<td>Which dataset was used</td>
+</tr>
+<tr>
+<td><code>strategy</code></td>
+<td><code>vwap</code> or <code>twap</code></td>
+</tr>
+<tr>
+<td><code>arch</code></td>
+<td>Model architecture</td>
+</tr>
+<tr>
+<td><code>hidden_dim</code></td>
+<td>GRU/MLP hidden size</td>
+</tr>
+<tr>
+<td><code>fc_dim</code></td>
+<td>Embedding dimension</td>
+</tr>
+<tr>
+<td><code>seq_len</code></td>
+<td>RNN sequence length</td>
+</tr>
+<tr>
+<td><code>lr</code></td>
+<td>Learning rate</td>
+</tr>
+<tr>
+<td><code>epochs</code></td>
+<td>Training epochs</td>
+</tr>
+<tr>
+<td><code>batch_size</code></td>
+<td>Batch size</td>
+</tr>
+<tr>
+<td><code>buy_wt</code></td>
+<td>BUY_WEIGHT_SCALE</td>
+</tr>
+<tr>
+<td><code>dropout</code></td>
+<td>Dropout rate</td>
+</tr>
+<tr>
+<td><code>n_params</code></td>
+<td>Parameter count</td>
+</tr>
+<tr>
+<td><code>train_days</code></td>
+<td># training days</td>
+</tr>
+<tr>
+<td><code>test_days</code></td>
+<td># test days</td>
+</tr>
+<tr>
+<td><code>test_acc</code></td>
+<td>Final test accuracy</td>
+</tr>
+<tr>
+<td><code>test_prec</code></td>
+<td>Test BUY precision</td>
+</tr>
+<tr>
+<td><code>test_rec</code></td>
+<td>Test BUY recall</td>
+</tr>
+<tr>
+<td><code>test_f1</code></td>
+<td>Test BUY F1</td>
+</tr>
+<tr>
+<td><code>best_f1</code></td>
+<td>Best test F1 (any epoch)</td>
+</tr>
+<tr>
+<td><code>best_ep</code></td>
+<td>Epoch of best F1</td>
+</tr>
+<tr>
+<td><code>time_s</code></td>
+<td>Training time (seconds)</td>
+</tr>
+<tr>
+<td><code>notes</code></td>
+<td>Observations</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="experiment-runs">Experiment Runs</h2>
+<blockquote>
+<p>[!WARNING]
+<strong>Horizon Shift for Cross-Framework Alignment</strong>
+On 2026-03-25, the execution horizon was successfully aligned between the Part 4 Behavior Cloning suite and the JaxMARL-HFT RL suite to enable perfect cross-framework evaluation. All models training after Run #10 are parameterized to a unified <strong>30-minute execution window</strong> targeting <strong>1,200 shares</strong> (which perfectly preserves the execution density of the legacy 6-hour/14,400 share benchmark).</p>
+<p><strong>Observation Space &amp; Timing Discrepancies</strong>
+While horizons are aligned, be aware the two frameworks still differ in their market observation perspectives:
+- <strong>Clock Time vs Event Time</strong>: Part 4 (RNN) evaluates decisions exactly every 10 wall-clock seconds. JaxMARL (RL) evaluates exactly every 100 LOBSTER messages (event time).
+- <strong>Features</strong>: Part 4 uses 33 hand-engineered, custom Z-score normalized features. JaxMARL uses its own internal <code>"vwap_engineered"</code> state space.</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>run_id</th>
+<th>name</th>
+<th>date</th>
+<th>dataset</th>
+<th>strategy</th>
+<th>arch</th>
+<th>hidden_dim</th>
+<th>fc_dim</th>
+<th>seq_len</th>
+<th>lr</th>
+<th>epochs</th>
+<th>batch_size</th>
+<th>buy_wt</th>
+<th>dropout</th>
+<th>n_params</th>
+<th>train_days</th>
+<th>test_days</th>
+<th>test_acc</th>
+<th>test_prec</th>
+<th>test_rec</th>
+<th>test_f1</th>
+<th>best_f1</th>
+<th>best_ep</th>
+<th>time_s</th>
+<th>notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>gru default</td>
+<td>2026-03-12</td>
+<td>AAPL LOBSTER Single Day</td>
+<td>volume</td>
+<td>gru</td>
+<td>128</td>
+<td>128</td>
+<td>64</td>
+<td>0.0003</td>
+<td>5</td>
+<td>32</td>
+<td>0.5</td>
+<td>0.1</td>
+<td>120,322</td>
+<td>1</td>
+<td>0</td>
+<td>0.9236</td>
+<td>0.8479</td>
+<td>0.7210</td>
+<td>0.7793</td>
+<td>0.7793</td>
+<td>5</td>
+<td>34</td>
+<td>using different DS</td>
+</tr>
+<tr>
+<td>1</td>
+<td>baseline GRU</td>
+<td>2026-03-12</td>
+<td>AAPL LOBSTER 11-days</td>
+<td>volume</td>
+<td>gru</td>
+<td>64</td>
+<td>64</td>
+<td>64</td>
+<td>0.0003</td>
+<td>100</td>
+<td>32</td>
+<td>0.5</td>
+<td>0.1</td>
+<td>31,490</td>
+<td>9</td>
+<td>2</td>
+<td>0.7463</td>
+<td>0.2734</td>
+<td>0.2185</td>
+<td>0.2429</td>
+<td>0.2661</td>
+<td>10</td>
+<td>127</td>
+<td></td>
+</tr>
+<tr>
+<td>2</td>
+<td>GRU hidden=128</td>
+<td>2026-03-12</td>
+<td>AAPL LOBSTER 11-days</td>
+<td>volume</td>
+<td>gru</td>
+<td>128</td>
+<td>128</td>
+<td>64</td>
+<td>0.0003</td>
+<td>100</td>
+<td>32</td>
+<td>0.5</td>
+<td>0.1</td>
+<td>120,322</td>
+<td>9</td>
+<td>2</td>
+<td>0.7689</td>
+<td>0.3190</td>
+<td>0.2118</td>
+<td>0.2546</td>
+<td>0.3192</td>
+<td>1</td>
+<td>143</td>
+<td></td>
+</tr>
+<tr>
+<td>3</td>
+<td>GRU 2-layer</td>
+<td>2026-03-12</td>
+<td>AAPL LOBSTER 11-days</td>
+<td>volume</td>
+<td>gru_2layer</td>
+<td>128</td>
+<td>128</td>
+<td>64</td>
+<td>0.0003</td>
+<td>100</td>
+<td>32</td>
+<td>0.5</td>
+<td>0.1</td>
+<td>219,266</td>
+<td>9</td>
+<td>2</td>
+<td>0.7548</td>
+<td>0.2962</td>
+<td>0.2299</td>
+<td>0.2589</td>
+<td>0.3073</td>
+<td>1</td>
+<td>187</td>
+<td></td>
+</tr>
+<tr>
+<td>4</td>
+<td>GRU seq=32</td>
+<td>2026-03-12</td>
+<td>AAPL LOBSTER 11-days</td>
+<td>volume</td>
+<td>gru</td>
+<td>128</td>
+<td>128</td>
+<td>32</td>
+<td>0.0003</td>
+<td>100</td>
+<td>32</td>
+<td>0.5</td>
+<td>0.1</td>
+<td>120,322</td>
+<td>9</td>
+<td>2</td>
+<td>0.7593</td>
+<td>0.3241</td>
+<td>0.2362</td>
+<td>0.2732</td>
+<td>0.3079</td>
+<td>1</td>
+<td>103</td>
+<td></td>
+</tr>
+<tr>
+<td>5</td>
+<td>GRU seq=128</td>
+<td>2026-03-12</td>
+<td>AAPL LOBSTER 11-days</td>
+<td>volume</td>
+<td>gru</td>
+<td>128</td>
+<td>128</td>
+<td>128</td>
+<td>0.0003</td>
+<td>100</td>
+<td>32</td>
+<td>0.5</td>
+<td>0.1</td>
+<td>120,322</td>
+<td>9</td>
+<td>2</td>
+<td>0.7606</td>
+<td>0.2879</td>
+<td>0.2249</td>
+<td>0.2526</td>
+<td>0.2751</td>
+<td>1</td>
+<td>186</td>
+<td></td>
+</tr>
+<tr>
+<td>6</td>
+<td>GRU lr=1e-3</td>
+<td>2026-03-12</td>
+<td>AAPL LOBSTER 11-days</td>
+<td>volume</td>
+<td>gru</td>
+<td>128</td>
+<td>128</td>
+<td>64</td>
+<td>0.001</td>
+<td>100</td>
+<td>32</td>
+<td>0.5</td>
+<td>0.1</td>
+<td>120,322</td>
+<td>9</td>
+<td>2</td>
+<td>0.7473</td>
+<td>0.2733</td>
+<td>0.2147</td>
+<td>0.2405</td>
+<td>0.3299</td>
+<td>1</td>
+<td>112</td>
+<td></td>
+</tr>
+<tr>
+<td>7</td>
+<td>GRU lr=1e-4</td>
+<td>2026-03-12</td>
+<td>AAPL LOBSTER 11-days</td>
+<td>volume</td>
+<td>gru</td>
+<td>128</td>
+<td>128</td>
+<td>64</td>
+<td>0.0001</td>
+<td>100</td>
+<td>32</td>
+<td>0.5</td>
+<td>0.1</td>
+<td>120,322</td>
+<td>9</td>
+<td>2</td>
+<td>0.7547</td>
+<td>0.2886</td>
+<td>0.2161</td>
+<td>0.2472</td>
+<td>0.3063</td>
+<td>10</td>
+<td>114</td>
+<td></td>
+</tr>
+<tr>
+<td>8</td>
+<td>GRU hidden=256</td>
+<td>2026-03-12</td>
+<td>AAPL LOBSTER 11-days</td>
+<td>volume</td>
+<td>gru</td>
+<td>256</td>
+<td>128</td>
+<td>64</td>
+<td>0.0003</td>
+<td>100</td>
+<td>32</td>
+<td>0.5</td>
+<td>0.1</td>
+<td>333,698</td>
+<td>9</td>
+<td>2</td>
+<td>0.7772</td>
+<td>0.2902</td>
+<td>0.1354</td>
+<td>0.1846</td>
+<td>0.3717</td>
+<td>1</td>
+<td>160</td>
+<td></td>
+</tr>
+<tr>
+<td>9</td>
+<td>GRU buy_wt=1.0</td>
+<td>2026-03-12</td>
+<td>AAPL LOBSTER 11-days</td>
+<td>volume</td>
+<td>gru</td>
+<td>128</td>
+<td>128</td>
+<td>64</td>
+<td>0.0003</td>
+<td>100</td>
+<td>32</td>
+<td>1.0</td>
+<td>0.1</td>
+<td>120,322</td>
+<td>9</td>
+<td>2</td>
+<td>0.7585</td>
+<td>0.2997</td>
+<td>0.2216</td>
+<td>0.2548</td>
+<td>0.4013</td>
+<td>1</td>
+<td>114</td>
+<td></td>
+</tr>
+<tr>
+<td>10</td>
+<td>MLP baseline</td>
+<td>2026-03-12</td>
+<td>AAPL LOBSTER 11-days</td>
+<td>volume</td>
+<td>mlp</td>
+<td>128</td>
+<td>128</td>
+<td>64</td>
+<td>0.0003</td>
+<td>100</td>
+<td>32</td>
+<td>0.5</td>
+<td>0.1</td>
+<td>38,402</td>
+<td>9</td>
+<td>2</td>
+<td>0.8068</td>
+<td>0.4697</td>
+<td>0.2869</td>
+<td>0.3562</td>
+<td>0.3562</td>
+<td>100</td>
+<td>67</td>
+<td></td>
+</tr>
+<tr>
+<td>JaxHFT</td>
+<td>JaxMARL-HFT</td>
+<td>2026-03-24</td>
+<td>AAPL LOBSTER 2012</td>
+<td>volume</td>
+<td>IPPO-GRU</td>
+<td>128</td>
+<td>128</td>
+<td>126</td>
+<td>0.001</td>
+<td>38</td>
+<td>4096</td>
+<td>N/A</td>
+<td>N/A</td>
+<td>N/A</td>
+<td>1</td>
+<td>1</td>
+<td>0.7229</td>
+<td>0.8715</td>
+<td>0.7982</td>
+<td>0.8333</td>
+<td>0.8333</td>
+<td>38</td>
+<td>N/A</td>
+<td>Evaluated 64 episodes on training day</td>
+</tr>
+<tr>
+<td>JaxHFT-v2</td>
+<td>JaxMARL-HFT Retrain</td>
+<td>2026-03-26</td>
+<td>AAPL LOBSTER 9-days</td>
+<td>volume</td>
+<td>IPPO-GRU</td>
+<td>128</td>
+<td>128</td>
+<td>126</td>
+<td>0.001</td>
+<td>38</td>
+<td>4096</td>
+<td>N/A</td>
+<td>N/A</td>
+<td>N/A</td>
+<td>9</td>
+<td>2</td>
+<td>0.0008</td>
+<td>0.0000</td>
+<td>0.0000</td>
+<td>0.0000</td>
+<td>0.0000</td>
+<td>N/A</td>
+<td>N/A</td>
+<td>Full retrain from scratch on 4x A6000 GPUs. VWAP slippage=1.1087 bps on 2 held-out days. Agent learned all-HOLD policy (doom_price_penalty=0 in exec_maxalpha_vwap config vs penalty=5 in original). The reason slippage is fairly low is probably luck of the draw when the model dumped all the shares at the end</td>
+</tr>
+<tr>
+<td>flowing-cherry-7</td>
+<td>JaxHFT-v3</td>
+<td>2026-03-26</td>
+<td>AAPL LOBSTER 9-days</td>
+<td>volume</td>
+<td>IPPO-GRU</td>
+<td>128</td>
+<td>128</td>
+<td>126</td>
+<td>0.001</td>
+<td>38</td>
+<td>4096</td>
+<td>N/A</td>
+<td>N/A</td>
+<td>N/A</td>
+<td>9</td>
+<td>2</td>
+<td>0.0008</td>
+<td>0.0000</td>
+<td>0.0000</td>
+<td>0.0000</td>
+<td>0.0000</td>
+<td>N/A</td>
+<td>5040 (1hr 24min)</td>
+<td>Full retrain with doom_price_penalty=5 and WandB logging to zemankow-yeshiva-university/v4_Exec_FixedQuantsComplex_Ablations. VWAP slippage=3.95 bps at step 38. Classification Accuracy=0.0008 (all-HOLD). Final avg_reward_EXE=-0.28. Model is still converging — more steps needed for meaningful behavior.</td>
+</tr>
+<tr>
+<td>balmy-water-8</td>
+<td>JaxMARL-HFT Exploration Boost</td>
+<td>2026-03-27</td>
+<td>AAPL LOBSTER 9-days</td>
+<td>volume</td>
+<td>IPPO-GRU</td>
+<td>128</td>
+<td>128</td>
+<td>126</td>
+<td>0.001</td>
+<td>251</td>
+<td>4096</td>
+<td>N/A</td>
+<td>N/A</td>
+<td>N/A</td>
+<td>9</td>
+<td>2</td>
+<td>0.0268</td>
+<td>0.5889</td>
+<td>0.0264</td>
+<td>0.0505</td>
+<td>0.0505</td>
+<td>N/A</td>
+<td>33374 (9hr 16min)</td>
+<td><strong>Breakthrough:</strong> Agent started taking buy actions (14,056 total) with <strong>58.9% precision</strong>. VWAP slippage=5.98 bps. Final reward=-0.127. High entropy (0.01) and penalty (10) successfully broke the HODL plateau.</td>
+</tr>
+<tr>
+<td>11</td>
+<td>gru tpu</td>
+<td>2026-03-27</td>
+<td>AAPL LOBSTER 11-days</td>
+<td>volume</td>
+<td>gru</td>
+<td>128</td>
+<td>128</td>
+<td>64</td>
+<td>0.0003</td>
+<td>10</td>
+<td>32</td>
+<td>0.5</td>
+<td>0.1</td>
+<td>120,322</td>
+<td>9</td>
+<td>2</td>
+<td>0.8793</td>
+<td>0.1018</td>
+<td>0.1163</td>
+<td>0.1085</td>
+<td>0.1085</td>
+<td>10</td>
+<td>7</td>
+<td>First successful run on Cloud TPU VM (4x cores). Training time highly optimized.</td>
+</tr>
+<tr>
+<td>12</td>
+<td>gru tpu</td>
+<td>2026-03-27</td>
+<td>AAPL LOBSTER 11-days</td>
+<td>volume</td>
+<td>gru</td>
+<td>128</td>
+<td>128</td>
+<td>64</td>
+<td>0.0003</td>
+<td>100</td>
+<td>32</td>
+<td>0.5</td>
+<td>0.1</td>
+<td>120,322</td>
+<td>9</td>
+<td>2</td>
+<td>0.9004</td>
+<td>0.1133</td>
+<td>0.0846</td>
+<td>0.0969</td>
+<td>0.1996</td>
+<td>40</td>
+<td>17</td>
+<td>100-epoch TPU full run with WandB logging. Best F1=0.1996.</td>
+</tr>
+</tbody>
+</table>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

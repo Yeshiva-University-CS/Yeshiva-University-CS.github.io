@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part Gemma</a> / <span>HANDOFF_GEMMA4_2026-04-22.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="HANDOFF_GEMMA4_2026-04-22.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="gemma-4-maxtext-handoff">Gemma 4 MaxText Handoff</h1>
+<p>Date: 2026-04-22</p>
+<h2 id="overview">Overview</h2>
+<p>Today I validated the local MaxText setup for a Gemma 4-style pretraining workflow on this TPU VM and got it to the point where the next person can launch a real C4 pretraining run.</p>
+<h2 id="what-i-verified">What I verified</h2>
+<ul>
+<li>The TPU VM exposes <code>4</code> JAX devices at runtime, so sharding should be sized to <code>jax.device_count()</code> rather than assuming 8 usable devices from the <code>v4-8</code> name.</li>
+<li>Hugging Face streaming for <code>allenai/c4</code> works on this machine.</li>
+<li>The repo can run the new Gemma 4-style preset locally.</li>
+<li>A short synthetic smoke run worked.</li>
+<li>A short streamed-C4 smoke run worked.</li>
+<li>The custom "4B" preset actually compiles to about <code>5.098B</code> parameters, so it is really closer to a 5B-class model.</li>
+</ul>
+<h2 id="files-added-or-changed">Files added or changed</h2>
+<ul>
+<li>Custom model preset: <code>src/MaxText/configs/models/gemma4-4b.yml</code></li>
+<li>Model registration: <code>src/MaxText/configs/types.py</code></li>
+<li>Tokenizer mapping: <code>src/MaxText/utils/globals.py</code></li>
+<li>Synthetic smoke launcher: <code>src/MaxText/configs/tpu/v4/gemma4_4b_smoke.sh</code></li>
+<li>Streamed-C4 smoke launcher: <code>src/MaxText/configs/tpu/v4/gemma4_4b_c4_hf_smoke.sh</code></li>
+<li>Real pretraining launcher: <code>src/MaxText/configs/tpu/v4/gemma4_4b_c4_hf_pretrain.sh</code></li>
+</ul>
+<h2 id="important-repo-detail">Important repo detail</h2>
+<ul>
+<li><code>src/maxtext</code> is a symlink to <code>src/MaxText</code>. Git tracks the uppercase path, so diffs and status show <code>src/MaxText/...</code> even if commands used <code>src/maxtext/...</code>.</li>
+</ul>
+<h2 id="custom-model-config">Custom model config</h2>
+<p>The new preset is a dense text-only Gemma 4-style model with:</p>
+<ul>
+<li><code>base_num_decoder_layers: 36</code></li>
+<li><code>base_emb_dim: 2688</code></li>
+<li><code>base_mlp_dim: 10752</code></li>
+<li><code>base_num_query_heads: 16</code></li>
+<li><code>base_num_kv_heads: 8</code></li>
+<li><code>num_experts: 1</code></li>
+</ul>
+<h2 id="smoke-tests-that-succeeded">Smoke tests that succeeded</h2>
+<ul>
+<li>Synthetic smoke run compiled and trained successfully.</li>
+<li>Streamed-C4 smoke run completed successfully with HF streaming plus the Gemma tokenizer.</li>
+<li>The C4 smoke run produced training metrics and real token throughput, so the data path is live.</li>
+</ul>
+<h2 id="fixes-made-during-bring-up">Fixes made during bring-up</h2>
+<ul>
+<li>Launchers now work with this machine's repo <code>.venv</code> and <code>PYTHONPATH</code>.</li>
+<li>Removed the duplicate <code>M_RUN_NAME</code> export issue from the earlier scripts.</li>
+<li><code>gcs_metrics</code> defaults were adjusted so local-output dry runs do not fail on shutdown.</li>
+<li>The pretraining launcher auto-detects local output vs <code>gs://...</code> and only enables GCS-only behavior when appropriate.</li>
+</ul>
+<h2 id="pretraining-launcher-behavior">Pretraining launcher behavior</h2>
+<p>Conservative defaults for this host:</p>
+<ul>
+<li><code>per_device_batch_size=1</code></li>
+<li><code>max_target_length=512</code></li>
+<li><code>remat_policy=full</code></li>
+<li><code>checkpoint_period=250</code></li>
+</ul>
+<p>If <code>OUTPUT_PATH</code> is <code>gs://...</code>, the launcher enables:</p>
+<ul>
+<li><code>async_checkpointing=true</code></li>
+<li><code>gcs_metrics=true</code></li>
+<li><code>save_config_to_gcs=true</code></li>
+</ul>
+<p>If <code>OUTPUT_PATH</code> is local, those are disabled automatically.</p>
+<h2 id="dry-run-result">Dry-run result</h2>
+<ul>
+<li>I ran a real local dry run with checkpointing enabled.</li>
+<li>Training, data loading, and config setup all worked.</li>
+<li>Orbax checkpoint writing also worked, but it started writing a very large checkpoint.</li>
+<li>The local dry run had to be stopped because a single full-state checkpoint for this model was already growing to about <code>41G</code> under <code>/tmp</code>.</li>
+<li>I cleaned that temporary dry-run directory afterward.</li>
+</ul>
+<h2 id="current-blockers-and-uncertainties">Current blockers and uncertainties</h2>
+<ul>
+<li>No long real pretraining run has been launched yet.</li>
+<li>We still need the actual GCS output path.</li>
+<li>Checkpointing is heavy for this model size, so checkpoint cadence matters.</li>
+<li>TensorBoard in the env still has the earlier <code>pkg_resources</code> issue if someone wants the local TensorBoard workflow fixed.</li>
+<li>HF access worked unauthenticated on this VM during tests, but using <code>HF_TOKEN</code> is still safer for long runs.</li>
+</ul>
+<h2 id="current-repo-status-worth-noting">Current repo status worth noting</h2>
+<ul>
+<li>There are untracked or extra items not created as part of the final launcher flow:</li>
+<li><code>metrics_step_000000_to_step_000002.txt</code></li>
+<li><code>../maxtext-upstream/</code></li>
+</ul>
+<h2 id="next-step">Next step</h2>
+<p>Run the real job from <code>maxtext-main</code> once a bucket path is chosen:</p>
+<pre><code class="language-bash">bash src/maxtext/configs/tpu/v4/gemma4_4b_c4_hf_pretrain.sh \
+  OUTPUT_PATH=gs://&lt;your-bucket&gt;/runs/gemma4-4b-pretrain
+</code></pre>
+<p>Optional validation during training:</p>
+<pre><code class="language-bash">bash src/maxtext/configs/tpu/v4/gemma4_4b_c4_hf_pretrain.sh \
+  OUTPUT_PATH=gs://&lt;your-bucket&gt;/runs/gemma4-4b-pretrain \
+  EVAL_INTERVAL=100 \
+  EVAL_STEPS=10
+</code></pre>
+<p>The safest first production launch is still a shorter bounded run on GCS before committing to a long pretraining job.</p>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

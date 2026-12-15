@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part Gemma</a> / <span>build_sft_mixture.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">307 lines · 9.9 KB · <a href="build_sft_mixture.py">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;
+Build the 100K SFT Mixture Dataset
+====================================
+
+Combines three datasets into a single 100,000-row SFT dataset with unified
+OpenAI `messages` format ([{role, content}]), exported as Parquet.
+
+Mixture Recipe:
+  1. Logic Core (60%):  60,000 rows from PrimeIntellect/SYNTHETIC-2-SFT-verified
+  2. Conversational Glue (30%): 30,000 rows from Magpie-Align/Magpie-Llama-3.1-Pro-300K-Filtered
+  3. Human Element (10%):  10,000 rows from allenai/WildChat-4.8M (non-toxic only)
+
+Output: A single Parquet file at:
+  /home/manny/AI-Capstone-2026/AI-Capstone-2026/Datasets/sft_100k_mixture/train.parquet
+
+Usage:
+  python3 &quot;Part Gemma/build_sft_mixture.py&quot;
+&quot;&quot;&quot;
+
+import os
+import sys
+import json
+import random
+import time
+from pathlib import Path
+
+# ─── Configuration ──────────────────────────────────────────────────────────
+SEED = 42
+HF_TOKEN = os.environ.get(&quot;HF_TOKEN&quot;, &quot;REDACTED&quot;)
+
+OUTPUT_DIR = Path(&quot;/home/manny/AI-Capstone-2026/AI-Capstone-2026/Datasets/sft_100k_mixture&quot;)
+
+SOURCES = {
+    &quot;synthetic2&quot;: {
+        &quot;hf_path&quot;: &quot;PrimeIntellect/SYNTHETIC-2-SFT-verified&quot;,
+        &quot;split&quot;: &quot;train&quot;,
+        &quot;target_rows&quot;: 60_000,
+        &quot;description&quot;: &quot;Logic Core — strict reasoning, math, coding&quot;,
+    },
+    &quot;magpie&quot;: {
+        &quot;hf_path&quot;: &quot;Magpie-Align/Magpie-Llama-3.1-Pro-300K-Filtered&quot;,
+        &quot;split&quot;: &quot;train&quot;,
+        &quot;target_rows&quot;: 30_000,
+        &quot;description&quot;: &quot;Conversational Glue — multi-turn fluidity, tone alignment&quot;,
+    },
+    &quot;wildchat&quot;: {
+        &quot;hf_path&quot;: &quot;allenai/WildChat-4.8M&quot;,
+        &quot;split&quot;: &quot;train&quot;,
+        &quot;target_rows&quot;: 10_000,
+        &quot;description&quot;: &quot;Human Element — ambiguity, typos, real-world prompts&quot;,
+    },
+}
+
+TOTAL_TARGET = sum(s[&quot;target_rows&quot;] for s in SOURCES.values())
+assert TOTAL_TARGET == 100_000, f&quot;Target mismatch: {TOTAL_TARGET}&quot;
+
+
+# ─── Format Converters ─────────────────────────────────────────────────────
+
+def convert_synthetic2(row):
+    &quot;&quot;&quot;SYNTHETIC-2-SFT-verified: already in OpenAI format [{role, content}].&quot;&quot;&quot;
+    messages = row[&quot;messages&quot;]
+    # Validate structure
+    if not messages or len(messages) &lt; 2:
+        return None
+    for msg in messages:
+        if &quot;role&quot; not in msg or &quot;content&quot; not in msg:
+            return None
+        if not msg[&quot;content&quot;] or not msg[&quot;content&quot;].strip():
+            return None
+    return {
+        &quot;messages&quot;: [{&quot;role&quot;: m[&quot;role&quot;], &quot;content&quot;: m[&quot;content&quot;]} for m in messages],
+        &quot;source&quot;: &quot;synthetic2&quot;,
+    }
+
+
+def convert_magpie(row):
+    &quot;&quot;&quot;Magpie: conversations use {from: &quot;human&quot;/&quot;gpt&quot;, value} format.&quot;&quot;&quot;
+    convos = row.get(&quot;conversations&quot;)
+    if not convos or len(convos) &lt; 2:
+        return None
+
+    role_map = {&quot;human&quot;: &quot;user&quot;, &quot;gpt&quot;: &quot;assistant&quot;, &quot;system&quot;: &quot;system&quot;}
+    messages = []
+    for turn in convos:
+        role = role_map.get(turn.get(&quot;from&quot;))
+        content = turn.get(&quot;value&quot;, &quot;&quot;)
+        if role is None or not content or not content.strip():
+            return None
+        messages.append({&quot;role&quot;: role, &quot;content&quot;: content})
+
+    if not messages:
+        return None
+    return {
+        &quot;messages&quot;: messages,
+        &quot;source&quot;: &quot;magpie&quot;,
+    }
+
+
+def convert_wildchat(row):
+    &quot;&quot;&quot;WildChat: conversation has {role, content, toxic, ...} — filter toxic.&quot;&quot;&quot;
+    # Top-level toxic flag
+    if row.get(&quot;toxic&quot;, False):
+        return None
+
+    conversation = row.get(&quot;conversation&quot;)
+    if not conversation or len(conversation) &lt; 2:
+        return None
+
+    # Filter English-only for consistency with our tokenizer
+    if row.get(&quot;language&quot;, &quot;&quot;).lower() != &quot;english&quot;:
+        return None
+
+    messages = []
+    for turn in conversation:
+        # Skip turns flagged as toxic
+        if turn.get(&quot;toxic&quot;, False):
+            return None
+
+        role = turn.get(&quot;role&quot;)
+        content = turn.get(&quot;content&quot;, &quot;&quot;)
+        if role not in (&quot;user&quot;, &quot;assistant&quot;, &quot;system&quot;):
+            return None
+        if not content or not content.strip():
+            return None
+        messages.append({&quot;role&quot;: role, &quot;content&quot;: content})
+
+    if len(messages) &lt; 2:
+        return None
+    return {
+        &quot;messages&quot;: messages,
+        &quot;source&quot;: &quot;wildchat&quot;,
+    }
+
+
+CONVERTERS = {
+    &quot;synthetic2&quot;: convert_synthetic2,
+    &quot;magpie&quot;: convert_magpie,
+    &quot;wildchat&quot;: convert_wildchat,
+}
+
+
+# ─── Main ───────────────────────────────────────────────────────────────────
+
+def main():
+    try:
+        from datasets import load_dataset
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+    except ImportError as e:
+        print(f&quot;Missing dependency: {e}&quot;)
+        print(&quot;Install with: pip install datasets pyarrow&quot;)
+        sys.exit(1)
+
+    random.seed(SEED)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    all_rows = []
+
+    for source_name, source_cfg in SOURCES.items():
+        target = source_cfg[&quot;target_rows&quot;]
+        converter = CONVERTERS[source_name]
+
+        print(f&quot;\n{&#x27;=&#x27;*70}&quot;)
+        print(f&quot;  [{source_name.upper()}] {source_cfg[&#x27;description&#x27;]}&quot;)
+        print(f&quot;  Dataset: {source_cfg[&#x27;hf_path&#x27;]}&quot;)
+        print(f&quot;  Target:  {target:,} rows&quot;)
+        print(f&quot;{&#x27;=&#x27;*70}&quot;)
+
+        t0 = time.time()
+
+        # Stream to avoid downloading the entire dataset
+        print(f&quot;  Loading dataset (streaming)...&quot;)
+        ds = load_dataset(
+            source_cfg[&quot;hf_path&quot;],
+            split=source_cfg[&quot;split&quot;],
+            streaming=True,
+            token=HF_TOKEN,
+        )
+
+        # For WildChat, we need to shuffle to get diverse samples
+        # For others, we take from the top then shuffle our selection
+        if source_name == &quot;wildchat&quot;:
+            # WildChat is huge (4.8M) — we need to be selective
+            # Shuffle the stream with a large buffer to get diverse English samples
+            ds = ds.shuffle(seed=SEED, buffer_size=50_000)
+
+        collected = []
+        skipped = 0
+        seen = 0
+
+        for row in ds:
+            seen += 1
+            converted = converter(row)
+            if converted is None:
+                skipped += 1
+                continue
+            collected.append(converted)
+
+            if len(collected) % 5000 == 0:
+                elapsed = time.time() - t0
+                print(f&quot;    Collected {len(collected):,}/{target:,} &quot;
+                      f&quot;(seen {seen:,}, skipped {skipped:,}) &quot;
+                      f&quot;[{elapsed:.0f}s]&quot;)
+
+            if len(collected) &gt;= target:
+                break
+
+        elapsed = time.time() - t0
+        print(f&quot;  ✓ Collected {len(collected):,} rows &quot;
+              f&quot;(seen {seen:,}, skipped {skipped:,}) in {elapsed:.1f}s&quot;)
+
+        if len(collected) &lt; target:
+            print(f&quot;  ⚠ WARNING: Only got {len(collected):,}/{target:,} rows!&quot;)
+
+        all_rows.extend(collected)
+
+    # ── Shuffle the combined dataset ──
+    print(f&quot;\n{&#x27;=&#x27;*70}&quot;)
+    print(f&quot;  COMBINING &amp; SHUFFLING&quot;)
+    print(f&quot;{&#x27;=&#x27;*70}&quot;)
+
+    random.shuffle(all_rows)
+
+    # ── Stats ──
+    source_counts = {}
+    for row in all_rows:
+        src = row[&quot;source&quot;]
+        source_counts[src] = source_counts.get(src, 0) + 1
+
+    print(f&quot;\n  Total rows: {len(all_rows):,}&quot;)
+    for src, count in sorted(source_counts.items()):
+        pct = 100 * count / len(all_rows)
+        print(f&quot;    {src:15s}: {count:&gt;7,} ({pct:.1f}%)&quot;)
+
+    # ── Message length stats ──
+    msg_counts = [len(r[&quot;messages&quot;]) for r in all_rows]
+    print(f&quot;\n  Messages per example:&quot;)
+    print(f&quot;    min: {min(msg_counts)}, max: {max(msg_counts)}, &quot;
+          f&quot;avg: {sum(msg_counts)/len(msg_counts):.1f}&quot;)
+
+    # ── Export to Parquet ──
+    print(f&quot;\n{&#x27;=&#x27;*70}&quot;)
+    print(f&quot;  EXPORTING TO PARQUET&quot;)
+    print(f&quot;{&#x27;=&#x27;*70}&quot;)
+
+    # Build the Parquet file with a `messages` column (list of structs)
+    messages_list = []
+    source_list = []
+    for row in all_rows:
+        # Serialize messages as JSON string for maximum compatibility
+        messages_list.append(json.dumps(row[&quot;messages&quot;], ensure_ascii=False))
+        source_list.append(row[&quot;source&quot;])
+
+    # Also create a structured version
+    structured_messages = []
+    for row in all_rows:
+        structured_messages.append(row[&quot;messages&quot;])
+
+    # Create PyArrow table with proper nested type
+    msg_struct = pa.struct([
+        pa.field(&quot;role&quot;, pa.string()),
+        pa.field(&quot;content&quot;, pa.string()),
+    ])
+
+    # Build the table
+    table = pa.table({
+        &quot;messages&quot;: pa.array(structured_messages, type=pa.list_(msg_struct)),
+        &quot;source&quot;: pa.array(source_list, type=pa.string()),
+    })
+
+    output_path = OUTPUT_DIR / &quot;train.parquet&quot;
+    pq.write_table(table, str(output_path), compression=&quot;snappy&quot;)
+
+    file_size_mb = output_path.stat().st_size / (1024 * 1024)
+    print(f&quot;\n  ✓ Written to: {output_path}&quot;)
+    print(f&quot;  ✓ File size:  {file_size_mb:.1f} MB&quot;)
+    print(f&quot;  ✓ Total rows: {len(all_rows):,}&quot;)
+
+    # ── Verify readback ──
+    print(f&quot;\n  Verifying readback...&quot;)
+    verify_table = pq.read_table(str(output_path))
+    print(f&quot;  ✓ Readback OK: {verify_table.num_rows:,} rows, &quot;
+          f&quot;{verify_table.num_columns} columns&quot;)
+    print(f&quot;  ✓ Schema: {verify_table.schema}&quot;)
+
+    # Print a sample
+    print(f&quot;\n  Sample row (index 0):&quot;)
+    sample = verify_table.to_pydict()
+    msgs = sample[&quot;messages&quot;][0]
+    src = sample[&quot;source&quot;][0]
+    print(f&quot;    source: {src}&quot;)
+    print(f&quot;    messages ({len(msgs)} turns):&quot;)
+    for m in msgs[:3]:  # Show first 3 turns
+        role = m[&quot;role&quot;] if isinstance(m, dict) else m.as_py()[&quot;role&quot;] if hasattr(m, &#x27;as_py&#x27;) else str(m)
+        content_preview = (m[&quot;content&quot;] if isinstance(m, dict) else str(m))[:100]
+        print(f&quot;      [{role}]: {content_preview}...&quot;)
+
+    print(f&quot;\n{&#x27;=&#x27;*70}&quot;)
+    print(f&quot;  DONE! SFT mixture dataset ready at:&quot;)
+    print(f&quot;  {output_path}&quot;)
+    print(f&quot;{&#x27;=&#x27;*70}&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

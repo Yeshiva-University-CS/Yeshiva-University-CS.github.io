@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../../../index.html">
+                    <img src="../../../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../../../index.html">2026 archive</a> / <a href="../../../../../index.html">AI-Capstone-2026</a> / <a href="../../../../index.html">JaxMARL-HFT</a> / <a href="../../../index.html">gymnax_exchange</a> / <a href="../../index.html">jaxrl</a> / <a href="../index.html">MARL</a> / <a href="index.html">baseline_eval</a> / <span>plotting_episodes.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">761 lines · 39.8 KB · <a href="plotting_episodes.py">View raw file</a></p>
+            <pre class="code-view"><code>import os
+from re import L
+import time
+import numpy as np
+import pandas as pd
+import pickle
+import glob
+from datetime import datetime
+
+import matplotlib.pyplot as plt
+import matplotlib.colors as mcolors
+
+
+os.environ[&quot;XLA_PYTHON_CLIENT_MEM_FRACTION&quot;] = &quot;0.9&quot;
+
+
+from gymnax_exchange.jaxen.marl_env import MARLEnv
+from gymnax_exchange.jaxob.jaxob_config import MultiAgentConfig,Execution_EnvironmentConfig, World_EnvironmentConfig
+from gymnax_exchange.jaxrl.MARL.baseline_eval.baseline_JAXMARL import Transition
+import argparse
+
+def get_latest_pickle_file(directory=&quot;trajectories&quot;, combo_desc=&quot;default&quot;, datetime_str=None, datetime_range=None):
+    &quot;&quot;&quot;
+    Find a pickle file in the specified directory.
+    
+    Args:
+        directory: Directory to search for pickle files
+        combo_desc: Combo description to filter files
+        datetime_str: Optional datetime string to match in filename (e.g., &quot;20260123-143022&quot;). 
+                     If None, returns the most recently created file.
+        datetime_range: Optional tuple of (start_datetime_str, end_datetime_str) to filter files within a datetime range.
+                       Format: (&quot;20260123-140000&quot;, &quot;20260123-150000&quot;). Takes precedence over datetime_str.
+    &quot;&quot;&quot;
+    if not os.path.exists(directory):
+        raise FileNotFoundError(f&quot;Directory &#x27;{directory}&#x27; not found&quot;)
+    
+    pickle_files = glob.glob(os.path.join(directory, f&quot;*{combo_desc}*.pkl&quot;))
+    if not pickle_files:
+        raise FileNotFoundError(f&quot;No pickle files found in directory &#x27;{directory}&#x27;&quot;)
+    
+    # If datetime range provided, filter files within that range
+    if datetime_range is not None:
+        start_dt_str, end_dt_str = datetime_range
+        # Accept both formats: YYYYMMDD-HHMMSS or YYYYMMDD_HHMMSS
+        try:
+            # Try parsing with hyphens first
+            if &#x27;-&#x27; in start_dt_str:
+                start_dt = datetime.strptime(start_dt_str, &quot;%Y%m%d-%H%M%S&quot;)
+                end_dt = datetime.strptime(end_dt_str, &quot;%Y%m%d-%H%M%S&quot;)
+            else:
+                start_dt = datetime.strptime(start_dt_str, &quot;%Y%m%d_%H%M%S&quot;)
+                end_dt = datetime.strptime(end_dt_str, &quot;%Y%m%d_%H%M%S&quot;)
+        except ValueError:
+            raise ValueError(f&quot;Invalid datetime format in range. Expected format: YYYYMMDD-HHMMSS or YYYYMMDD_HHMMSS&quot;)
+        
+        matching_files = []
+        for f in pickle_files:
+            # Extract datetime from filename (supports both hyphen and underscore formats)
+            import re
+            match = re.search(r&#x27;(\d{8}[-_]\d{6})&#x27;, f)
+            if match:
+                file_dt_str = match.group(1)
+                try:
+                    # Try parsing with the format found in the filename
+                    if &#x27;-&#x27; in file_dt_str:
+                        file_dt = datetime.strptime(file_dt_str, &quot;%Y%m%d-%H%M%S&quot;)
+                    else:
+                        file_dt = datetime.strptime(file_dt_str, &quot;%Y%m%d_%H%M%S&quot;)
+                    if start_dt &lt;= file_dt &lt;= end_dt:
+                        matching_files.append(f)
+                except ValueError:
+                    continue
+        
+        if not matching_files:
+            raise FileNotFoundError(f&quot;No pickle files found within datetime range {datetime_range} in directory &#x27;{directory}&#x27;&quot;)
+        latest_file = max(matching_files, key=os.path.getctime)
+    
+    # If datetime string provided, filter files containing that datetime
+    elif datetime_str is not None:
+        matching_files = [f for f in pickle_files if datetime_str in f]
+        if not matching_files:
+            raise FileNotFoundError(f&quot;No pickle files found matching datetime &#x27;{datetime_str}&#x27; in directory &#x27;{directory}&#x27;&quot;)
+        # If multiple files match, return the most recent one
+        latest_file = max(matching_files, key=os.path.getctime)
+    else:
+        # Sort files by creation time (most recent last)
+        latest_file = max(pickle_files, key=os.path.getctime)
+    
+    return latest_file
+
+def main():
+    def parse_args():
+        &quot;&quot;&quot;Parse command line arguments.&quot;&quot;&quot;
+        parser = argparse.ArgumentParser(description=&quot;Plot episode features from trajectory data&quot;)
+        parser.add_argument(&quot;--directory&quot;, &quot;-d&quot;, type=str, default=&quot;trajectories&quot;, 
+                            help=&quot;Directory containing trajectory pickle files&quot;)
+        parser.add_argument(&quot;--combo&quot;, &quot;-c&quot;, type=str, nargs=&#x27;+&#x27;, default=[&quot;BB,LL&quot;], 
+                    help=&quot;Combo description(s) to filter pickle files (can provide multiple)&quot;)
+        parser.add_argument(&quot;--save&quot;, type=str, default=&quot;intra-episode-figs&quot;, 
+                    help=&quot;Save Directory for plots (can provide multiple)&quot;)
+        return parser.parse_args()
+
+    args = parse_args()
+    &quot;&quot;&quot;Load trajectory batch from latest pickle file and generate plots.&quot;&quot;&quot;
+
+    # plot_same_axis([2],[&quot;quant_left&quot;],args.combo,input_dir=args.directory, output_dir=args.save+f&quot;/single_plots&quot;)
+
+    for combo in args.combo:
+        try:
+            # Find and load the latest pickle file for each combo
+            latest_file = get_latest_pickle_file(directory=args.directory, combo_desc=combo)
+            print(f&quot;Loading trajectory data from: {latest_file}&quot;)
+            
+            with open(latest_file, &quot;rb&quot;) as f:
+                traj_batch = pickle.load(f)
+            print(f&quot;Loaded trajectory batch with {len(traj_batch)} agents.&quot;)
+            # Plot episode features
+            plot_episode_features(traj_batch, output_dir=args.save+f&quot;/{combo}&quot;,)
+            # plot_specific(traj_batch,[0],[&quot;quant_left&quot;], output_dir=args.save+f&quot;/{combo}&quot;)
+            print(f&quot;Plotting complete. Check the &#x27;intra-episode-figs&#x27; directory for output.&quot;)
+            
+        except Exception as e:
+            print(f&quot;Error processing combo &#x27;{combo}&#x27;: {e}&quot;)
+
+def plot_same_axis(env_indices, features,combos,input_dir=&quot;&quot;, output_dir=&quot;intra-episode-figs&quot;, feature_names=None, obs_features=None, 
+                   custom_titles=None, custom_ylabels=None, custom_legends=None, subplot_layout=None, datetime_str=None, datetime_range=None,colour_map=None):
+    &quot;&quot;&quot;
+    Plot features from multiple combos on the same axes.
+    
+    Args:
+        custom_titles: Dict mapping feature names to custom titles, e.g., {&quot;action&quot;: &quot;My Custom Title&quot;}
+        custom_ylabels: Dict mapping feature names to custom y-labels, e.g., {&quot;action&quot;: &quot;Custom Y Label&quot;}
+        custom_legends: Dict mapping combo names to custom legend labels, e.g., {&quot;B&quot;: &quot;Buyer&quot;, &quot;L&quot;: &quot;Liquidity Provider&quot;}
+        subplot_layout: Tuple (vertical, horizontal) specifying subplot grid layout. Must satisfy vertical*horizontal == len(env_indices).
+                       Defaults to (len(env_indices), 1) if not provided.
+        datetime_str: Optional datetime string to match in filename (e.g., &quot;20260123-143022&quot;)
+        datetime_range: Optional tuple of (start_datetime_str, end_datetime_str) to filter files within a datetime range.
+    &quot;&quot;&quot;
+    num_agent_types = 2
+    os.makedirs(output_dir, exist_ok=True)
+    cmap = plt.cm.get_cmap(&#x27;seismic&#x27;, num_agent_types) if colour_map is None else mcolors.ListedColormap(colour_map)
+    num_envs= len(env_indices)
+    
+    # Set up subplot layout
+    if subplot_layout is None:
+        subplot_layout = (num_envs, 1)
+    
+    nrows, ncols = subplot_layout
+    if nrows * ncols != num_envs:
+        raise ValueError(f&quot;subplot_layout {subplot_layout} does not match number of environments {num_envs}. Must satisfy nrows*ncols == num_envs&quot;)
+    
+    info_fig, info_axes = plt.subplots(nrows, ncols, figsize=(7*ncols, 5*nrows), sharex=True)
+    
+    # Flatten axes array for consistent indexing
+    if num_envs == 1:
+        info_axes = [info_axes]
+    else:
+        info_axes = info_axes.flatten()
+    
+    # Track handles and labels for shared legend
+    legend_handles = []
+    legend_labels = []
+    
+    for c_indx, c in enumerate(combos):
+        latest_file = get_latest_pickle_file(directory=input_dir, combo_desc=c, datetime_str=datetime_str, datetime_range=datetime_range)
+        print(f&quot;Loading trajectory data from: {latest_file}&quot;)
+        
+        with open(latest_file, &quot;rb&quot;) as f:
+            traj_batch = pickle.load(f)
+        print(f&quot;Loaded trajectory batch with {len(traj_batch)} agents.&quot;)
+        for key in features:
+
+            steps = np.arange(traj_batch[0].action.shape[0])
+            
+            # Track all y-values for action plots to ensure consistent y-axis
+            all_action_values = [] if key == &quot;action&quot; else None
+            print(info_axes)
+
+            # Plot this metric for each agent type on the same subplot
+            for env_idx,env_actual in enumerate(env_indices):
+                # Check if this is a world feature (plot once, not per agent)
+                is_world_feature = False
+                if &#x27;world&#x27; in traj_batch[0].info and key in traj_batch[0].info[&#x27;world&#x27;]:
+                    is_world_feature = True
+                    values = traj_batch[0].info[&#x27;world&#x27;][key]
+                    
+                    if len(values.shape) &lt;= 2:  # Only plot simple scalar features
+                        if len(values.shape) == 3:
+                            env_values = values[:, env_actual, 0] + values[:, env_actual, 1] / 1e9
+                        elif len(values.shape) == 2:
+                            env_values = values[:, env_actual]
+                        else:
+                            env_values = values
+                        
+                        # Get custom legend label if provided (use first combo for world features)
+                        legend_label = custom_legends.get(c, f&quot;World - {c}&quot;) if custom_legends else f&quot;World - {c}&quot;
+                        
+                        if key == &quot;action&quot;:
+                            line = info_axes[env_idx].scatter(steps, env_values, color=cmap(c_indx), label=legend_label, alpha=0.6, s=20, zorder=3)
+                            all_action_values.extend(env_values)
+                        else:
+                            line = info_axes[env_idx].plot(steps, env_values, color=cmap(c_indx), label=legend_label)[0]
+                        
+                        # Collect legend handles and labels only once (from first environment)
+                        if env_idx == 0 and legend_label not in legend_labels:
+                            legend_handles.append(line)
+                            legend_labels.append(legend_label)
+                        
+                        # Set title, xlabel, ylabel with custom values if provided
+                        title = custom_titles.get(key, f&quot;Trajectory plot for {key} measure&quot;) if custom_titles else f&quot;Trajectory plot for {key} measure&quot;
+                        ylabel = custom_ylabels.get(key, key) if custom_ylabels else key
+                        
+                        # Format title with environment index if placeholder exists
+                        title = title.format(env_idx=env_actual)
+                        ylabel = ylabel.format(env_idx=env_actual)
+                        
+                        # Determine position in grid
+                        row = env_idx // ncols
+                        col = env_idx % ncols
+                        
+                        info_axes[env_idx].set_title(title, fontsize=18)
+                        
+                        # Only show xlabel on bottom row
+                        if row == nrows - 1:
+                            info_axes[env_idx].set_xlabel(&quot;Steps&quot;,fontsize=16)
+                        
+                        # Only show ylabel on first column
+                        if col == 0:
+                            info_axes[env_idx].set_ylabel(ylabel,fontsize=16)
+                        
+                        # Remove individual legends from subplots
+                        info_axes[env_idx].grid(True)
+                    else:
+                        print(f&quot;Skipping plotting for world {key} as it has more than 2 dimensions. {values.shape}&quot;)
+                
+                # If not a world feature, plot per-agent features
+                if not is_world_feature:
+                    for agent_idx, traj in enumerate(traj_batch):
+                        # Handle special cases for action and reward
+                        if key == &quot;action&quot;:
+                            values = traj.action
+                        elif key == &quot;reward&quot;:
+                            values = traj.reward
+                        elif &#x27;agent&#x27; in traj.info and key in traj.info[&#x27;agent&#x27;]:
+                            values = traj.info[&#x27;agent&#x27;][key]
+                        else:
+                            continue
+                    
+                        if len(values.shape) &lt;= 2:  # Only plot simple scalar features
+                            env_values = values[:, env_actual] if len(values.shape) &gt; 1 else values
+                            
+                            # Get custom legend label if provided
+                            legend_label = custom_legends.get(c, f&quot;Execution Agent - {c}&quot;) if custom_legends else f&quot;Execution Agent - {c}&quot;
+                            
+                            if key == &quot;action&quot;:
+                                line = info_axes[env_idx].scatter(steps, env_values, color=cmap(c_indx), label=legend_label, alpha=0.6, s=20, zorder=3)
+                                all_action_values.extend(env_values)
+                            else:
+                                line = info_axes[env_idx].plot(steps, env_values, color=cmap(c_indx), label=legend_label)[0]
+                            
+                            # Collect legend handles and labels only once (from first environment)
+                            if env_idx == 0 and legend_label not in legend_labels:
+                                legend_handles.append(line)
+                                legend_labels.append(legend_label)
+                            
+                            # Set title, xlabel, ylabel with custom values if provided
+                            title = custom_titles.get(key, f&quot;Trajectory plot for {key} measure&quot;) if custom_titles else f&quot;Trajectory plot for {key} measure&quot;
+                            ylabel = custom_ylabels.get(key, key) if custom_ylabels else key
+                            
+                            # Format title with environment index if placeholder exists
+                            title = title.format(env_idx=env_actual)
+                            ylabel = ylabel.format(env_idx=env_actual)
+                            
+                            # Determine position in grid
+                            row = env_idx // ncols
+                            col = env_idx % ncols
+                            
+                            info_axes[env_idx].set_title(title, fontsize=18)
+                            
+                            # Only show xlabel on bottom row
+                            if row == nrows - 1:
+                                info_axes[env_idx].set_xlabel(&quot;Steps&quot;,fontsize=16)
+                            
+                            # Only show ylabel on first column
+                            if col == 0:
+                                info_axes[env_idx].set_ylabel(ylabel,fontsize=16)
+                            
+                            # Remove individual legends from subplots
+                            info_axes[env_idx].grid(True)
+                        else:
+                            print(f&quot;Skipping plotting for {key} as it has more than 2 dimensions. {values.shape}&quot;)
+    
+    # Apply consistent y-axis limits for action plots across all environments
+    if all_action_values is not None and len(all_action_values) &gt; 0:
+        y_min = np.min(all_action_values)
+        y_max = np.max(all_action_values)
+        y_range = y_max - y_min
+        # Add 5% padding
+        y_min_padded = y_min - 0.05 * y_range
+        y_max_padded = y_max + 0.05 * y_range
+        
+        # Apply to all subplots
+        for env_idx in range(num_envs):
+            info_axes[env_idx].set_ylim(y_min_padded, y_max_padded)
+    
+    # Add a single legend outside the subplots (after all plotting is done)
+    if legend_handles:
+        info_fig.legend(legend_handles, legend_labels, loc=&#x27;lower center&#x27;, bbox_to_anchor=(0.5, -0.05), 
+                       ncol=len(legend_labels), fontsize=14, frameon=True)
+    
+    # Save the figure for this metric
+    info_fig.tight_layout()
+    # Adjust layout to make room for legend at bottom
+    if legend_handles:
+        info_fig.subplots_adjust(bottom=0.15)
+    
+    metric_path = os.path.join(output_dir, f&quot;Mega_plot_{time.strftime(&#x27;%Y%m%d-%H%M%S&#x27;)}.png&quot;)
+    print(f&quot;Saving plot to: {metric_path}&quot;)
+    info_fig.savefig(metric_path, bbox_inches=&#x27;tight&#x27;)
+    plt.close(info_fig)
+
+
+
+def plot_specific(traj_batch,env_indices,features, output_dir=&quot;intra-episode-figs&quot;, feature_names=None, obs_features=None):
+    # Create output directory if it doesn&#x27;t exist
+    os.makedirs(output_dir, exist_ok=True)
+    
+    num_agent_types = len(traj_batch)
+    # Create a colormap that can handle all agent types
+    cmap = plt.cm.get_cmap(&#x27;viridis&#x27;, num_agent_types)
+    
+    # Get the number of environments
+    num_envs = len(env_indices)
+    
+    # Create figure with subplots for each environment
+    fig, axes = plt.subplots(num_envs, 1, figsize=(12, 5*num_envs), sharex=True)
+    if num_envs == 1:
+        axes = [axes]
+    
+    # Plot rewards - one subplot per environment on a single figure
+    fig_rewards = plt.figure(figsize=(12, 5*num_envs))
+    for env_idx in env_indices:
+        ax_reward = fig_rewards.add_subplot(num_envs, 1, env_idx+1)
+        steps = np.arange(traj_batch[0].reward.shape[0])
+        
+        # For each agent type, plot a line with different color
+        for agent_idx, traj in enumerate(traj_batch):
+            rewards = traj.reward
+            env_rewards = rewards[:, env_idx] if len(rewards.shape) &gt; 1 else rewards
+            ax_reward.plot(steps, env_rewards, color=cmap(agent_idx), label=f&quot;Agent Type {agent_idx}&quot;)
+        
+        ax_reward.set_title(f&quot;Environment {env_idx} Rewards&quot;)
+        ax_reward.set_xlabel(&quot;Steps&quot;)
+        ax_reward.set_ylabel(&quot;Reward&quot;)
+        ax_reward.legend()
+        ax_reward.grid(True)
+    
+    fig_rewards.tight_layout()
+    output_path = os.path.join(output_dir, f&quot;rewards_all_envs_{time.strftime(&#x27;%Y%m%d-%H%M%S&#x27;)}.png&quot;)
+    fig_rewards.savefig(output_path)
+    plt.close(fig_rewards)
+    
+    # Plot actions - one subplot per environment on a single figure
+    fig_actions = plt.figure(figsize=(12, 5*num_envs))
+    for env_idx in env_indices:
+        ax_action = fig_actions.add_subplot(num_envs, 1, env_idx+1)
+        steps = np.arange(traj_batch[0].action.shape[0])
+        
+        # For each agent type, plot a line with different color
+        for agent_idx, traj in enumerate(traj_batch):
+            actions = traj.action
+            env_actions = actions[:, env_idx] if len(actions.shape) &gt; 1 else actions
+            ax_action.plot(steps, env_actions, color=cmap(agent_idx), label=f&quot;Agent Type {agent_idx}&quot;)
+        
+        ax_action.set_title(f&quot;Environment {env_idx} Actions&quot;)
+        ax_action.set_xlabel(&quot;Steps&quot;)
+        ax_action.set_ylabel(&quot;Action&quot;)
+        ax_action.legend()
+        ax_action.grid(True)
+    
+    fig_actions.tight_layout()
+    output_path = os.path.join(output_dir, f&quot;actions_all_envs_{time.strftime(&#x27;%Y%m%d-%H%M%S&#x27;)}.png&quot;)
+    fig_actions.savefig(output_path)
+    plt.close(fig_actions)
+    
+    # Plot agent-specific info
+    if hasattr(traj_batch[0], &#x27;info&#x27;) and traj_batch[0].info is not None:
+        # Collect all unique keys from agent info across all agent types
+        all_keys = set()
+        for agent_idx, traj in enumerate(traj_batch):
+            if &#x27;agent&#x27; in traj.info:
+                agent_info = traj.info[&#x27;agent&#x27;]
+                all_keys.update(agent_info.keys())
+        print(all_keys)
+        
+        # For each metric, create a figure with subplots for each environment
+        for key in all_keys:
+            if key not in features:
+                continue
+            for agent_idx, traj in enumerate(traj_batch):
+                if &#x27;agent&#x27; in traj.info and key in traj.info[&#x27;agent&#x27;]:
+                    values = traj.info[&#x27;agent&#x27;][key]
+            # If values is a dict, create a subplot for each key in the dict
+            if isinstance(values, dict):
+                # Create a figure with subplots for each environment
+                all_sub_keys = set()
+                for agent_idx, traj in enumerate(traj_batch):
+                    if &#x27;agent&#x27; in traj.info:
+                        agent_info = traj.info[&#x27;agent&#x27;][key]
+                        all_sub_keys.update(agent_info.keys())
+                print(all_sub_keys)
+                subkey_to_index = {subkey: i for i, subkey in enumerate(all_sub_keys)}
+                info_fig, info_axes = plt.subplots(num_envs, len(all_sub_keys), figsize=(6*len(all_sub_keys), 5*num_envs), sharex=True)
+                if num_envs == 1:
+                    info_axes = [info_axes]
+                for env_idx in range(num_envs):
+                    for agent_idx, traj in enumerate(traj_batch):
+                        if &#x27;agent&#x27; in traj.info and key in traj.info[&#x27;agent&#x27;]:
+                            values = traj.info[&#x27;agent&#x27;][key]      
+                            print(values.keys())
+                            for subkey in all_sub_keys:
+                                if subkey not in values:
+                                    # print(f&quot;Skipping plotting for {key}.{subkey} as it is not present in agent info.&quot;)
+                                    continue
+                                subvalues = values[subkey]
+                                if len(subvalues.shape) &lt;= 2:  # Only plot simple scalar features
+                                    # print(f&quot;Plotting {key}.{subkey} for agent type {agent_idx} in environment {env_idx}&quot;)
+                                    env_values = subvalues[:, env_idx] if len(subvalues.shape) &gt; 1 else subvalues
+                                    info_axes[env_idx,subkey_to_index[subkey]].plot(steps, env_values, color=cmap(agent_idx), 
+                                                               label=f&quot;Agent Type {agent_idx} - {subkey}&quot;)
+                                    info_axes[env_idx,subkey_to_index[subkey]].set_title(f&quot;Environment {env_idx} - {key}.{subkey}&quot;)
+                                    info_axes[env_idx,subkey_to_index[subkey]].set_xlabel(&quot;Steps&quot;)
+                                    info_axes[env_idx,subkey_to_index[subkey]].set_ylabel(f&quot;{key}.{subkey}&quot;)
+                                    info_axes[env_idx,subkey_to_index[subkey]].legend()
+                                    info_axes[env_idx,subkey_to_index[subkey]].grid(True)
+                                else:
+                                    print(f&quot;Skipping plotting for {key}.{subkey} as it has more than 2 dimensions. {subvalues.shape}&quot;)
+                # Save the figure for this metric
+                metric_path = os.path.join(output_dir, f&quot;{key}_all_agents_{time.strftime(&#x27;%Y%m%d-%H%M%S&#x27;)}.png&quot;)
+                info_fig.tight_layout()
+                info_fig.savefig(metric_path)
+                plt.close(info_fig)
+            elif hasattr(values, &#x27;shape&#x27;):  # Handle normal array case
+                # Create a figure with subplots for each environment
+                info_fig, info_axes = plt.subplots(num_envs, 1, figsize=(10, 5*num_envs), sharex=True)
+                if num_envs == 1:
+                    info_axes = [info_axes]
+                # Plot this metric for each agent type on the same subplot
+                for env_idx in range(num_envs):
+                    for agent_idx, traj in enumerate(traj_batch):
+                        if &#x27;agent&#x27; in traj.info and key in traj.info[&#x27;agent&#x27;]:
+                            values = traj.info[&#x27;agent&#x27;][key]      
+                            if len(values.shape) &lt;= 2:  # Only plot simple scalar features
+                                env_values = values[:, env_idx] if len(values.shape) &gt; 1 else values
+                                info_axes[env_idx].plot(steps, env_values, color=cmap(agent_idx), label=f&quot;Agent Type {agent_idx}&quot;)
+                                info_axes[env_idx].set_title(f&quot;Environment {env_idx} - {key}&quot;)
+                                info_axes[env_idx].set_xlabel(&quot;Steps&quot;)
+                                info_axes[env_idx].set_ylabel(key)
+                                info_axes[env_idx].legend()
+                                info_axes[env_idx].grid(True)
+                            else:
+                                print(f&quot;Skipping plotting for {key} as it has more than 2 dimensions. {values.shape}&quot;)
+                # Save the figure for this metric
+                metric_path = os.path.join(output_dir, f&quot;{key}_all_agents_{time.strftime(&#x27;%Y%m%d-%H%M%S&#x27;)}.png&quot;)
+                info_fig.tight_layout()
+                info_fig.savefig(metric_path)
+                plt.close(info_fig)
+            else:
+                print(f&quot;Skipping plotting for {key} as it is neither a dict nor has a shape attribute.&quot;)
+    
+    # Plot world info
+    if hasattr(traj_batch[0], &#x27;info&#x27;) and &#x27;world&#x27; in traj_batch[0].info:
+        world_info = traj_batch[0].info[&#x27;world&#x27;]
+        steps = np.arange(traj_batch[0].reward.shape[0])
+        
+        # Collect all unique keys from world info
+        world_keys = set()
+        for key in world_info:
+            world_keys.add(key)
+        
+        # For each world metric, create a figure with subplots for each environment
+        for key in world_keys:
+            if key not in features:
+                continue
+            # Skip if the key doesn&#x27;t contain plottable data
+            if key not in world_info or not hasattr(world_info[key], &#x27;shape&#x27;):
+                continue
+                
+            values = world_info[key]
+            
+            # Skip complex data structures
+            if len(values.shape) &gt; 3:
+                print(f&quot;Skipping plotting for world info {key} as it has more than 3 dimensions. {values.shape}&quot;)
+                continue
+                
+            # Create a figure with subplots for each environment
+            world_fig, world_axes = plt.subplots(num_envs, 1, figsize=(10, 5*num_envs), sharex=True)
+            if num_envs == 1:
+                world_axes = [world_axes]
+            
+            # Plot this world metric for each environment
+            for env_idx in range(num_envs):
+                if len(values.shape) == 2:
+                    env_values = values[:, env_idx]
+                    world_axes[env_idx].plot(steps, env_values, color=&#x27;blue&#x27;)  # World info uses blue
+                elif len(values.shape) == 3:
+                    env_values = values[:, env_idx,0]+ values[:, env_idx,1]/1e9
+                    world_axes[env_idx].plot(steps, env_values, color=&#x27;blue&#x27;)  # World info uses blue
+                else:
+                    world_axes[env_idx].plot(steps, values, color=&#x27;blue&#x27;)  # World info uses blue
+                    
+                world_axes[env_idx].set_title(f&quot;Environment {env_idx} - World {key}&quot;)
+                world_axes[env_idx].set_xlabel(&quot;Steps&quot;)
+                world_axes[env_idx].set_ylabel(key)
+                world_axes[env_idx].grid(True)
+            
+            # Save the figure for this metric
+            world_metric_path = os.path.join(output_dir, f&quot;world_{key}_{time.strftime(&#x27;%Y%m%d-%H%M%S&#x27;)}.png&quot;)
+            world_fig.tight_layout()
+            world_fig.savefig(world_metric_path)
+            plt.close(world_fig)
+
+
+
+def plot_episode_features(traj_batch, output_dir=&quot;intra-episode-figs&quot;, feature_names=None, obs_features=None):
+    &quot;&quot;&quot;
+    Plot features from trajectory batch for each environment.
+    
+    Args:
+        traj_batch: List of trajectory objects containing episode data
+        feature_names: Optional list of feature names to plot. If None, will try to infer from data.
+    &quot;&quot;&quot;
+    # Create output directory if it doesn&#x27;t exist
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # Create csvs subdirectory for CSV output
+    csv_dir = os.path.join(output_dir, &quot;csvs&quot;)
+    os.makedirs(csv_dir, exist_ok=True)
+    
+    num_agent_types = len(traj_batch)
+    # Create a colormap that can handle all agent types
+    cmap = plt.cm.get_cmap(&#x27;viridis&#x27;, num_agent_types)
+    
+    # Get the number of environments
+    num_envs = traj_batch[0].reward.shape[1] if len(traj_batch[0].reward.shape) &gt; 1 else 1
+    
+    # Initialize a dictionary to collect data for each environment&#x27;s CSV
+    # Structure: {env_idx: {&#x27;step&#x27;: [...], &#x27;feature_name&#x27;: [...], ...}}
+    env_csv_data = {env_idx: {&#x27;step&#x27;: np.arange(traj_batch[0].reward.shape[0]).tolist()} for env_idx in range(num_envs)}
+    
+    # Create figure with subplots for each environment
+    fig, axes = plt.subplots(num_envs, 1, figsize=(12, 5*num_envs), sharex=True)
+    if num_envs == 1:
+        axes = [axes]
+    
+    # Plot rewards - one subplot per environment on a single figure
+    fig_rewards = plt.figure(figsize=(12, 5*num_envs))
+    for env_idx in range(num_envs):
+        ax_reward = fig_rewards.add_subplot(num_envs, 1, env_idx+1)
+        steps = np.arange(traj_batch[0].reward.shape[0])
+        
+        # For each agent type, plot a line with different color
+        for agent_idx, traj in enumerate(traj_batch):
+            rewards = traj.reward
+            env_rewards = rewards[:, env_idx] if len(rewards.shape) &gt; 1 else rewards
+            ax_reward.plot(steps, env_rewards, color=cmap(agent_idx), label=f&quot;Agent Type {agent_idx}&quot;)
+            # Save to CSV data
+            env_csv_data[env_idx][f&#x27;reward_agent_{agent_idx}&#x27;] = env_rewards.tolist() if hasattr(env_rewards, &#x27;tolist&#x27;) else list(env_rewards)
+        
+        ax_reward.set_title(f&quot;Environment {env_idx} Rewards&quot;)
+        ax_reward.set_xlabel(&quot;Steps&quot;)
+        ax_reward.set_ylabel(&quot;Reward&quot;)
+        ax_reward.legend()
+        ax_reward.grid(True)
+    
+    fig_rewards.tight_layout()
+    output_path = os.path.join(output_dir, f&quot;rewards_all_envs_{time.strftime(&#x27;%Y%m%d-%H%M%S&#x27;)}.png&quot;)
+    fig_rewards.savefig(output_path)
+    plt.close(fig_rewards)
+    
+    # Plot actions - one subplot per environment on a single figure
+    fig_actions = plt.figure(figsize=(12, 5*num_envs))
+    for env_idx in range(num_envs):
+        ax_action = fig_actions.add_subplot(num_envs, 1, env_idx+1)
+        steps = np.arange(traj_batch[0].action.shape[0])
+        
+        # For each agent type, plot a line with different color
+        for agent_idx, traj in enumerate(traj_batch):
+            actions = traj.action
+            env_actions = actions[:, env_idx] if len(actions.shape) &gt; 1 else actions
+            ax_action.plot(steps, env_actions, color=cmap(agent_idx), label=f&quot;Agent Type {agent_idx}&quot;)
+            # Save to CSV data
+            env_csv_data[env_idx][f&#x27;action_agent_{agent_idx}&#x27;] = env_actions.tolist() if hasattr(env_actions, &#x27;tolist&#x27;) else list(env_actions)
+        
+        ax_action.set_title(f&quot;Environment {env_idx} Actions&quot;)
+        ax_action.set_xlabel(&quot;Steps&quot;)
+        ax_action.set_ylabel(&quot;Action&quot;)
+        ax_action.legend()
+        ax_action.grid(True)
+    
+    fig_actions.tight_layout()
+    output_path = os.path.join(output_dir, f&quot;actions_all_envs_{time.strftime(&#x27;%Y%m%d-%H%M%S&#x27;)}.png&quot;)
+    fig_actions.savefig(output_path)
+    plt.close(fig_actions)
+    
+    # Plot agent-specific info
+    if hasattr(traj_batch[0], &#x27;info&#x27;) and traj_batch[0].info is not None:
+        # Collect all unique keys from agent info across all agent types
+        all_keys = set()
+        for agent_idx, traj in enumerate(traj_batch):
+            if &#x27;agent&#x27; in traj.info:
+                agent_info = traj.info[&#x27;agent&#x27;]
+                all_keys.update(agent_info.keys())
+        print(all_keys)
+        
+        # For each metric, create a figure with subplots for each environment
+        for key in all_keys:
+            for agent_idx, traj in enumerate(traj_batch):
+                if &#x27;agent&#x27; in traj.info and key in traj.info[&#x27;agent&#x27;]:
+                    values = traj.info[&#x27;agent&#x27;][key]
+            # If values is a dict, create a subplot for each key in the dict
+            if isinstance(values, dict):
+                # Create a figure with subplots for each environment
+                all_sub_keys = set()
+                for agent_idx, traj in enumerate(traj_batch):
+                    if &#x27;agent&#x27; in traj.info:
+                        agent_info = traj.info[&#x27;agent&#x27;][key]
+                        all_sub_keys.update(agent_info.keys())
+                print(all_sub_keys)
+                subkey_to_index = {subkey: i for i, subkey in enumerate(all_sub_keys)}
+                info_fig, info_axes = plt.subplots(num_envs, len(all_sub_keys), figsize=(6*len(all_sub_keys), 5*num_envs), sharex=True)
+                if num_envs == 1:
+                    info_axes = [info_axes]
+                for env_idx in range(num_envs):
+                    for agent_idx, traj in enumerate(traj_batch):
+                        if &#x27;agent&#x27; in traj.info and key in traj.info[&#x27;agent&#x27;]:
+                            values = traj.info[&#x27;agent&#x27;][key]      
+                            print(values.keys())
+                            for subkey in all_sub_keys:
+                                if subkey not in values:
+                                    # print(f&quot;Skipping plotting for {key}.{subkey} as it is not present in agent info.&quot;)
+                                    continue
+                                subvalues = values[subkey]
+                                if len(subvalues.shape) &lt;= 2:  # Only plot simple scalar features
+                                    # print(f&quot;Plotting {key}.{subkey} for agent type {agent_idx} in environment {env_idx}&quot;)
+                                    env_values = subvalues[:, env_idx] if len(subvalues.shape) &gt; 1 else subvalues
+                                    info_axes[env_idx,subkey_to_index[subkey]].plot(steps, env_values, color=cmap(agent_idx), 
+                                                               label=f&quot;Agent Type {agent_idx} - {subkey}&quot;)
+                                    info_axes[env_idx,subkey_to_index[subkey]].set_title(f&quot;Environment {env_idx} - {key}.{subkey}&quot;)
+                                    info_axes[env_idx,subkey_to_index[subkey]].set_xlabel(&quot;Steps&quot;)
+                                    info_axes[env_idx,subkey_to_index[subkey]].set_ylabel(f&quot;{key}.{subkey}&quot;)
+                                    info_axes[env_idx,subkey_to_index[subkey]].legend()
+                                    info_axes[env_idx,subkey_to_index[subkey]].grid(True)
+                                    # Save to CSV data
+                                    csv_col_name = f&#x27;{key}_{subkey}_agent_{agent_idx}&#x27;
+                                    env_csv_data[env_idx][csv_col_name] = env_values.tolist() if hasattr(env_values, &#x27;tolist&#x27;) else list(env_values)
+                                else:
+                                    print(f&quot;Skipping plotting for {key}.{subkey} as it has more than 2 dimensions. {subvalues.shape}&quot;)
+                # Save the figure for this metric
+                metric_path = os.path.join(output_dir, f&quot;{key}_all_agents_{time.strftime(&#x27;%Y%m%d-%H%M%S&#x27;)}.png&quot;)
+                info_fig.tight_layout()
+                info_fig.savefig(metric_path)
+                plt.close(info_fig)
+            elif hasattr(values, &#x27;shape&#x27;):  # Handle normal array case
+                # Create a figure with subplots for each environment
+                info_fig, info_axes = plt.subplots(num_envs, 1, figsize=(10, 5*num_envs), sharex=True)
+                if num_envs == 1:
+                    info_axes = [info_axes]
+                # Plot this metric for each agent type on the same subplot
+                for env_idx in range(num_envs):
+                    for agent_idx, traj in enumerate(traj_batch):
+                        if &#x27;agent&#x27; in traj.info and key in traj.info[&#x27;agent&#x27;]:
+                            values = traj.info[&#x27;agent&#x27;][key]      
+                            if len(values.shape) &lt;= 2:  # Only plot simple scalar features
+                                env_values = values[:, env_idx] if len(values.shape) &gt; 1 else values
+                                info_axes[env_idx].plot(steps, env_values, color=cmap(agent_idx), label=f&quot;Agent Type {agent_idx}&quot;)
+                                info_axes[env_idx].set_title(f&quot;Environment {env_idx} - {key}&quot;)
+                                info_axes[env_idx].set_xlabel(&quot;Steps&quot;)
+                                info_axes[env_idx].set_ylabel(key)
+                                info_axes[env_idx].legend()
+                                info_axes[env_idx].grid(True)
+                                # Save to CSV data
+                                csv_col_name = f&#x27;{key}_agent_{agent_idx}&#x27;
+                                env_csv_data[env_idx][csv_col_name] = env_values.tolist() if hasattr(env_values, &#x27;tolist&#x27;) else list(env_values)
+                            else:
+                                print(f&quot;Skipping plotting for {key} as it has more than 2 dimensions. {values.shape}&quot;)
+                # Save the figure for this metric
+                metric_path = os.path.join(output_dir, f&quot;{key}_all_agents_{time.strftime(&#x27;%Y%m%d-%H%M%S&#x27;)}.png&quot;)
+                info_fig.tight_layout()
+                info_fig.savefig(metric_path)
+                plt.close(info_fig)
+            else:
+                print(f&quot;Skipping plotting for {key} as it is neither a dict nor has a shape attribute.&quot;)
+    
+    # Plot world info
+    if hasattr(traj_batch[0], &#x27;info&#x27;) and &#x27;world&#x27; in traj_batch[0].info:
+        world_info = traj_batch[0].info[&#x27;world&#x27;]
+        steps = np.arange(traj_batch[0].reward.shape[0])
+        
+        # Collect all unique keys from world info
+        world_keys = set()
+        for key in world_info:
+            world_keys.add(key)
+        
+        # For each world metric, create a figure with subplots for each environment
+        for key in world_keys:
+            # Skip if the key doesn&#x27;t contain plottable data
+            if key not in world_info or not hasattr(world_info[key], &#x27;shape&#x27;):
+                continue
+                
+            values = world_info[key]
+            
+            # Skip complex data structures
+            if len(values.shape) &gt; 3:
+                print(f&quot;Skipping plotting for world info {key} as it has more than 3 dimensions. {values.shape}&quot;)
+                continue
+                
+            # Create a figure with subplots for each environment
+            world_fig, world_axes = plt.subplots(num_envs, 1, figsize=(10, 5*num_envs), sharex=True)
+            if num_envs == 1:
+                world_axes = [world_axes]
+            
+            # Plot this world metric for each environment
+            for env_idx in range(num_envs):
+                if len(values.shape) == 2:
+                    env_values = values[:, env_idx]
+                    world_axes[env_idx].plot(steps, env_values, color=&#x27;blue&#x27;)  # World info uses blue
+                    # Save to CSV data
+                    env_csv_data[env_idx][f&#x27;world_{key}&#x27;] = env_values.tolist() if hasattr(env_values, &#x27;tolist&#x27;) else list(env_values)
+                elif len(values.shape) == 3:
+                    env_values = values[:, env_idx,0]+ values[:, env_idx,1]/1e9
+                    world_axes[env_idx].plot(steps, env_values, color=&#x27;blue&#x27;)  # World info uses blue
+                    # Save to CSV data
+                    env_csv_data[env_idx][f&#x27;world_{key}&#x27;] = env_values.tolist() if hasattr(env_values, &#x27;tolist&#x27;) else list(env_values)
+                else:
+                    world_axes[env_idx].plot(steps, values, color=&#x27;blue&#x27;)  # World info uses blue
+                    # Save to CSV data
+                    env_csv_data[env_idx][f&#x27;world_{key}&#x27;] = values.tolist() if hasattr(values, &#x27;tolist&#x27;) else list(values)
+                    
+                world_axes[env_idx].set_title(f&quot;Environment {env_idx} - World {key}&quot;)
+                world_axes[env_idx].set_xlabel(&quot;Steps&quot;)
+                world_axes[env_idx].set_ylabel(key)
+                world_axes[env_idx].grid(True)
+            
+            # Save the figure for this metric
+            world_metric_path = os.path.join(output_dir, f&quot;world_{key}_{time.strftime(&#x27;%Y%m%d-%H%M%S&#x27;)}.png&quot;)
+            world_fig.tight_layout()
+            world_fig.savefig(world_metric_path)
+            plt.close(world_fig)
+    
+    # Save CSV files for each environment
+    timestamp = time.strftime(&#x27;%Y%m%d-%H%M%S&#x27;)
+    for env_idx in range(num_envs):
+        csv_path = os.path.join(csv_dir, f&quot;env_{env_idx}_{timestamp}.csv&quot;)
+        df = pd.DataFrame(env_csv_data[env_idx])
+        df.to_csv(csv_path, index=False)
+        print(f&quot;Saved CSV for environment {env_idx} to: {csv_path}&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../../../main.js"></script>
+</body>
+
+</html>

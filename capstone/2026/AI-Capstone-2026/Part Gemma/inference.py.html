@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part Gemma</a> / <span>inference.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">539 lines · 20.2 KB · <a href="inference.py">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;
+Gemma 4 Inference Script — Text Completion
+============================================
+
+Loads a trained Gemma 4 checkpoint from a MaxText training run and performs
+autoregressive text completion.  Given a prompt, the model generates tokens
+one-at-a-time (greedy or temperature-sampled) until it hits the max length
+or an EOS token.
+
+Usage (from the repo root):
+
+    # Default: 2B model, greedy decoding
+    python3 &quot;Part Gemma/inference.py&quot; \\
+        --prompt &quot;The meaning of life is&quot;
+
+    # 4B model (once training completes)
+    python3 &quot;Part Gemma/inference.py&quot; \\
+        --model gemma4-4b \\
+        --prompt &quot;The quick brown fox&quot;
+
+    # Sampling with temperature
+    python3 &quot;Part Gemma/inference.py&quot; \\
+        --prompt &quot;Once upon a time&quot; \\
+        --max_new_tokens 128 \\
+        --temperature 0.8
+
+    # Interactive mode
+    python3 &quot;Part Gemma/inference.py&quot; --interactive
+
+IMPORTANT:
+    The TPU can only be used by ONE process at a time. If training is still
+    running, you&#x27;ll get &quot;The TPU is already in use by process with pid ...&quot;.
+    Wait for training to finish or kill it first:
+        kill $(ps aux | grep &#x27;gemma4&#x27; | grep python3 | awk &#x27;{print $2}&#x27;)
+
+Environment:
+    Activate the project venv first:
+        source /home/Zacha/capstone/AI-Capstone-2026/.venv/bin/activate
+    PYTHONPATH must include the MaxText src directory:
+        export PYTHONPATH=/home/Zacha/capstone/AI-Capstone-2026/maxtext-main/src
+&quot;&quot;&quot;
+
+import argparse
+import os
+import sys
+import functools
+
+# ── Make sure MaxText is importable ──────────────────────────────────────────
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+_WORKSPACE = os.path.dirname(_SCRIPT_DIR)
+_MAXTEXT_SRC = os.path.join(_WORKSPACE, &quot;maxtext-main&quot;, &quot;src&quot;)
+if _MAXTEXT_SRC not in sys.path:
+    sys.path.insert(0, _MAXTEXT_SRC)
+
+os.environ.setdefault(
+    &quot;MAXTEXT_REPO_ROOT&quot;,
+    os.path.join(_WORKSPACE, &quot;maxtext-main&quot;),
+)
+
+# Suppress noisy TF/JAX/MaxText logging
+import logging
+import absl.logging
+
+logging.getLogger().setLevel(logging.ERROR)
+absl.logging.set_verbosity(absl.logging.ERROR)
+
+os.environ[&quot;TF_CPP_MIN_LOG_LEVEL&quot;] = &quot;3&quot;
+os.environ[&quot;JAX_CPP_MIN_LOG_LEVEL&quot;] = &quot;3&quot;
+
+try:
+    import tensorflow as tf
+    tf.config.set_visible_devices([], &quot;GPU&quot;)
+except Exception:
+    pass
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from flax.linen import partitioning as nn_partitioning
+
+from maxtext.configs import pyconfig
+from maxtext.common import checkpointing
+from maxtext.common.common_types import MODEL_MODE_TRAIN
+from maxtext.layers import quantizations
+from maxtext.models import models
+from maxtext.utils import max_utils, maxtext_utils
+from maxtext.utils.globals import MAXTEXT_CONFIGS_DIR
+
+from transformers import AutoTokenizer
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Model Presets
+# ──────────────────────────────────────────────────────────────────────────────
+# Each preset maps to a completed training run on GCS.  To switch models,
+# just pass --model gemma4-2b or --model gemma4-4b.
+
+MODEL_PRESETS = {
+    &quot;gemma4-2b&quot;: {
+        &quot;base_output_directory&quot;: &quot;gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-2b-pretrain&quot;,
+        &quot;run_name&quot;: &quot;gemma4_2b_c4_hf_pretrain_2026-04-28-17-09&quot;,
+        &quot;tokenizer_path&quot;: &quot;google/gemma-4-26b-a4b-it&quot;,
+        &quot;description&quot;: &quot;2.039B params, 77K steps on C4 (completed Apr 28)&quot;,
+    },
+    &quot;gemma4-4b&quot;: {
+        &quot;base_output_directory&quot;: &quot;gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-4b-pretrain&quot;,
+        &quot;run_name&quot;: &quot;gemma4_4b_c4_hf_pretrain_2026-04-29-16-49&quot;,
+        &quot;tokenizer_path&quot;: &quot;google/gemma-4-26b-a4b-it&quot;,
+        &quot;description&quot;: &quot;5.098B params, 180K steps on C4 (completed Apr 30)&quot;,
+    },
+}
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Config Construction
+# ──────────────────────────────────────────────────────────────────────────────
+
+def build_config_argv(model_name: str, preset: dict) -&gt; list[str]:
+    &quot;&quot;&quot;Build the argv list that pyconfig.initialize expects.&quot;&quot;&quot;
+    base_yml = os.path.join(MAXTEXT_CONFIGS_DIR, &quot;base.yml&quot;)
+    return [
+        &quot;&quot;,  # program name placeholder (consumed by absl)
+        base_yml,
+        f&quot;model_name={model_name}&quot;,
+        f&quot;run_name={preset[&#x27;run_name&#x27;]}&quot;,
+        f&quot;base_output_directory={preset[&#x27;base_output_directory&#x27;]}&quot;,
+        # Inference-specific overrides
+        &quot;per_device_batch_size=1&quot;,
+        &quot;max_target_length=512&quot;,
+        &quot;ici_fsdp_parallelism=-1&quot;,
+        &quot;ici_tensor_parallelism=1&quot;,
+        # Checkpointing — we only need to *read*, so disable writes
+        &quot;enable_checkpointing=true&quot;,
+        &quot;async_checkpointing=false&quot;,
+        &quot;checkpoint_period=1&quot;,
+        &quot;steps=1&quot;,
+        &quot;remat_policy=full&quot;,
+        # Dataset config (needed for pyconfig init, not actually used)
+        &quot;dataset_type=hf&quot;,
+        &quot;hf_path=allenai/c4&quot;,
+        &quot;hf_data_dir=en&quot;,
+        &quot;tokenizer_type=huggingface&quot;,
+        f&quot;tokenizer_path={preset[&#x27;tokenizer_path&#x27;]}&quot;,
+        &quot;gcs_metrics=false&quot;,
+        &quot;log_config=false&quot;,
+    ]
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Tokenizer
+# ──────────────────────────────────────────────────────────────────────────────
+
+def load_tokenizer(tokenizer_path: str):
+    &quot;&quot;&quot;Load a HuggingFace tokenizer.&quot;&quot;&quot;
+    print(f&quot;  Tokenizer: {tokenizer_path}&quot;)
+    tokenizer = AutoTokenizer.from_pretrained(
+        tokenizer_path, trust_remote_code=True
+    )
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    return tokenizer
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Model + Checkpoint Loading
+# ──────────────────────────────────────────────────────────────────────────────
+
+def load_model_and_params(config, mesh):
+    &quot;&quot;&quot;
+    Build the Linen model and restore the training checkpoint from GCS.
+
+    Returns (model, params) where params is the weight dict (no optimizer state).
+    &quot;&quot;&quot;
+    # 1. Build the model architecture
+    quant = quantizations.configure_quantization(config)
+    model = models.transformer_as_linen(
+        config, mesh, quant, model_mode=MODEL_MODE_TRAIN
+    )
+
+    # 2. Build an init function so Orbax knows the pytree shape to restore into
+    rng = jax.random.PRNGKey(0)
+    learning_rate_schedule = maxtext_utils.create_learning_rate_schedule(config)
+
+    from maxtext.optimizers import optimizers
+    tx = optimizers.get_optimizer(config, learning_rate_schedule)
+
+    init_state_fn = functools.partial(
+        maxtext_utils.init_initial_state, model, tx, config, True, rng
+    )
+
+    # 3. Point the checkpoint manager at the training run&#x27;s checkpoint dir
+    #    MaxText constructs this as: base_output_directory / run_name / checkpoints /
+    checkpoint_dir = os.path.join(
+        config.base_output_directory, config.run_name, &quot;checkpoints&quot;, &quot;&quot;
+    )
+    print(f&quot;  Checkpoint dir: {checkpoint_dir}&quot;)
+
+    checkpoint_manager = checkpointing.create_orbax_checkpoint_manager(
+        checkpoint_dir,
+        enable_checkpointing=True,
+        use_async=False,
+        save_interval_steps=1,
+        dataset_type=&quot;hf&quot;,
+    )
+
+    latest = checkpoint_manager.latest_step()
+    print(f&quot;  Latest checkpoint step: {latest}&quot;)
+
+    # 4. Restore the full training state (params + optimizer)
+    state, _, _, _ = maxtext_utils.setup_training_state(
+        None, config, mesh, checkpoint_manager, init_state_fn
+    )
+    state = max_utils.unbox_logicallypartioned(state)
+
+    step = int(state.step)
+    num_params = max_utils.calculate_num_params_from_pytree(state.params)
+    print(f&quot;  Restored step: {step}&quot;)
+    print(f&quot;  Parameters:    {num_params / 1e9:.3f}B&quot;)
+
+    # 5. Extract just the params (discard optimizer state to free memory)
+    params = state.params
+    del state  # free optimizer state
+
+    return model, params
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Forward Pass (JIT-compiled)
+# ──────────────────────────────────────────────────────────────────────────────
+
+def make_forward_fn(model):
+    &quot;&quot;&quot;
+    Create a JIT-compiled forward function that captures `model` in a closure.
+
+    This avoids passing model.apply as a traced JAX argument, which would fail
+    because model.apply is a Python object JAX cannot trace through.
+
+    Returns a function: forward(params, tokens, positions, segment_ids) -&gt; logits
+    &quot;&quot;&quot;
+
+    @jax.jit
+    def _forward(params, tokens, positions, segment_ids):
+        &quot;&quot;&quot;
+        Single forward pass.  Returns logits of shape [batch, seq_len, vocab].
+
+        We use model_mode=MODEL_MODE_TRAIN (not autoregressive) because we&#x27;re
+        doing full-sequence forward passes (no KV cache).  Dropout is disabled
+        via enable_dropout=False.
+        &quot;&quot;&quot;
+        logits = model.apply(
+            params,
+            tokens,
+            positions,
+            decoder_segment_ids=segment_ids,
+            enable_dropout=False,
+            model_mode=MODEL_MODE_TRAIN,
+        )
+        return logits
+
+    return _forward
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Text Generation
+# ──────────────────────────────────────────────────────────────────────────────
+
+def generate(
+    forward_fn,
+    params,
+    tokenizer,
+    prompt: str,
+    max_new_tokens: int = 64,
+    temperature: float = 0.0,
+    top_k: int = 50,
+    max_seq_len: int = 512,
+    global_batch_size: int = 4,
+):
+    &quot;&quot;&quot;
+    Autoregressive text generation.
+
+    At each step we feed the full sequence into the model, extract the logits
+    at the last real token position, and either argmax (greedy) or sample the
+    next token.
+
+    Note: Flash attention requires batch_dim &gt;= num_fsdp_devices. We tile
+    the single input across `global_batch_size` slots and use slot 0&#x27;s output.
+
+    Args:
+        forward_fn:       JIT-compiled forward function.
+        params:           Model weight dict.
+        tokenizer:        HuggingFace tokenizer.
+        prompt:         Text prompt to complete.
+        max_new_tokens: Max tokens to generate.
+        temperature:    0.0 = greedy, &gt;0 = sampling.
+        top_k:          Top-K filtering (only when temperature &gt; 0).
+        max_seq_len:    Must match config max_target_length (512).
+
+    Returns:
+        The full output string (prompt + generated text).
+    &quot;&quot;&quot;
+    # Encode the prompt
+    input_ids = tokenizer.encode(prompt, add_special_tokens=True)
+    if input_ids[0] != tokenizer.bos_token_id:
+        input_ids = [tokenizer.bos_token_id] + input_ids
+        
+    print(
+        f&quot;\n  Prompt tokens ({len(input_ids)}): &quot;
+        f&quot;{input_ids[:20]}{&#x27;...&#x27; if len(input_ids) &gt; 20 else &#x27;&#x27;}&quot;
+    )
+
+    eos_token_id = tokenizer.eos_token_id
+    generated_ids = list(input_ids)
+    rng = jax.random.PRNGKey(42)
+
+    strategy = (
+        &quot;greedy&quot;
+        if temperature == 0.0
+        else f&quot;sampling (T={temperature}, top_k={top_k})&quot;
+    )
+    print(f&quot;  Max new tokens: {max_new_tokens}&quot;)
+    print(f&quot;  Strategy:       {strategy}&quot;)
+    print(&quot;-&quot; * 60)
+
+    for step_i in range(max_new_tokens):
+        # Truncate to max_seq_len (keep the most recent tokens)
+        if len(generated_ids) &gt; max_seq_len:
+            context_ids = generated_ids[-max_seq_len:]
+        else:
+            context_ids = generated_ids
+
+        seq_len = len(context_ids)
+
+        # Build padded input arrays — single row first, then tile to global_batch_size
+        padded_ids = context_ids + [0] * (max_seq_len - seq_len)
+        row_tokens = jnp.array([padded_ids], dtype=jnp.int32)
+
+        # Positions: 0..seq_len-1 for real tokens, 0 for padding
+        row_positions = jnp.array(
+            [list(range(seq_len)) + [0] * (max_seq_len - seq_len)],
+            dtype=jnp.int32,
+        )
+
+        # Segment IDs: 1 for real tokens, 0 for padding
+        # This tells the attention mask to ignore padding positions
+        row_segment_ids = jnp.array(
+            [[1] * seq_len + [0] * (max_seq_len - seq_len)],
+            dtype=jnp.int32,
+        )
+
+        # Tile across batch dimension (flash attention requires batch &gt;= num_fsdp_devices)
+        tokens = jnp.tile(row_tokens, (global_batch_size, 1))
+        positions = jnp.tile(row_positions, (global_batch_size, 1))
+        segment_ids = jnp.tile(row_segment_ids, (global_batch_size, 1))
+
+        # Forward pass (JIT-compiled)
+        logits = forward_fn(params, tokens, positions, segment_ids)
+
+        # Extract logits from batch slot 0 at the last real token position
+        next_token_logits = logits[0, seq_len - 1, :]
+
+        if temperature == 0.0:
+            # Greedy decoding
+            next_token = jnp.argmax(next_token_logits).item()
+        else:
+            # Temperature-scaled sampling with top-k filtering
+            scaled_logits = next_token_logits / temperature
+
+            if top_k &gt; 0:
+                top_k_vals, top_k_idx = jax.lax.top_k(scaled_logits, top_k)
+                neg_inf = jnp.full_like(scaled_logits, -1e10)
+                scaled_logits = neg_inf.at[top_k_idx].set(top_k_vals)
+
+            rng, sample_rng = jax.random.split(rng)
+            next_token = jax.random.categorical(sample_rng, scaled_logits).item()
+
+        # Stop on EOS
+        if next_token == eos_token_id:
+            print(f&quot;\n[EOS at step {step_i + 1}]&quot;)
+            break
+
+        generated_ids.append(next_token)
+
+        # Stream output
+        token_text = tokenizer.decode([next_token])
+        print(token_text, end=&quot;&quot;, flush=True)
+
+    print(&quot;\n&quot; + &quot;-&quot; * 60)
+
+    return tokenizer.decode(generated_ids, skip_special_tokens=True)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Main
+# ──────────────────────────────────────────────────────────────────────────────
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=&quot;Run inference on a trained Gemma 4 MaxText checkpoint.&quot;,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        &quot;--model&quot;,
+        type=str,
+        default=&quot;gemma4-2b&quot;,
+        choices=list(MODEL_PRESETS.keys()),
+        help=&quot;Model preset to use (default: gemma4-2b).&quot;,
+    )
+    parser.add_argument(
+        &quot;--prompt&quot;,
+        type=str,
+        default=&quot;The meaning of life is&quot;,
+        help=&quot;Text prompt to complete.&quot;,
+    )
+    parser.add_argument(
+        &quot;--max_new_tokens&quot;,
+        type=int,
+        default=64,
+        help=&quot;Maximum number of tokens to generate.&quot;,
+    )
+    parser.add_argument(
+        &quot;--temperature&quot;,
+        type=float,
+        default=0.8,
+        help=&quot;Sampling temperature. 0.0 = greedy decoding.&quot;,
+    )
+    parser.add_argument(
+        &quot;--top_k&quot;,
+        type=int,
+        default=50,
+        help=&quot;Top-K filtering for sampling (only when temperature &gt; 0).&quot;,
+    )
+    parser.add_argument(
+        &quot;--interactive&quot;,
+        action=&quot;store_true&quot;,
+        help=&quot;Enter interactive mode after the first generation.&quot;,
+    )
+    args = parser.parse_args()
+
+    # ── Resolve preset ──
+    preset = MODEL_PRESETS[args.model]
+
+    print(&quot;=&quot; * 60)
+    print(f&quot;  Gemma 4 Inference&quot;)
+    print(f&quot;  Model:  {args.model} — {preset[&#x27;description&#x27;]}&quot;)
+    print(&quot;=&quot; * 60)
+
+    # ── Config (must happen before any JAX calls — initializes jax.distributed) ──
+    print(f&quot;\n  Initializing MaxText config for &#x27;{args.model}&#x27;...&quot;)
+    config_argv = build_config_argv(args.model, preset)
+    config = pyconfig.initialize(config_argv)
+
+    # ── JAX (safe to call after config init) ──
+    print(f&quot;  JAX devices: {jax.device_count()} ({jax.devices()[0].platform})&quot;)
+
+    # ── Mesh ──
+    devices_array = maxtext_utils.create_device_mesh(config)
+    mesh = jax.sharding.Mesh(devices_array, config.mesh_axes)
+    print(f&quot;  Mesh shape: {mesh.shape}&quot;)
+
+    # ── Tokenizer ──
+    tokenizer = load_tokenizer(preset[&quot;tokenizer_path&quot;])
+    print(f&quot;  Vocab size: {tokenizer.vocab_size}, EOS: {tokenizer.eos_token_id}&quot;)
+
+    # ── Load model + checkpoint ──
+    print(f&quot;\n  Loading model and checkpoint from GCS...&quot;)
+    with mesh, nn_partitioning.axis_rules(config.logical_axis_rules):
+        model, params = load_model_and_params(config, mesh)
+
+    # ── Compile forward function ──
+    print(f&quot;\n  Compiling forward function (first call will be slow)...&quot;)
+    forward_fn = make_forward_fn(model)
+
+    # ── Generate ──
+    def run_generation(prompt_text):
+        print(f&quot;\n{&#x27;=&#x27; * 60}&quot;)
+        print(f&quot;  PROMPT: {prompt_text}&quot;)
+        print(f&quot;{&#x27;=&#x27; * 60}&quot;)
+
+        # global_batch_size = per_device_batch * num_devices
+        global_batch_size = jax.device_count()
+        with mesh, nn_partitioning.axis_rules(config.logical_axis_rules):
+            output = generate(
+                forward_fn=forward_fn,
+                params=params,
+                tokenizer=tokenizer,
+                prompt=prompt_text,
+                max_new_tokens=args.max_new_tokens,
+                temperature=args.temperature,
+                top_k=args.top_k,
+                max_seq_len=512,
+                global_batch_size=global_batch_size,
+            )
+
+        print(f&quot;\n{&#x27;=&#x27; * 60}&quot;)
+        print(f&quot;  FULL OUTPUT:&quot;)
+        print(f&quot;{&#x27;=&#x27; * 60}&quot;)
+        print(output)
+        return output
+
+    if args.interactive:
+        print(f&quot;\n{&#x27;=&#x27; * 60}&quot;)
+        print(&quot;  INTERACTIVE MODE&quot;)
+        print(&quot;  Type a prompt and press Enter.  &#x27;quit&#x27; to exit.&quot;)
+        print(f&quot;{&#x27;=&#x27; * 60}&quot;)
+        while True:
+            try:
+                user_input = input(&quot;\n&gt;&gt;&gt; &quot;)
+            except (EOFError, KeyboardInterrupt):
+                print(&quot;\nBye!&quot;)
+                break
+            cmd = user_input.strip().lower()
+            if cmd in (&quot;quit&quot;, &quot;exit&quot;, &quot;q&quot;):
+                print(&quot;Bye!&quot;)
+                break
+            if not user_input.strip():
+                continue
+            run_generation(user_input)
+    elif args.prompt.lower() == &quot;all&quot;:
+        prompts = [
+            &quot;The capital of France is&quot;,
+            &quot;Once upon a time in a land far away&quot;,
+            &quot;The theory of relativity states that&quot;,
+            &quot;Artificial intelligence will&quot;,
+            &quot;The best way to learn a new language is&quot;,
+            &quot;In the year 2050&quot;,
+            &quot;The meaning of life is&quot;,
+            &quot;A funny joke about YU computer science is&quot;,
+            &quot;Why is AI a religious issue? Because&quot;
+        ]
+        for p in prompts:
+            run_generation(p)
+    else:
+        run_generation(args.prompt)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

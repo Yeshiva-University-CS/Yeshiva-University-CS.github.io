@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part 2</a> / <span>model.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">381 lines · 15.2 KB · <a href="model.py">View raw file</a></p>
+            <pre class="code-view"><code>import pandas as pd
+import numpy as np
+import os
+import glob
+import time
+import google.genai as genai
+
+# Constants
+scale_price = 10000.0  # LOBSTER prices are multiplied by 10000
+
+# Configure Gemini API
+API_KEY = &quot;REDACTED&quot;
+client = genai.Client(api_key=API_KEY)
+MODEL_ID = &#x27;gemini-2.5-flash&#x27;
+
+def load_data(data_dir):
+    &quot;&quot;&quot;
+    Loads LOBSTER message and orderbook files from the specified directory.
+    &quot;&quot;&quot;
+    message_files = glob.glob(os.path.join(data_dir, &quot;*message*.csv&quot;))
+    orderbook_files = glob.glob(os.path.join(data_dir, &quot;*orderbook*.csv&quot;))
+
+    if not message_files or not orderbook_files:
+        raise FileNotFoundError(f&quot;No message or orderbook files found in {data_dir}&quot;)
+
+    message_file = message_files[0]
+    orderbook_file = orderbook_files[0]
+
+    print(f&quot;Loading message file: {message_file}&quot;)
+    print(f&quot;Loading orderbook file: {orderbook_file}&quot;)
+
+    msg_cols = [&#x27;Time&#x27;, &#x27;Type&#x27;, &#x27;OrderID&#x27;, &#x27;Size&#x27;, &#x27;Price&#x27;, &#x27;Direction&#x27;]
+    messages = pd.read_csv(message_file, header=None, names=msg_cols)
+    orderbook = pd.read_csv(orderbook_file, header=None)
+    
+    # We really only need level 1 for TWAP (mid price)
+    orderbook.rename(columns={0: &#x27;Ask_Price_1&#x27;, 1: &#x27;Ask_Size_1&#x27;, 2: &#x27;Bid_Price_1&#x27;, 3: &#x27;Bid_Size_1&#x27;}, inplace=True)
+
+    # Scale prices to dollars
+    messages[&#x27;Price&#x27;] = messages[&#x27;Price&#x27;] / scale_price
+    orderbook[&#x27;Ask_Price_1&#x27;] = orderbook[&#x27;Ask_Price_1&#x27;] / scale_price
+    orderbook[&#x27;Bid_Price_1&#x27;] = orderbook[&#x27;Bid_Price_1&#x27;] / scale_price
+
+    return messages, orderbook
+
+def calculate_vwap(messages):
+    &quot;&quot;&quot;
+    Calculates Volume-Weighted Average Price (VWAP) for the day.
+    &quot;&quot;&quot;
+    trades = messages[messages[&#x27;Type&#x27;].isin([4, 5])].copy()
+    if trades.empty:
+        return 0.0, 0.0
+
+    trades[&#x27;DollarVolume&#x27;] = trades[&#x27;Price&#x27;] * trades[&#x27;Size&#x27;]
+    total_volume = trades[&#x27;Size&#x27;].sum()
+    total_dollar_volume = trades[&#x27;DollarVolume&#x27;].sum()
+    vwap = total_dollar_volume / total_volume
+    return vwap, total_volume
+
+def calculate_twap(messages, orderbook):
+    &quot;&quot;&quot;
+    Calculates Time-Weighted Average Price (TWAP) for the day.
+    &quot;&quot;&quot;
+    valid_books = orderbook[ (orderbook[&#x27;Ask_Price_1&#x27;] &gt; 0) &amp; (orderbook[&#x27;Bid_Price_1&#x27;] &gt; 0) ].copy()
+    valid_indices = valid_books.index
+    times = messages.loc[valid_indices, &#x27;Time&#x27;]
+    durations = times.shift(-1) - times
+    mid_prices = (valid_books[&#x27;Ask_Price_1&#x27;] + valid_books[&#x27;Bid_Price_1&#x27;]) / 2
+    
+    calc_df = pd.DataFrame({&#x27;MidPrice&#x27;: mid_prices, &#x27;Duration&#x27;: durations})
+    calc_df = calc_df.dropna()
+    calc_df = calc_df[calc_df[&#x27;Duration&#x27;] &gt; 0]
+    
+    weighted_sum = (calc_df[&#x27;MidPrice&#x27;] * calc_df[&#x27;Duration&#x27;]).sum()
+    total_duration = calc_df[&#x27;Duration&#x27;].sum()
+    
+    if total_duration == 0:
+        return 0.0
+        
+    twap = weighted_sum / total_duration
+    return twap
+
+def get_gemini_action_twap(current_time, current_price, shares_held, shares_remaining, time_remaining, min_lot, max_lot, last_trade=None):
+    &quot;&quot;&quot;
+    Prompts Gemini to decide how many shares to trade (0 = hold).
+    Returns an integer number of shares to buy this step.
+    &quot;&quot;&quot;
+    # How many shares we *should* have bought by now to be perfectly on schedule
+    total_shares = shares_held + shares_remaining
+    elapsed_fraction = 1.0 - (time_remaining / (time_remaining + current_time)) if (time_remaining + current_time) &gt; 0 else 0
+    shares_on_schedule = total_shares * elapsed_fraction
+    shares_deficit = shares_on_schedule - shares_held  # positive = behind schedule
+
+    if last_trade:
+        secs_since = current_time - last_trade[&#x27;Time&#x27;]
+        last_trade_str = (f&quot;{last_trade[&#x27;Quantity&#x27;]} shares @ ${last_trade[&#x27;Price&#x27;]:.2f} &quot;
+                          f&quot;({secs_since:.1f}s ago, at time {last_trade[&#x27;Time&#x27;]:.0f}s)&quot;)
+    else:
+        last_trade_str = &quot;No trades executed yet.&quot;
+
+    prompt = f&quot;&quot;&quot;
+    You are an AI trading agent executing a TWAP (Time-Weighted Average Price) order.
+
+    Current State:
+    - Current Time: {current_time:.2f} seconds from market open
+    - Current Market Price: ${current_price:.2f}
+    - Total Shares to Buy: {total_shares}
+    - Shares Already Bought: {shares_held}
+    - Shares Remaining to Buy: {shares_remaining}
+    - Time Remaining: {time_remaining:.2f} seconds
+
+    Last Executed Trade:
+    {last_trade_str}
+
+    Constraints:
+    - You can only buy 100 shares at a time
+    - or you can HOLD
+
+    Goal:
+    - Spread purchases evenly over the time alloted so your average execution price tracks the market TWAP.
+    - Avoid executing trades too close together — use the time since the last trade to judge pacing.
+
+    Respond with ONLY a single integer: the number of shares to buy right now (0 to hold).
+    No explanation, no units, just the integer.
+    &quot;&quot;&quot;
+
+    
+
+    try:
+        response = client.models.generate_content(model=MODEL_ID, contents=prompt)
+        text = response.text.strip()
+        # Extract first integer found in the response
+        import re
+        match = re.search(r&#x27;\b(\d+)\b&#x27;, text)
+        if match:
+            qty = int(match.group(1))
+            # Clamp to valid range
+            if qty &lt; min_lot:
+                qty = 0  # treat sub-minimum as hold
+            qty = min(qty, max_lot, shares_remaining)
+            return qty
+        return 0  # Default: hold
+    except Exception as e:
+        print(f&quot;Gemini API Error: {e}&quot;)
+        return 0
+
+def get_gemini_action_vwap(current_time, current_price, shares_held, shares_remaining,
+                           time_remaining, min_lot, max_lot,
+                           volume_fraction, last_trade=None):
+    &quot;&quot;&quot;
+    Prompts Gemini to decide how many shares to trade using VWAP pacing.
+    volume_fraction: fraction of total day volume that has traded so far (0.0–1.0).
+    Returns an integer number of shares to buy this step.
+    &quot;&quot;&quot;
+    total_shares = shares_held + shares_remaining
+
+    # VWAP schedule: we should have executed the same fraction of our order
+    # as the fraction of total market volume that has already traded.
+    shares_on_vwap_schedule = total_shares * volume_fraction
+    vwap_deficit = shares_on_vwap_schedule - shares_held  # positive = behind schedule
+
+    if last_trade:
+        secs_since = current_time - last_trade[&#x27;Time&#x27;]
+        last_trade_str = (
+            f&quot;{last_trade[&#x27;Quantity&#x27;]} shares @ ${last_trade[&#x27;Price&#x27;]:.2f} &quot;
+            f&quot;({secs_since:.1f}s ago, at time {last_trade[&#x27;Time&#x27;]:.0f}s)&quot;
+        )
+    else:
+        last_trade_str = &quot;No trades executed yet.&quot;
+
+    prompt = f&quot;&quot;&quot;
+    You are an AI trading agent executing a VWAP (Volume-Weighted Average Price) order.
+
+    Current State:
+    - Current Time: {current_time:.2f} seconds from market open
+    - Current Market Price: ${current_price:.2f}
+    - Total Shares to Buy: {total_shares}
+    - Shares Already Bought: {shares_held}
+    - Shares Remaining to Buy: {shares_remaining}
+    - Time Remaining: {time_remaining:.2f} seconds
+
+    VWAP Schedule (volume-based pacing):
+    - Market Volume Traded So Far: {volume_fraction*100:.1f}% of total horizon volume
+    - Shares You Should Have Bought By Now: {shares_on_vwap_schedule:.1f}
+    - Schedule Deficit: {vwap_deficit:+.1f} shares (positive = behind, negative = ahead)
+
+    Last Executed Trade:
+    {last_trade_str}
+
+    Constraints:
+    - You can only buy 100 shares at a time
+    - or you can HOLD
+
+    Goal:
+    - Pace your purchases proportionally to market volume activity, not time.
+    - When market volume is high, you should be more active. When quiet, ease off.
+    - If your deficit is large (you are behind the volume schedule), consider buying now.
+    - If you are ahead of the volume schedule or just traded recently, HOLD.
+
+    Respond with ONLY a single integer: the number of shares to buy right now (0 to hold).
+    No explanation, no units, just the integer.
+    &quot;&quot;&quot;
+
+    try:
+        response = client.models.generate_content(model=MODEL_ID, contents=prompt)
+        text = response.text.strip()
+        import re
+        match = re.search(r&#x27;\b(\d+)\b&#x27;, text)
+        if match:
+            qty = int(match.group(1))
+            if qty &lt; min_lot:
+                qty = 0
+            qty = min(qty, max_lot, shares_remaining)
+            return qty
+        return 0
+    except Exception as e:
+        print(f&quot;Gemini API Error: {e}&quot;)
+        return 0
+
+def run_simulation(messages, orderbook, side, quantity, trade_size, horizon, num_steps,
+                   benchmark, benchmark_name, strategy=&#x27;twap&#x27;):
+    &quot;&quot;&quot;
+    Simulates the trading day over the first `horizon` data points,
+    calling Gemini `num_steps` times to decide how many shares to trade.
+
+    Args:
+        messages        : full message DataFrame (sliced to `horizon` rows)
+        orderbook       : full orderbook DataFrame (sliced to `horizon` rows)
+        side            : &#x27;buy&#x27; or &#x27;sell&#x27;
+        quantity        : total shares to execute
+        trade_size      : fixed lot size per trade
+        horizon         : number of data points to use from start of day
+        num_steps       : how many times Gemini is called (evenly spaced)
+        benchmark       : TWAP or VWAP price used for slippage calculation
+        benchmark_name  : label to print (&#x27;TWAP&#x27; or &#x27;VWAP&#x27;)
+        strategy        : &#x27;twap&#x27; or &#x27;vwap&#x27; — selects which prompt function to use
+    &quot;&quot;&quot;
+    # --- Slice to the requested horizon ---
+    messages  = messages.iloc[:horizon].reset_index(drop=True)
+    orderbook = orderbook.iloc[:horizon].reset_index(drop=True)
+
+    start_time = messages[&#x27;Time&#x27;].min()
+    end_time   = messages[&#x27;Time&#x27;].max()
+    duration   = end_time - start_time
+    step_size  = duration / num_steps
+
+    # Pre-compute cumulative volume profile for VWAP strategy
+    trade_mask        = messages[&#x27;Type&#x27;].isin([4, 5])
+    vol_series        = messages[&#x27;Size&#x27;].where(trade_mask, 0)
+    cumulative_volume = vol_series.cumsum()
+    total_volume      = cumulative_volume.iloc[-1] if not vol_series.empty else 1
+
+    side_up = side.upper()
+    print(f&quot;\n--- Starting {strategy.upper()} Execution Simulation ---&quot;)
+    print(f&quot;Goal: {side_up} {quantity} shares | Order size: {trade_size} | Horizon: {horizon} rows | Gemini steps: {num_steps}&quot;)
+    print(f&quot;Time Window: {start_time:.2f}s to {end_time:.2f}s ({duration:.2f}s total)&quot;)
+
+    shares_remaining = quantity
+    shares_executed  = 0
+    executed_trades  = []
+
+    current_sim_time = start_time
+    current_idx      = 0
+
+    while current_sim_time &lt; end_time and shares_remaining &gt; 0:
+        # Advance row index to match current sim time
+        while current_idx &lt; len(messages) and messages.loc[current_idx, &#x27;Time&#x27;] &lt; current_sim_time:
+            current_idx += 1
+
+        if current_idx &gt;= len(messages):
+            break
+
+        best_bid = orderbook.loc[current_idx, &#x27;Bid_Price_1&#x27;]
+        best_ask = orderbook.loc[current_idx, &#x27;Ask_Price_1&#x27;]
+
+        if best_bid &lt;= 0 or best_ask &lt;= 0:
+            current_sim_time += step_size
+            continue
+
+        mid_price      = (best_bid + best_ask) / 2
+        time_remaining = end_time - current_sim_time
+        last_trade     = executed_trades[-1] if executed_trades else None
+
+        # Dispatch to the right prompt function based on strategy
+        if strategy == &#x27;vwap&#x27;:
+            vol_so_far      = cumulative_volume.iloc[min(current_idx, len(messages) - 1)]
+            volume_fraction = vol_so_far / total_volume if total_volume &gt; 0 else 0
+            trade_qty = get_gemini_action_vwap(
+                current_sim_time, mid_price, shares_executed, shares_remaining, time_remaining,
+                min_lot=trade_size, max_lot=trade_size,
+                volume_fraction=volume_fraction,
+                last_trade=last_trade
+            )
+        else:  # twap
+            trade_qty = get_gemini_action_twap(
+                current_sim_time, mid_price, shares_executed, shares_remaining, time_remaining,
+                min_lot=trade_size, max_lot=trade_size,
+                last_trade=last_trade
+            )
+
+        action_label = f&quot;{side_up} {trade_qty}&quot; if trade_qty &gt; 0 else &quot;HOLD&quot;
+        print(f&quot;Step {current_idx:3d} | Time: {current_sim_time:.0f}s | Price: ${mid_price:.2f} &quot;
+              f&quot;| Rem: {shares_remaining} | Action: {action_label}&quot;)
+
+        if trade_qty &gt; 0:
+            # Buys cross the spread and lift the ask; sells hit the bid
+            exec_price = best_ask if side == &#x27;buy&#x27; else best_bid
+
+            executed_trades.append({
+                &#x27;Step&#x27;    : current_idx,
+                &#x27;Time&#x27;    : current_sim_time,
+                &#x27;Price&#x27;   : exec_price,
+                &#x27;Quantity&#x27;: trade_qty,
+                &#x27;Side&#x27;    : side_up,
+            })
+
+            shares_executed  += trade_qty
+            shares_remaining -= trade_qty
+            print(f&quot;   &gt;&gt;&gt; EXECUTED {trade_qty} shares @ ${exec_price:.2f}&quot;)
+
+        current_sim_time += step_size
+        time.sleep(1)   # rate-limit API calls
+
+    # --- Summary ---
+    print(f&quot;\n--- Simulation Complete ---&quot;)
+    if executed_trades:
+        avg_exec_price = sum(t[&#x27;Price&#x27;] * t[&#x27;Quantity&#x27;] for t in executed_trades) / shares_executed
+        # Slippage: positive = paid more than TWAP (bad for buys), negative = received less (bad for sells)
+        slippage      = avg_exec_price - benchmark
+        slippage_bps  = (slippage / benchmark) * 10000
+        slippage_sign = &quot;+&quot; if slippage &gt;= 0 else &quot;&quot;
+        print(f&quot;Shares {side_up}:            {shares_executed}/{quantity}&quot;)
+        print(f&quot;Avg Execution Price:    ${avg_exec_price:.4f}&quot;)
+        print(f&quot;Benchmark {benchmark_name}:         ${benchmark:.4f}&quot;)
+        print(f&quot;Slippage:              {slippage_sign}${slippage:.4f}  ({slippage_sign}{slippage_bps:.1f} bps)&quot;)
+    else:
+        print(&quot;No trades executed.&quot;)
+
+    return executed_trades
+
+def main():
+    # ── Configuration ──────────────────────────────────────────────
+    SIDE       = &#x27;buy&#x27;    # &#x27;buy&#x27; or &#x27;sell&#x27;
+    QUANTITY   = 500      # total shares to execute
+    ORDER_SIZE = 100      # lot size per trade
+    HORIZON    = 10000    # number of data points (rows) to use from start of day
+    NUM_STEPS  = 10       # how many times Gemini is asked (evenly spaced across the horizon)
+    STRATEGY   = &#x27;vwap&#x27;   # &#x27;twap&#x27; or &#x27;vwap&#x27;
+    # ───────────────────────────────────────────────────────────────
+
+    sample_dir = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        &quot;..&quot;, &quot;Datasets&quot;, &quot;LOBSTER_SampleFile_GOOG_2012-06-21_1&quot;
+    )
+
+    try:
+        print(&quot;Reading market data...&quot;)
+        messages, orderbook = load_data(sample_dir)
+        print(f&quot;Data loaded. {len(messages)} total messages (using first {HORIZON} rows).&quot;)
+
+        # Benchmarks computed over the horizon slice only
+        msgs_slice = messages.iloc[:HORIZON]
+        ob_slice   = orderbook.iloc[:HORIZON]
+        real_twap  = calculate_twap(msgs_slice, ob_slice)
+        real_vwap, _ = calculate_vwap(msgs_slice)
+        print(f&quot;Horizon TWAP: ${real_twap:.4f}&quot;)
+        print(f&quot;Horizon VWAP: ${real_vwap:.4f}&quot;)
+
+        benchmark      = real_vwap if STRATEGY == &#x27;vwap&#x27; else real_twap
+        benchmark_name = &#x27;VWAP&#x27;  if STRATEGY == &#x27;vwap&#x27; else &#x27;TWAP&#x27;
+
+        run_simulation(messages, orderbook, SIDE, QUANTITY, ORDER_SIZE, HORIZON, NUM_STEPS,
+                       benchmark=benchmark, benchmark_name=benchmark_name, strategy=STRATEGY)
+
+    except Exception as e:
+        print(f&quot;An error occurred: {e}&quot;)
+        import traceback
+        traceback.print_exc()
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

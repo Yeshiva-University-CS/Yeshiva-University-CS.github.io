@@ -1,0 +1,13 @@
+# AI Use Summary
+
+For this phase of the project, we shifted from Antigravity using Gemini 3.1 and Claude Opus 4.6 to GPT 5.4 after Professor Rich and a classmate mentioned that it seemed to work better for this kind of coding and debugging workflow. In practice, GPT 5.4 was strong and easy to use overall, although it was a little more fiddly in day-to-day use, especially when managing credits and making sure the correct model was selected for the task.
+
+One workflow improvement that helped a lot was having the model generate detailed handoff sheets at the end of a work session. These handoff sheets recorded the major findings from the day, listed the files that were changed, captured any technical uncertainties, and suggested the next steps. In the next coding session, we could feed that handoff sheet back into the model so it already had context, understood the direction of the project, and did not need to rediscover the same information from scratch.
+
+We also changed how we prompted the model. Instead of asking it to solve everything in one shot, we explicitly told it to work iteratively and to identify likely issues before execution. That was useful because one of the major things it surfaced early was that the target Gemma model was too large for our hardware. This matched a warning Professor Rich had already given us, so the model was helping confirm that we were on the right track before we spent more time on a setup that was unlikely to succeed.
+
+Because we are working in a very AI-assisted workflow, I also used Gemini through Google Workspace to help with a specific support task. Professor Rich sent us a video explaining the hardware/model-size issue and the kinds of adjustments we would likely need to make. I used Gemini to target that video and create a written summary sheet explaining the problem and the specific steps Rich suggested, including which parameters would need to be changed. We then fed that summary directly into GPT 5.4 so it could use those recommendations while working on the custom Gemma configuration and training setup.
+
+Overall, AI was not just used to write code. It was used as a workflow tool for summarizing prior work, preserving context across sessions, identifying risks ahead of time, and translating spoken guidance from Professor Rich into a form that could be used directly in the coding process.
+
+And of course, it worte this also

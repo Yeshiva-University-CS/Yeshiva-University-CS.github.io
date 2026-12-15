@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2026 archive</a> / <a href="index.html">AI-Capstone-2026</a> / <span>capstone_writeup_part_gemma.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="capstone_writeup_part_gemma.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="part-gemma-pretraining-and-fine-tuning-a-large-language-model-from-scratch">Part Gemma: Pretraining and Fine-Tuning a Large Language Model from Scratch</h1>
+<p><strong>Team:</strong> Charles Lando, Manny Nagel, Zachary Mankowitz<br>
+<strong>Course:</strong> Capstone — Semester 8, Yeshiva University</p>
+<hr>
+<h2 id="executive-summary">Executive Summary</h2>
+<p>Part Gemma is an independent track of the capstone project in which the team <strong>pretrained Google's Gemma 4 architecture from scratch</strong> on Cloud TPU hardware, then <strong>supervised fine-tuned (SFT)</strong> the resulting model on a custom 100K-example instruction dataset. The goal was to gain hands-on experience with the full LLM lifecycle — from raw weight initialization to a conversational model — using production-grade infrastructure.</p>
+<p>The team successfully:</p>
+<ol>
+<li>Set up and debugged a <strong>v4-8 TPU VM</strong> (4 TPU chips, 400 GB RAM) running the <strong>MaxText</strong> distributed training framework</li>
+<li>Designed two custom model architectures: a <strong>2B-parameter</strong> variant and a <strong>5B-parameter</strong> variant of Gemma 4</li>
+<li>Pretrained both models on the <strong>C4 (Colossal Clean Crawled Corpus)</strong> English dataset streamed from HuggingFace</li>
+<li>Built a custom <strong>inference pipeline</strong> and diagnosed a critical <code>&lt;bos&gt;</code> token bug</li>
+<li>Curated a <strong>100K-row SFT mixture dataset</strong> from three public sources and fine-tuned the 5B model</li>
+<li>Evaluated all four model variants (2B Base, 2B SFT, 4B Base, 4B SFT) across 17 prompts</li>
+<li>Launched <strong>extended pretraining</strong> with 16× gradient accumulation to address hallucination issues</li>
+</ol>
+<hr>
+<h2 id="1-infrastructure-setup">1. Infrastructure Setup</h2>
+<h3 id="the-hardware">The Hardware</h3>
+<p>All training ran on a <strong>Google Cloud TPU v4-8 VM</strong> (<code>t1v-n-7dbd33d2-w-0</code>) located in <code>US-CENTRAL2</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Resource</th>
+<th>Specification</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TPU</td>
+<td>v4-8 (4 chips)</td>
+</tr>
+<tr>
+<td>RAM</td>
+<td>400 GB</td>
+</tr>
+<tr>
+<td>CPU</td>
+<td>240-core AMD EPYC</td>
+</tr>
+<tr>
+<td>Local Disk</td>
+<td>~70 GB usable</td>
+</tr>
+<tr>
+<td>JAX Version</td>
+<td>0.10.0</td>
+</tr>
+<tr>
+<td>Python</td>
+<td>3.12 (via <code>uv</code> venv)</td>
+</tr>
+</tbody>
+</table>
+<p>Checkpoints and TensorBoard logs were written to a <strong>Google Cloud Storage bucket</strong> (<code>gs://ml-capstone-2026-maxtext-richj-20260412</code>, ~15.75 TB capacity).</p>
+<h3 id="the-training-framework-maxtext">The Training Framework: MaxText</h3>
+<p><strong>MaxText</strong> is Google's open-source, JAX-based distributed training framework for LLMs. It handles model parallelism (FSDP), checkpointing (via Orbax), data loading, and TensorBoard logging. The team:</p>
+<ul>
+<li>Installed MaxText with TPU-specific dependencies into a <code>uv</code>-managed virtual environment</li>
+<li>Fixed a corrupted local repository by fetching missing <code>models/</code> directory files from the official <code>AI-Hypercomputer/maxtext</code> upstream</li>
+<li>Resolved HuggingFace gated repository restrictions for Gemma model access</li>
+<li>Fixed TensorBoard's <code>pkg_resources</code> error by downgrading <code>setuptools</code></li>
+<li>Debugged JAX gRPC port binding issues requiring <code>sudo</code> for TPU socket access</li>
+</ul>
+<h3 id="data-source-c4">Data Source: C4</h3>
+<p>The <strong>C4 (Colossal Clean Crawled Corpus)</strong> dataset — a multi-terabyte English text corpus derived from Common Crawl — was streamed directly from HuggingFace (<code>allenai/c4</code>) to avoid downloading the entire dataset to the limited local disk.</p>
+<hr>
+<h2 id="2-model-architectures">2. Model Architectures</h2>
+<p>The team designed two custom Gemma 4 model configurations as MaxText YAML presets, both using the full Gemma 4 decoder block with sliding window attention, post-attention/FFW norms, shared KV projections, RoPE positional encoding, and logit soft capping.</p>
+<h3 id="gemma-4-2b-2039-billion-parameters">Gemma 4 "2B" (2.039 Billion Parameters)</h3>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Decoder Layers</td>
+<td>28</td>
+</tr>
+<tr>
+<td>Embedding Dimension</td>
+<td>1,792</td>
+</tr>
+<tr>
+<td>MLP Dimension</td>
+<td>7,168</td>
+</tr>
+<tr>
+<td>Query Heads</td>
+<td>16</td>
+</tr>
+<tr>
+<td>KV Heads</td>
+<td>8</td>
+</tr>
+<tr>
+<td>Head Dimension</td>
+<td>192</td>
+</tr>
+<tr>
+<td>Global Head Dimension</td>
+<td>384</td>
+</tr>
+<tr>
+<td>Global KV Heads</td>
+<td>2</td>
+</tr>
+<tr>
+<td>Vocabulary Size</td>
+<td>262,144</td>
+</tr>
+<tr>
+<td><strong>Total Parameters</strong></td>
+<td><strong>2.039B</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Designed to fit comfortably within a 24-hour training window on the v4-8.</p>
+<h3 id="gemma-4-4b-5098-billion-parameters">Gemma 4 "4B" (5.098 Billion Parameters)</h3>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Decoder Layers</td>
+<td>36</td>
+</tr>
+<tr>
+<td>Embedding Dimension</td>
+<td>2,688</td>
+</tr>
+<tr>
+<td>MLP Dimension</td>
+<td>10,752</td>
+</tr>
+<tr>
+<td>Query Heads</td>
+<td>16</td>
+</tr>
+<tr>
+<td>KV Heads</td>
+<td>8</td>
+</tr>
+<tr>
+<td>Head Dimension</td>
+<td>256</td>
+</tr>
+<tr>
+<td>Global Head Dimension</td>
+<td>512</td>
+</tr>
+<tr>
+<td>Global KV Heads</td>
+<td>2</td>
+</tr>
+<tr>
+<td>Vocabulary Size</td>
+<td>262,144</td>
+</tr>
+<tr>
+<td><strong>Total Parameters</strong></td>
+<td><strong>5.098B</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Despite being labeled "4B," the actual parameter count is ~5.1B due to the large vocabulary embedding matrix (262,144 × 2,688).</p>
+<blockquote>
+<p><strong>Note:</strong> A prior training run by a collaborator (Rich) used a different architecture with only 1.05B parameters, a 640-dim embedding, and a Qwen-derived 151K vocabulary — a completely different model despite using the same framework.</p>
+</blockquote>
+<hr>
+<h2 id="3-pretraining-runs">3. Pretraining Runs</h2>
+<h3 id="run-1-gemma-4-2b-77k-steps-5-hours">Run 1: Gemma 4 2B — 77K Steps (~5 hours)</h3>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Steps</td>
+<td>77,000</td>
+</tr>
+<tr>
+<td>Sequence Length</td>
+<td>512 tokens</td>
+</tr>
+<tr>
+<td>Per-Device Batch Size</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Global Batch Size</td>
+<td>4</td>
+</tr>
+<tr>
+<td>Step Time</td>
+<td>~0.22 s</td>
+</tr>
+<tr>
+<td>HBM Usage</td>
+<td>6.08 / 30.75 GB (19.8%)</td>
+</tr>
+<tr>
+<td>Throughput</td>
+<td>~2,300 tokens/sec/device</td>
+</tr>
+<tr>
+<td>TFLOP/s/device</td>
+<td>~29</td>
+</tr>
+<tr>
+<td>Checkpoint Size</td>
+<td>~21 GB each</td>
+</tr>
+<tr>
+<td>Checkpoints Kept</td>
+<td>4 (peak ~84 GB)</td>
+</tr>
+<tr>
+<td><strong>Total Tokens Seen</strong></td>
+<td><strong>~157 million</strong></td>
+</tr>
+<tr>
+<td><strong>Total Wall Time</strong></td>
+<td><strong>~5 hours</strong></td>
+</tr>
+</tbody>
+</table>
+<p>The loss dropped from ~13.0 (random initialization) to progressively lower values over 77K steps.</p>
+<h3 id="run-2-gemma-4-4b-5098b-180k-steps-24-hours">Run 2: Gemma 4 "4B" (5.098B) — 180K Steps (~24 hours)</h3>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Steps</td>
+<td>180,000</td>
+</tr>
+<tr>
+<td>Sequence Length</td>
+<td>512 tokens</td>
+</tr>
+<tr>
+<td>Per-Device Batch Size</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Global Batch Size</td>
+<td>4</td>
+</tr>
+<tr>
+<td>Step Time</td>
+<td>~0.48 s</td>
+</tr>
+<tr>
+<td>HBM Usage</td>
+<td>23.9 / 30.75 GB (77.7%)</td>
+</tr>
+<tr>
+<td>Throughput</td>
+<td>~1,065 tokens/sec/device</td>
+</tr>
+<tr>
+<td>TFLOP/s/device</td>
+<td>~33</td>
+</tr>
+<tr>
+<td>Checkpoint Size</td>
+<td>~57 GB each</td>
+</tr>
+<tr>
+<td>Checkpoints Kept</td>
+<td>10 (peak ~570 GB)</td>
+</tr>
+<tr>
+<td><strong>Total Tokens Seen</strong></td>
+<td><strong>~368 million</strong></td>
+</tr>
+<tr>
+<td><strong>Total Wall Time</strong></td>
+<td><strong>~24 hours</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Each 5.1B checkpoint contains the model parameters (~19.1 GB), Adam optimizer <code>mu</code> state (~19.1 GB), Adam optimizer <code>nu</code> state (~19.1 GB), and Orbax/OCDBT metadata (~2 GB), totaling ~57 GB.</p>
+<h3 id="comparison-of-pretraining-runs">Comparison of Pretraining Runs</h3>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th style="text-align: center;">2B Run</th>
+<th style="text-align: center;">4B Run</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Actual Parameters</td>
+<td style="text-align: center;">2.039B</td>
+<td style="text-align: center;">5.098B</td>
+</tr>
+<tr>
+<td>Steps</td>
+<td style="text-align: center;">77,000</td>
+<td style="text-align: center;">180,000</td>
+</tr>
+<tr>
+<td>Step Time</td>
+<td style="text-align: center;">~0.22 s</td>
+<td style="text-align: center;">~0.48 s</td>
+</tr>
+<tr>
+<td>Wall Clock</td>
+<td style="text-align: center;">~5 hours</td>
+<td style="text-align: center;">~24 hours</td>
+</tr>
+<tr>
+<td>HBM Usage</td>
+<td style="text-align: center;">19.8%</td>
+<td style="text-align: center;">77.7%</td>
+</tr>
+<tr>
+<td>Checkpoint Size</td>
+<td style="text-align: center;">~21 GB</td>
+<td style="text-align: center;">~57 GB</td>
+</tr>
+<tr>
+<td>Total Tokens</td>
+<td style="text-align: center;">~157M</td>
+<td style="text-align: center;">~368M</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="4-inference-pipeline-and-the-bos-token-bug">4. Inference Pipeline and the <code>&lt;bos&gt;</code> Token Bug</h2>
+<h3 id="building-the-inference-pipeline">Building the Inference Pipeline</h3>
+<p>After pretraining, the team built a custom inference script (<code>inference.py</code>) that bypasses MaxText's complex production <code>MaxEngine</code> in favor of a direct JAX/Flax <code>apply()</code> loop. This provided total control over:</p>
+<ul>
+<li>Dynamic model preset selection (2B or 4B)</li>
+<li>TPU device mesh configuration</li>
+<li>Proper padding and attention masking</li>
+<li>Tokenizer handling</li>
+</ul>
+<h3 id="initial-results-broken-output">Initial Results: Broken Output</h3>
+<p>The first inference tests produced alarming results. Both models either:
+- Emitted an <strong>End-of-Sequence (EOS) token immediately</strong> (producing no output), or
+- Fell into <strong>repetitive sub-word token loops</strong> (e.g., <code>DeletionDeletionDeletion...</code> or <code>000000...</code>)</p>
+<p>Example initial outputs:</p>
+<table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>2B Output</th>
+<th>4B Output</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>"The meaning of life is"</td>
+<td><code>[EOS at step 1]</code></td>
+<td><code>[EOS at step 1]</code></td>
+</tr>
+<tr>
+<td>"A funny joke about YU computer science is"</td>
+<td><code>DeletionDeletionDeletion...</code> (64 tokens)</td>
+<td><code>[EOS at step 1]</code></td>
+</tr>
+<tr>
+<td>"1+1="</td>
+<td><code>énonénonénon...</code> (64 tokens)</td>
+<td><code>[64 blank spaces]</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="root-cause-missing-bos-token">Root Cause: Missing <code>&lt;bos&gt;</code> Token</h3>
+<p>After extensive debugging — including testing different tokenizers and decoding strategies — the team discovered the true root cause: a <strong>missing Start-of-Sequence (<code>&lt;bos&gt;</code>) token</strong>.</p>
+<p>Gemma models are extremely sensitive to the <code>&lt;bos&gt;</code> token (Token ID <code>2</code>). The HuggingFace tokenizer for <code>google/gemma-4-26b-a4b-it</code> does <em>not</em> automatically prepend <code>&lt;bos&gt;</code> when <code>add_special_tokens=True</code> is passed to <code>.encode()</code>. Without it, the model fails to recognize the start of a valid sequence.</p>
+<p><strong>The fix</strong>: manually prepend <code>tokenizer.bos_token_id</code> to every input sequence.</p>
+<h3 id="fixed-base-model-results">Fixed Base Model Results</h3>
+<p>After the <code>&lt;bos&gt;</code> fix, both models generated coherent (though factually incorrect) text continuations:</p>
+<table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>2B (Fixed)</th>
+<th>4B (Fixed)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>"The capital of France is"</td>
+<td>"a city of only a few places in the Philippines..."</td>
+<td>"the world's second-highest-ever capital..."</td>
+</tr>
+<tr>
+<td>"Artificial intelligence will"</td>
+<td>"tell you about the various ways to deal with your medical needs..."</td>
+<td>"grow up to 60% by the year 2050..."</td>
+</tr>
+<tr>
+<td>"In the year 2050"</td>
+<td>"a lot is known about the fact that a lot of people are still on the horizon..."</td>
+<td>"a number of companies were looking for ways to improve their operations..."</td>
+</tr>
+</tbody>
+</table>
+<p>The 4B model demonstrated slightly more sophisticated grammar and coherence, but both models <strong>hallucinated heavily</strong> — they are raw base models trained on only ~157M–368M tokens. For reference, production LLMs are typically trained on 1–15 trillion tokens. The models had learned English grammar and sentence structure, but lacked the depth of world knowledge to produce factually grounded text.</p>
+<hr>
+<h2 id="5-supervised-fine-tuning-sft">5. Supervised Fine-Tuning (SFT)</h2>
+<h3 id="the-problem-base-models-cant-follow-instructions">The Problem: Base Models Can't Follow Instructions</h3>
+<p>Base models are trained to predict the next token in a text sequence. They do not understand the concept of "questions" and "answers" — they simply continue text. To make the models conversational, <strong>Supervised Fine-Tuning (SFT)</strong> was performed, which teaches the model the structure of instruction-following dialogue.</p>
+<h3 id="building-the-100k-sft-mixture-dataset">Building the 100K SFT Mixture Dataset</h3>
+<p>The team curated a custom training dataset from three public sources, balancing reasoning, conversational fluency, and real-world prompt diversity:</p>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th style="text-align: center;">Rows</th>
+<th style="text-align: center;">Share</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PrimeIntellect/SYNTHETIC-2-SFT-verified</code></td>
+<td style="text-align: center;">60,000</td>
+<td style="text-align: center;">60%</td>
+<td>Logic Core — reasoning, math, coding</td>
+</tr>
+<tr>
+<td><code>Magpie-Align/Magpie-Llama-3.1-Pro-300K-Filtered</code></td>
+<td style="text-align: center;">30,000</td>
+<td style="text-align: center;">30%</td>
+<td>Conversational Glue — multi-turn fluidity</td>
+</tr>
+<tr>
+<td><code>allenai/WildChat-4.8M</code> (non-toxic, English only)</td>
+<td style="text-align: center;">10,000</td>
+<td style="text-align: center;">10%</td>
+<td>Human Element — real-world prompts with typos, ambiguity</td>
+</tr>
+</tbody>
+</table>
+<p>All rows were normalized to OpenAI messages format (<code>[{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]</code>), shuffled, and exported as a Parquet file. The dataset was uploaded to HuggingFace as <code>TeamClaude/sft-100k-mixture</code> for streaming access during training.</p>
+<h3 id="chat-template-fix">Chat Template Fix</h3>
+<p>A critical compatibility issue was discovered: the Gemma 4 IT tokenizer's default chat template inserts <code>&lt;|channel&gt;thought</code> markers when <code>add_generation_prompt=True</code>, which breaks MaxText's SFT loss masking verification. The team created a simplified chat template using the <code>&lt;|turn&gt;role\ncontent&lt;turn|&gt;\n</code> format that passes all validation checks.</p>
+<h3 id="sft-training-configuration">SFT Training Configuration</h3>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Base Checkpoint</td>
+<td>Step 179,999 (4B pretrain)</td>
+</tr>
+<tr>
+<td>Steps</td>
+<td>10,000</td>
+</tr>
+<tr>
+<td>Learning Rate</td>
+<td>2e-5</td>
+</tr>
+<tr>
+<td>Sequence Length</td>
+<td>2,048 tokens</td>
+</tr>
+<tr>
+<td>Per-Device Batch Size</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Packing</td>
+<td>Enabled</td>
+</tr>
+<tr>
+<td>SFT Masking</td>
+<td>Completion-only (loss only on assistant responses)</td>
+</tr>
+<tr>
+<td>Checkpoint Period</td>
+<td>Every 1,000 steps</td>
+</tr>
+<tr>
+<td>Max Checkpoints Kept</td>
+<td>3 (~171 GB peak)</td>
+</tr>
+<tr>
+<td>HBM Usage</td>
+<td>25.3 / 30.75 GB (82%)</td>
+</tr>
+<tr>
+<td><strong>Step Time</strong></td>
+<td><strong>~0.938 s</strong></td>
+</tr>
+<tr>
+<td><strong>Total Wall Time</strong></td>
+<td><strong>~2.5 hours</strong></td>
+</tr>
+</tbody>
+</table>
+<h3 id="sft-results-structure-without-substance">SFT Results: Structure Without Substance</h3>
+<p>After SFT, both models learned the <strong>format</strong> of conversational responses — they produced structured answers with headers, bullet points, and numbered lists. However, the content remained largely hallucinated and often fell into repetitive patterns.</p>
+<p>Selected examples from the 17-prompt evaluation:</p>
+<table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>4B Base</th>
+<th>4B SFT</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>"The capital of France is"</td>
+<td>"the world's second-highest-ever capital of the country..."</td>
+<td>"The capital of France is indeed the capital of France. It is located in France, at the foot of the D-Day line..." (repeats)</td>
+</tr>
+<tr>
+<td>"What is 1+1?"</td>
+<td>"And how do I convert 400 photos to 1000?"</td>
+<td>"1+1 is a common theme in the Bible, and it's often used in the context of the Bible to describe the nature of God..."</td>
+</tr>
+<tr>
+<td>"Tell me a funny joke"</td>
+<td>"about a lot of people I have met in a bar..."</td>
+<td>"Yes, I've got a funny joke! ...I'm just a computer program, so I don't have anything else to say."</td>
+</tr>
+<tr>
+<td>"Artificial intelligence will"</td>
+<td>"grow up to 60% by the year 2050..."</td>
+<td>"The world of computer science is evolving rapidly. This is a growing concern for several reasons: 1. <strong>Increased complexity</strong>..."</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Key observations:</strong>
+- SFT successfully taught the models <strong>chat structure</strong> — responses use markdown formatting, numbered lists, and section headers
+- Content remains <strong>factually wrong</strong> — the models hallucinate confidently (e.g., claiming France's capital is "at the foot of the D-Day line")
+- <strong>Repetitive loops</strong> persist — phrases like "the concept of a more nuanced approach" repeat within single responses
+- The 4B model shows more sophisticated sentence structure than the 2B model in both base and SFT variants
+- Neither model can perform basic arithmetic (1+1 = ?)</p>
+<hr>
+<h2 id="6-extended-pretraining-fixing-hallucinations">6. Extended Pretraining: Fixing Hallucinations</h2>
+<h3 id="root-cause-analysis">Root Cause Analysis</h3>
+<p>The team traced the hallucination and repetition issues to <strong>insufficient pretraining data</strong>. The 4B model had only seen ~368 million tokens across 180K steps with a global batch size of 4. For comparison:</p>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th style="text-align: center;">Tokens Seen</th>
+<th style="text-align: center;">Typical LLM Range</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Our 4B (180K steps)</td>
+<td style="text-align: center;">~368M</td>
+<td style="text-align: center;">—</td>
+</tr>
+<tr>
+<td>Typical 7B LLM</td>
+<td style="text-align: center;">—</td>
+<td style="text-align: center;">1–2 <strong>trillion</strong></td>
+</tr>
+<tr>
+<td>Llama 3 8B</td>
+<td style="text-align: center;">—</td>
+<td style="text-align: center;">15 <strong>trillion</strong></td>
+</tr>
+</tbody>
+</table>
+<p>The model had learned grammar and structure but hadn't seen enough data to build a reliable internal knowledge base.</p>
+<h3 id="solution-gradient-accumulation">Solution: Gradient Accumulation</h3>
+<p>To feed the model significantly more data within a practical time window, the team enabled <strong>gradient accumulation</strong> with a factor of 16:</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th style="text-align: center;">Original</th>
+<th style="text-align: center;">Extended</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gradient Accumulation</td>
+<td style="text-align: center;">1</td>
+<td style="text-align: center;">16</td>
+</tr>
+<tr>
+<td>Effective Global Batch</td>
+<td style="text-align: center;">4</td>
+<td style="text-align: center;"><strong>64</strong></td>
+</tr>
+<tr>
+<td>Tokens Per Step</td>
+<td style="text-align: center;">2,048</td>
+<td style="text-align: center;"><strong>32,768</strong></td>
+</tr>
+<tr>
+<td>Step Time</td>
+<td style="text-align: center;">~0.48 s</td>
+<td style="text-align: center;">~7.5 s</td>
+</tr>
+<tr>
+<td>New Steps</td>
+<td style="text-align: center;">—</td>
+<td style="text-align: center;">60,000</td>
+</tr>
+<tr>
+<td><strong>New Tokens</strong></td>
+<td style="text-align: center;">—</td>
+<td style="text-align: center;"><strong>~1.96 billion</strong></td>
+</tr>
+<tr>
+<td><strong>Estimated Wall Time</strong></td>
+<td style="text-align: center;">—</td>
+<td style="text-align: center;"><strong>~5.2 days</strong></td>
+</tr>
+</tbody>
+</table>
+<p>The extended run resumed from checkpoint 180,000 and targeted step 240,000. Beyond increasing data volume, the larger effective batch size (64 vs. 4) produces smoother, more stable gradient estimates — critical for stable LLM training.</p>
+<hr>
+<h2 id="7-files-and-artifacts-produced">7. Files and Artifacts Produced</h2>
+<table>
+<thead>
+<tr>
+<th>File / Artifact</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>gemma4-2b.yml</code></td>
+<td>Custom 2B model architecture config for MaxText</td>
+</tr>
+<tr>
+<td><code>gemma4-4b.yml</code></td>
+<td>Custom 5B model architecture config for MaxText</td>
+</tr>
+<tr>
+<td><code>inference.py</code></td>
+<td>Custom JAX/Flax inference pipeline for base models</td>
+</tr>
+<tr>
+<td><code>inference_sft.py</code></td>
+<td>Inference pipeline with chat template support for SFT models</td>
+</tr>
+<tr>
+<td><code>build_sft_mixture.py</code></td>
+<td>Script to build the 100K SFT dataset from 3 HuggingFace sources</td>
+</tr>
+<tr>
+<td><code>run_sft.sh</code></td>
+<td>Launcher script for SFT training</td>
+</tr>
+<tr>
+<td><code>base_model_comparison.md</code></td>
+<td>Inference outputs comparing 2B and 4B base models</td>
+</tr>
+<tr>
+<td><code>full_model_comparison.md</code></td>
+<td>Complete 17-prompt comparison: 2B Base, 2B SFT, 4B Base, 4B SFT</td>
+</tr>
+<tr>
+<td><code>TeamClaude/sft-100k-mixture</code></td>
+<td>HuggingFace dataset (public) with 100K SFT examples</td>
+</tr>
+<tr>
+<td>GCS checkpoints</td>
+<td>Pretrain and SFT checkpoints stored in Google Cloud Storage</td>
+</tr>
+<tr>
+<td>6 handoff documents</td>
+<td>Detailed daily progress reports preserving context across sessions</td>
+</tr>
+</tbody>
+</table>
+<hr>
+<h2 id="8-lessons-learned">8. Lessons Learned</h2>
+<ol>
+<li>
+<p><strong>The <code>&lt;bos&gt;</code> token is critical for Gemma models.</strong> A single missing special token caused complete inference failure. Always verify the tokenizer's <code>add_special_tokens</code> behavior empirically — don't trust documentation alone.</p>
+</li>
+<li>
+<p><strong>Pretraining data volume matters far more than model size.</strong> A 5B-parameter model trained on only 368M tokens hallucinates aggressively. The bottleneck is data throughput, not architecture.</p>
+</li>
+<li>
+<p><strong>SFT teaches format, not knowledge.</strong> After fine-tuning, the model learned to structure responses with headers and bullet points, but the factual content remained as unreliable as the base model. SFT is a formatting layer, not a knowledge layer.</p>
+</li>
+<li>
+<p><strong>Handoff documents are essential for multi-session work.</strong> The team adopted a practice of generating detailed handoff sheets at the end of each work session, documenting findings, file changes, and next steps. This allowed seamless context transfer between sessions and team members.</p>
+</li>
+<li>
+<p><strong>AI tooling evolved throughout the project.</strong> The team progressed from Gemini 3.1 and Claude Opus 4.6 to GPT 5.4, finding that different models excelled at different tasks. AI was used not just for code generation but as a workflow tool — summarizing professor guidance from video, preserving context, and identifying risks before they became blockers.</p>
+</li>
+<li>
+<p><strong>TPU debugging requires patience.</strong> From JAX gRPC port binding issues to <code>nohup</code> syntax incompatibilities to TensorBoard protobuf crashes, the team resolved dozens of infrastructure issues that are invisible in cloud-managed training but critical for bare-metal TPU work.</p>
+</li>
+</ol>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

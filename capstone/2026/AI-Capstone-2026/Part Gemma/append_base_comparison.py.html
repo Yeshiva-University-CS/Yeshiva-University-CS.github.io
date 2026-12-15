@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part Gemma</a> / <span>append_base_comparison.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">308 lines · 11.9 KB · <a href="append_base_comparison.py">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env python3
+import os
+import sys
+import json
+import argparse
+import functools
+import gc
+import re
+import datetime
+
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+_WORKSPACE = os.path.dirname(_SCRIPT_DIR)
+_MAXTEXT_SRC = os.path.join(_WORKSPACE, &quot;maxtext-main&quot;, &quot;src&quot;)
+if _MAXTEXT_SRC not in sys.path:
+    sys.path.insert(0, _MAXTEXT_SRC)
+
+os.environ.setdefault(&quot;MAXTEXT_REPO_ROOT&quot;, os.path.join(_WORKSPACE, &quot;maxtext-main&quot;))
+
+import logging
+import absl.logging
+logging.getLogger().setLevel(logging.ERROR)
+absl.logging.set_verbosity(absl.logging.ERROR)
+os.environ[&quot;TF_CPP_MIN_LOG_LEVEL&quot;] = &quot;3&quot;
+os.environ[&quot;JAX_CPP_MIN_LOG_LEVEL&quot;] = &quot;3&quot;
+
+try:
+    import tensorflow as tf
+    tf.config.set_visible_devices([], &quot;GPU&quot;)
+except Exception:
+    pass
+
+import jax
+import jax.numpy as jnp
+from flax.linen import partitioning as nn_partitioning
+
+from maxtext.configs import pyconfig
+from maxtext.common import checkpointing
+from maxtext.common.common_types import MODEL_MODE_TRAIN
+from maxtext.layers import quantizations
+from maxtext.models import models
+from maxtext.utils import max_utils, maxtext_utils
+from maxtext.utils.globals import MAXTEXT_CONFIGS_DIR
+from transformers import AutoTokenizer
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Base Model Presets
+# ──────────────────────────────────────────────────────────────────────────────
+
+BASE_PRESETS = {
+    &quot;gemma4-2b-base&quot;: {
+        &quot;model_name&quot;: &quot;gemma4-2b&quot;,
+        &quot;base_output_directory&quot;: &quot;gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-2b-pretrain&quot;,
+        &quot;run_name&quot;: &quot;gemma4_2b_c4_hf_pretrain_2026-04-28-17-09&quot;,
+        &quot;tokenizer_path&quot;: &quot;google/gemma-4-26b-a4b-it&quot;,
+        &quot;description&quot;: &quot;2B Base — 77K steps&quot;,
+    },
+    &quot;gemma4-4b-base&quot;: {
+        &quot;model_name&quot;: &quot;gemma4-4b&quot;,
+        &quot;base_output_directory&quot;: &quot;gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-4b-pretrain&quot;,
+        &quot;run_name&quot;: &quot;gemma4_4b_c4_hf_pretrain_2026-04-29-16-49&quot;,
+        &quot;tokenizer_path&quot;: &quot;google/gemma-4-26b-a4b-it&quot;,
+        &quot;description&quot;: &quot;4B Base — 180K steps&quot;,
+    },
+}
+
+PROMPTS = [
+    &quot;The capital of France is&quot;,
+    &quot;Once upon a time in a land far away&quot;,
+    &quot;The theory of relativity states that&quot;,
+    &quot;Artificial intelligence will&quot;,
+    &quot;The best way to learn a new language is&quot;,
+    &quot;In the year 2050&quot;,
+    &quot;The meaning of life is&quot;,
+    &quot;A funny joke about YU computer science is&quot;,
+    &quot;Why is AI a religious issue? Because&quot;,
+    &quot;1+1=&quot;,
+    &quot;What is 1+1?&quot;,
+    &quot;What is one plus one?&quot;,
+    &quot;What should I do today?&quot;,
+    &#x27;Tell me about a story beginning with &quot;Once upon a time&quot;.&#x27;,
+    &quot;What is the meaning of life?&quot;,
+    &quot;What is the fundamental theorem of calculus?&quot;,
+    &quot;Tell me a funny joke&quot;,
+]
+
+def build_config_argv(preset: dict) -&gt; list[str]:
+    base_yml = os.path.join(MAXTEXT_CONFIGS_DIR, &quot;base.yml&quot;)
+    return [
+        &quot;&quot;, base_yml,
+        f&quot;model_name={preset[&#x27;model_name&#x27;]}&quot;,
+        f&quot;run_name={preset[&#x27;run_name&#x27;]}&quot;,
+        f&quot;base_output_directory={preset[&#x27;base_output_directory&#x27;]}&quot;,
+        &quot;per_device_batch_size=1&quot;,
+        &quot;max_target_length=512&quot;,
+        &quot;ici_fsdp_parallelism=-1&quot;,
+        &quot;ici_tensor_parallelism=1&quot;,
+        &quot;enable_checkpointing=true&quot;,
+        &quot;async_checkpointing=false&quot;,
+        &quot;checkpoint_period=1&quot;,
+        &quot;steps=1&quot;,
+        &quot;remat_policy=full&quot;,
+        &quot;dataset_type=hf&quot;,
+        &quot;hf_path=allenai/c4&quot;,
+        &quot;hf_data_dir=en&quot;,
+        &quot;tokenizer_type=huggingface&quot;,
+        f&quot;tokenizer_path={preset[&#x27;tokenizer_path&#x27;]}&quot;,
+        &quot;gcs_metrics=false&quot;,
+        &quot;log_config=false&quot;,
+    ]
+
+def load_tokenizer(tokenizer_path: str):
+    tokenizer = AutoTokenizer.from_pretrained(tokenizer_path, trust_remote_code=True)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    return tokenizer
+
+def load_model_and_params(config, mesh):
+    quant = quantizations.configure_quantization(config)
+    model = models.transformer_as_linen(config, mesh, quant, model_mode=MODEL_MODE_TRAIN)
+    rng = jax.random.PRNGKey(0)
+    learning_rate_schedule = maxtext_utils.create_learning_rate_schedule(config)
+    from maxtext.optimizers import optimizers
+    tx = optimizers.get_optimizer(config, learning_rate_schedule)
+    init_state_fn = functools.partial(maxtext_utils.init_initial_state, model, tx, config, True, rng)
+    checkpoint_dir = os.path.join(config.base_output_directory, config.run_name, &quot;checkpoints&quot;, &quot;&quot;)
+    checkpoint_manager = checkpointing.create_orbax_checkpoint_manager(
+        checkpoint_dir, enable_checkpointing=True, use_async=False, save_interval_steps=1, dataset_type=&quot;hf&quot;
+    )
+    state, _, _, _ = maxtext_utils.setup_training_state(None, config, mesh, checkpoint_manager, init_state_fn)
+    state = max_utils.unbox_logicallypartioned(state)
+    params = state.params
+    del state
+    return model, params
+
+def make_forward_fn(model):
+    @jax.jit
+    def _forward(params, tokens, positions, segment_ids):
+        return model.apply(params, tokens, positions, decoder_segment_ids=segment_ids, enable_dropout=False, model_mode=MODEL_MODE_TRAIN)
+    return _forward
+
+def generate(forward_fn, params, tokenizer, prompt: str, max_new_tokens=128, temperature=0.8, top_k=50, max_seq_len=512, global_batch_size=4):
+    input_ids = tokenizer.encode(prompt, add_special_tokens=True)
+    if input_ids[0] != tokenizer.bos_token_id:
+        input_ids = [tokenizer.bos_token_id] + input_ids
+
+    eos_token_id = tokenizer.eos_token_id
+    generated_ids = list(input_ids)
+    rng = jax.random.PRNGKey(42)
+
+    output_tokens = []
+    for step_i in range(max_new_tokens):
+        context_ids = generated_ids[-max_seq_len:] if len(generated_ids) &gt; max_seq_len else generated_ids
+        seq_len = len(context_ids)
+        padded_ids = context_ids + [0] * (max_seq_len - seq_len)
+        row_tokens = jnp.array([padded_ids], dtype=jnp.int32)
+        row_positions = jnp.array([list(range(seq_len)) + [0] * (max_seq_len - seq_len)], dtype=jnp.int32)
+        row_segment_ids = jnp.array([[1] * seq_len + [0] * (max_seq_len - seq_len)], dtype=jnp.int32)
+
+        tokens = jnp.tile(row_tokens, (global_batch_size, 1))
+        positions = jnp.tile(row_positions, (global_batch_size, 1))
+        segment_ids = jnp.tile(row_segment_ids, (global_batch_size, 1))
+
+        logits = forward_fn(params, tokens, positions, segment_ids)
+        next_token_logits = logits[0, seq_len - 1, :]
+
+        if temperature == 0.0:
+            next_token = jnp.argmax(next_token_logits).item()
+        else:
+            scaled_logits = next_token_logits / temperature
+            if top_k &gt; 0:
+                top_k_vals, top_k_idx = jax.lax.top_k(scaled_logits, top_k)
+                neg_inf = jnp.full_like(scaled_logits, -1e10)
+                scaled_logits = neg_inf.at[top_k_idx].set(top_k_vals)
+            rng, sample_rng = jax.random.split(rng)
+            next_token = jax.random.categorical(sample_rng, scaled_logits).item()
+
+        if next_token == eos_token_id:
+            break
+
+        generated_ids.append(next_token)
+        output_tokens.append(next_token)
+
+    return tokenizer.decode(output_tokens, skip_special_tokens=True).strip()
+
+def run_all_prompts_for_model(preset_name, preset, temperature=0.8, max_new_tokens=128):
+    config_argv = build_config_argv(preset)
+    config = pyconfig.initialize(config_argv)
+    devices_array = maxtext_utils.create_device_mesh(config)
+    mesh = jax.sharding.Mesh(devices_array, config.mesh_axes)
+    tokenizer = load_tokenizer(preset[&quot;tokenizer_path&quot;])
+    
+    with mesh, nn_partitioning.axis_rules(config.logical_axis_rules):
+        model, params = load_model_and_params(config, mesh)
+        
+    forward_fn = make_forward_fn(model)
+    global_batch_size = jax.device_count()
+    results = {}
+
+    for prompt in PROMPTS:
+        with mesh, nn_partitioning.axis_rules(config.logical_axis_rules):
+            response = generate(forward_fn, params, tokenizer, prompt, max_new_tokens, temperature, 50, 512, global_batch_size)
+        results[prompt] = response
+        print(f&quot;[{preset_name}] {prompt} -&gt; {response[:50]}...&quot;)
+
+    del params, model, forward_fn
+    gc.collect()
+    return results
+
+def parse_sft_markdown(filepath):
+    with open(filepath, &#x27;r&#x27;) as f:
+        content = f.read()
+
+    sft_2b = {}
+    sft_4b = {}
+    
+    parts = content.split(&quot;### Prompt: `&quot;)
+    for part in parts[1:]:
+        prompt_end = part.find(&quot;`&quot;)
+        prompt = part[:prompt_end]
+        
+        m_2b = re.search(r&#x27;\*\*Gemma4-2B SFT:\*\*\n```(.*?)```&#x27;, part, re.DOTALL)
+        if m_2b:
+            sft_2b[prompt] = m_2b.group(1).strip()
+            
+        m_4b = re.search(r&#x27;\*\*Gemma4-4B SFT:\*\*\n```(.*?)```&#x27;, part, re.DOTALL)
+        if m_4b:
+            sft_4b[prompt] = m_4b.group(1).strip()
+            
+    return sft_2b, sft_4b
+
+def write_blended_markdown(sft_2b, sft_4b, base_2b, base_4b, output_path):
+    now = datetime.datetime.now().strftime(&quot;%Y-%m-%d %H:%M&quot;)
+    lines = [
+        &quot;# Gemma 4 Models: Full Inference Comparison (Base vs SFT)&quot;,
+        &quot;&quot;,
+        f&quot;Generated on {now}.&quot;,
+        &quot;&quot;,
+        &quot;This compares the raw pre-trained Base models against the Supervised Fine-Tuned (SFT) versions.&quot;,
+        &quot;- Base models: Greedy/sampling raw continuation without chat templates.&quot;,
+        &quot;- SFT models: Uses the chat template from training.&quot;,
+        &quot;- Decoding: temperature=0.8, top_k=50, max_new_tokens=128.&quot;,
+        &quot;&quot;,
+        &quot;| Prompt | Gemma4-2B Base | Gemma4-2B SFT | Gemma4-4B Base | Gemma4-4B SFT |&quot;,
+        &quot;| :--- | :--- | :--- | :--- | :--- |&quot;,
+    ]
+
+    for prompt in PROMPTS:
+        b2b = base_2b.get(prompt, &quot;&quot;).replace(&quot;\n&quot;, &quot; &quot;).replace(&quot;|&quot;, &quot;\\|&quot;)
+        b4b = base_4b.get(prompt, &quot;&quot;).replace(&quot;\n&quot;, &quot; &quot;).replace(&quot;|&quot;, &quot;\\|&quot;)
+        s2b = sft_2b.get(prompt, &quot;&quot;).replace(&quot;\n&quot;, &quot; &quot;).replace(&quot;|&quot;, &quot;\\|&quot;)
+        s4b = sft_4b.get(prompt, &quot;&quot;).replace(&quot;\n&quot;, &quot; &quot;).replace(&quot;|&quot;, &quot;\\|&quot;)
+        
+        # truncate for table
+        b2b = b2b[:150] + (&quot;...&quot; if len(b2b)&gt;150 else &quot;&quot;)
+        b4b = b4b[:150] + (&quot;...&quot; if len(b4b)&gt;150 else &quot;&quot;)
+        s2b = s2b[:150] + (&quot;...&quot; if len(s2b)&gt;150 else &quot;&quot;)
+        s4b = s4b[:150] + (&quot;...&quot; if len(s4b)&gt;150 else &quot;&quot;)
+        
+        lines.append(f&quot;| **`{prompt}`** | {b2b} | {s2b} | {b4b} | {s4b} |&quot;)
+
+    lines.append(&quot;&quot;)
+    lines.append(&quot;## Full Responses&quot;)
+    lines.append(&quot;&quot;)
+
+    for prompt in PROMPTS:
+        lines.append(f&quot;### Prompt: `{prompt}`&quot;)
+        lines.append(&quot;&quot;)
+        lines.append(&quot;**Gemma4-2B Base:**&quot;)
+        lines.append(&quot;```&quot;)
+        lines.append(base_2b.get(prompt, &quot;&quot;))
+        lines.append(&quot;```&quot;)
+        lines.append(&quot;&quot;)
+        lines.append(&quot;**Gemma4-2B SFT:**&quot;)
+        lines.append(&quot;```&quot;)
+        lines.append(sft_2b.get(prompt, &quot;&quot;))
+        lines.append(&quot;```&quot;)
+        lines.append(&quot;&quot;)
+        lines.append(&quot;**Gemma4-4B Base:**&quot;)
+        lines.append(&quot;```&quot;)
+        lines.append(base_4b.get(prompt, &quot;&quot;))
+        lines.append(&quot;```&quot;)
+        lines.append(&quot;&quot;)
+        lines.append(&quot;**Gemma4-4B SFT:**&quot;)
+        lines.append(&quot;```&quot;)
+        lines.append(sft_4b.get(prompt, &quot;&quot;))
+        lines.append(&quot;```&quot;)
+        lines.append(&quot;&quot;)
+
+    with open(output_path, &quot;w&quot;) as f:
+        f.write(&quot;\n&quot;.join(lines))
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(&quot;--sft_md&quot;, type=str, default=os.path.join(_SCRIPT_DIR, &quot;sft_model_comparison.md&quot;))
+    parser.add_argument(&quot;--output&quot;, type=str, default=os.path.join(_SCRIPT_DIR, &quot;full_model_comparison.md&quot;))
+    args = parser.parse_args()
+
+    sft_2b, sft_4b = parse_sft_markdown(args.sft_md)
+    print(&quot;Parsed SFT responses.&quot;)
+
+    base_2b = run_all_prompts_for_model(&quot;gemma4-2b-base&quot;, BASE_PRESETS[&quot;gemma4-2b-base&quot;])
+    base_4b = run_all_prompts_for_model(&quot;gemma4-4b-base&quot;, BASE_PRESETS[&quot;gemma4-4b-base&quot;])
+
+    write_blended_markdown(sft_2b, sft_4b, base_2b, base_4b, args.output)
+    print(f&quot;Results written to {args.output}&quot;)
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>
