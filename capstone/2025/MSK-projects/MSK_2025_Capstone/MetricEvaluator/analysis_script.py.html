@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MSK-projects · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="MSK-projects · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">MSK-projects</a> / <a href="../index.html">MSK_2025_Capstone</a> / <a href="index.html">MetricEvaluator</a> / <span>analysis_script.py</span></p>
+            <p class="archive-notice">Archived copy of <code>Yeshiva-University-CS/MSK-projects</code>, commit <code>f3105d0d7403</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">107 lines · 3.4 KB · <a href="analysis_script.py">View raw file</a></p>
+            <pre class="code-view"><code>import argparse
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+import scipy.stats as stats
+import json
+
+
+def load_data(file_path):
+    &quot;&quot;&quot;Reads and parses the data file.&quot;&quot;&quot;
+    with open(file_path, &quot;r&quot;) as file:
+        data_content = json.load(file)
+
+    return data_content
+
+
+def process_data(data):
+    &quot;&quot;&quot;Extracts relevant data and converts it into a Pandas DataFrame.&quot;&quot;&quot;
+    metric_per_case = data[&quot;metric_per_case&quot;]
+    records = []
+    for entry in metric_per_case:
+        predicted_image = entry[&#x27;prediction_file&#x27;]
+        reference_image = entry[&#x27;reference_file&#x27;]
+        metrics = entry[&#x27;metrics&#x27;]
+        for label in metrics:
+            data = metrics[label]
+            TP = data[&quot;TP&quot;]
+            TN = data[&quot;TN&quot;]
+            FP= data[&quot;FP&quot;]
+            FN = data[&quot;FN&quot;]
+            dice = data[&quot;Dice&quot;]
+            jaccard = data[&quot;IoU&quot;]
+            accuracy = (TP + TN)/(FP+FN + TP + TN) if (FP+FN + TP + TN) != 0 else 0
+            precision = TP/(TP+FP) if (FP + TP) != 0 else 0
+            recall = TP/(TP+FN) if (TP + FN) != 0 else 0
+            # f1 = 2*(precision*recall)/(precision+recall)
+            record = {
+                &quot;Predicted Image&quot;: predicted_image,
+                &quot;Reference Image&quot;: reference_image,
+                &quot;Label&quot;: label,
+                &quot;Dice&quot;: dice,
+                &quot;Jaccard&quot;: jaccard,
+                &quot;Accuracy&quot;: accuracy,
+                &quot;Precision&quot;: precision,
+                &quot;Recall&quot;: recall
+            }
+            records.append(record)
+    return pd.DataFrame(records)
+
+
+def compute_statistics(df):
+    &quot;&quot;&quot;Computes descriptive statistics and confidence intervals.&quot;&quot;&quot;
+    summary_stats = df.describe()
+
+    # Compute 95% confidence intervals
+    confidence_intervals = {}
+    columns = [&quot;Dice&quot;, &quot;Jaccard&quot;, &quot;Accuracy&quot;, &quot;Precision&quot;, &quot;Recall&quot;]
+    for col in columns:
+        mean = df[col].mean()
+        sem = stats.sem(df[col].dropna())  # Standard error of the mean
+        ci = stats.t.interval(0.95, len(df[col].dropna()) - 1, loc=mean, scale=sem)
+        confidence_intervals[col] = ci
+
+    ci_df = pd.DataFrame(confidence_intervals, index=[&quot;Lower 95% CI&quot;, &quot;Upper 95% CI&quot;])
+    
+    return summary_stats, ci_df
+
+
+def save_results(df, summary_stats, ci_df):
+    &quot;&quot;&quot;Saves the processed data and statistics to CSV files.&quot;&quot;&quot;
+    df.to_csv(&quot;nnUNetMetrics.csv&quot;, index=False)
+    summary_stats.to_csv(&quot;nnUNet_summary_stats.csv&quot;)
+    ci_df.to_csv(&quot;nnUNet_confidence_intervals.csv&quot;)
+
+
+def plot_metrics(df):
+    &quot;&quot;&quot;Generates a boxplot for key segmentation metrics.&quot;&quot;&quot;
+    metrics_to_plot = [&quot;Dice&quot;, &quot;Jaccard&quot;, &quot;Accuracy&quot;, &quot;Precision&quot;, &quot;Recall&quot;]
+    df_filtered = df[metrics_to_plot].dropna()
+
+    plt.figure(figsize=(10, 6))
+    sns.boxplot(data=df_filtered)
+    plt.xticks(rotation=45)
+    plt.title(&quot;Segmentation Metrics Distribution&quot;)
+    plt.ylabel(&quot;Metric Value&quot;)
+    plt.grid(axis=&quot;y&quot;)
+
+    plt.savefig(&quot;nnUNet_metrics_boxplot.png&quot;)
+    plt.show()
+
+
+def main(file_path):
+    &quot;&quot;&quot;Main function to run the analysis.&quot;&quot;&quot;
+    data = load_data(file_path)
+    df = process_data(data)
+    summary_stats, ci_df = compute_statistics(df)
+    save_results(df, summary_stats, ci_df)
+    plot_metrics(df)
+
+
+if __name__ == &quot;__main__&quot;:
+    parser = argparse.ArgumentParser(description=&quot;Analyze nnU-Net segmentation metrics.&quot;)
+    parser.add_argument(&quot;file_path&quot;, type=str, help=&quot;Path to the nnUNetMetrics.txt file.&quot;)
+    
+    args = parser.parse_args()
+    main(args.file_path)</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

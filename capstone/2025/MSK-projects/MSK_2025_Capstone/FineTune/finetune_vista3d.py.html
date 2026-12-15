@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MSK-projects · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="MSK-projects · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">MSK-projects</a> / <a href="../index.html">MSK_2025_Capstone</a> / <a href="index.html">FineTune</a> / <span>finetune_vista3d.py</span></p>
+            <p class="archive-notice">Archived copy of <code>Yeshiva-University-CS/MSK-projects</code>, commit <code>f3105d0d7403</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">440 lines · 19.4 KB · <a href="finetune_vista3d.py">View raw file</a></p>
+            <pre class="code-view"><code>from monai.utils import set_determinism
+from monai.transforms import (
+    EnsureChannelFirstd,
+    Compose,
+    CropForegroundd,
+    LoadImaged,
+    Orientationd,
+    RandCropByPosNegLabeld,
+    ScaleIntensityRanged,
+    Spacingd,
+    Invertd,
+)
+from monai.apps import download_url
+from monai.networks.nets import vista3d132
+from monai.apps.vista3d.sampler import sample_prompt_pairs
+from monai.apps.vista3d.transforms import Relabeld, VistaPostTransformd
+from monai.metrics import DiceMetric, compute_dice
+from monai.losses import DiceLoss
+from monai.inferers import sliding_window_inference
+from monai.data import DataLoader, Dataset, CacheDataset
+from monai.config import print_config
+import torch
+import matplotlib.pyplot as plt
+import os
+import glob
+import argparse
+import itertools
+
+
+def finetune_vista3d(data_dir, label_lists, roi_size=96, gpu=0, max_epochs=10):
+    &quot;&quot;&quot;
+    This is the function that actually runs the finetuning
+    Note that this function is intended to be run in its own directory
+    Saves the best model at best_metric_model.pth
+    :param data_dir: Directory which contains training directory
+        Must have training images in data_dir/imagesTr, and labels in data_dir/labelsTr
+    :param label_lists: A map of values in the label besides 0 to VISTA-3D labels
+        You can find the complete list of labels here: https://github.com/Project-MONAI/VISTA/blob/main/vista3d/data/jsons/label_dict.json
+        A nested list, where each list contains the old label and its VISTA-3D replacement
+        Example: [[1, 0], [2, 26]]
+    :param roi_size: Size of the third dimension in the patch, must be divisible by 16
+        Note that if you have an image with a third dimension smaller than 96, keeping the default value will lead to an error
+    :param gpu: Which gpu to run on
+    :param max_epochs: Number of epochs to train for
+
+    &quot;&quot;&quot;
+    # Note: 
+    os.environ[&quot;CUDA_VISIBLE_DEVICES&quot;] = str(gpu)
+    # Note: Due to the issues with downloading, I&#x27;m assuming it&#x27;s already been downloaded and extracted
+    # We start with 96 as the third number by default, but it&#x27;s often too big. Must be a multiple of 16
+    general_size = (96, 96, roi_size)
+    
+
+    # This is the experiment I&#x27;m trying, based on Google
+    torch.multiprocessing.set_sharing_strategy(&#x27;file_system&#x27;)
+
+    print_config()
+    download_model()
+    train_files, val_files = load_and_split_images(data_dir)
+
+    set_determinism(seed=0)
+
+    # In this case, user need to map the index in the original dataset label into the global class mapping defined in label_dict.
+    # &quot;1&quot; represents spleen in original label, while &quot;3&quot; represents spleen as defined by label_dict. If the target organ is not
+    # found in label_dict, user can use any value smaller than 512 (recommend using &lt; 255 since Relabeld transform use torch.unit8).
+    # Relabeld transform will map &quot;1&quot; to &quot;3&quot; in the groundtruth label. if &quot;2&quot; is liver in this dataset (&quot;1&quot; in label_dict, the mapping is [[1,3],[2,1]]
+    label_mappings = {&quot;default&quot;: label_lists}
+    # label_set represents the class indexes after Relabeld that will be included during training. For finetuning, 0 can be included but not necessary.
+    label_set = set((label[1] for label in label_mappings[&#x27;default&#x27;]))
+    label_set.add(0)
+    label_set = sorted(list(label_set))
+
+    device = torch.device(&quot;cuda:0&quot;)
+    
+    model, best_metric, best_metric_epoch, graphing_data = train_model(train_files, val_files, label_mappings, label_set, device, max_epochs=max_epochs, general_size=general_size)
+
+    print(f&quot;train completed, best_metric: {best_metric:.4f} &quot; f&quot;at epoch: {best_metric_epoch}&quot;)
+    plot_train_val_curves(max_epochs, graphing_data)
+
+    eval_metric = evaluate_model(model, val_files, label_mappings, label_set, general_size, device)
+    print(&quot;Metric on original image spacing: &quot;, eval_metric)
+
+
+def download_model():
+    resource = &quot;https://developer.download.nvidia.com/assets/Clara/monai/tutorials/model_zoo/model_vista3d.pt&quot;
+    if not os.path.exists(&quot;base_model.pt&quot;):
+        download_url(url=resource, filepath=&quot;base_model.pt&quot;)
+    if os.path.exists(&quot;base_model.pt&quot;):
+        print(&quot;model downloaded successfully!&quot;)
+    else:
+        raise RuntimeError(&quot;Failed to download base model&quot;)
+
+
+def load_and_split_images(data_dir):
+    train_images = sorted(glob.glob(os.path.join(data_dir, &quot;imagesTr&quot;, &quot;*.nii.gz&quot;)))
+    train_labels = sorted(glob.glob(os.path.join(data_dir, &quot;labelsTr&quot;, &quot;*.nii.gz&quot;)))
+    data_dicts = [{&quot;image&quot;: image_name, &quot;label&quot;: label_name} for image_name, label_name in zip(train_images, train_labels)]
+    number_val = int(len(data_dicts) * 0.2)
+    print(f&quot;Validation set size: {number_val}&quot;)
+    return data_dicts[:-number_val], data_dicts[-number_val:]
+
+
+def train_model(train_files, val_files, label_mappings, label_set, device, max_epochs=10, general_size=(96, 96, 96), max_point=5, max_prompt=32, max_backprompt=4, max_foreprompt=None, drop_label_prob=0.2, drop_point_prob=0.2):
+    &quot;&quot;&quot;
+    Trains VISTA-3D finetuning. Saves the best model at best_metric_model.pth
+    :param train_files: dict of image and label for each train image
+    :param val_files: like train_files, but for validation data
+    :param label_mappings: dict of &quot;default&quot; to a nested list, where each list contains the old label and its VISTA-3D replacement
+    :param label_set: the class indexes after Relabeld that will be included during training
+    :param device: PyTorch device to train model on
+    :param max_epochs: number of epochs to train for
+    :param general_size: roi_size extracted
+    :param max_point: maximum sampled points in each iteration
+    :param max_prompt: maximum sampled class prompt in each iteration
+    :param max_backprompt: maximum sampled background class in each iteration
+    :param max_foreprompt: maximum sampled foreground class in each iteration. None means use all.
+    :drop_label_prob: randomly remove class prompt
+    :drop_point_prob: randomly remove points
+    &quot;&quot;&quot;
+
+    train_transforms = Compose(
+        [
+            LoadImaged(keys=[&quot;image&quot;, &quot;label&quot;]),
+            EnsureChannelFirstd(keys=[&quot;image&quot;, &quot;label&quot;]),
+            ScaleIntensityRanged(
+                keys=[&quot;image&quot;],
+                a_min=-1000,
+                a_max=1000,
+                b_min=0.0,
+                b_max=1.0,
+                clip=True,
+            ),
+            Orientationd(keys=[&quot;image&quot;, &quot;label&quot;], axcodes=&quot;RAS&quot;),
+            Spacingd(keys=[&quot;image&quot;, &quot;label&quot;], pixdim=(1.5, 1.5, 1.5), mode=(&quot;bilinear&quot;, &quot;nearest&quot;)),
+            RandCropByPosNegLabeld(
+                keys=[&quot;image&quot;, &quot;label&quot;],
+                label_key=&quot;label&quot;,
+                spatial_size=general_size,
+                pos=1,
+                neg=1,
+                num_samples=2,
+                image_key=&quot;image&quot;,
+                image_threshold=0,
+            ),
+            Relabeld(keys=&quot;label&quot;, label_mappings=label_mappings, dtype=torch.uint8),
+            # user can also add other random transforms
+            # RandAffined(
+            #     keys=[&#x27;image&#x27;, &#x27;label&#x27;],
+            #     mode=(&#x27;bilinear&#x27;, &#x27;nearest&#x27;),
+            #     prob=1.0, spatial_size=(96, 96, 96),
+            #     rotate_range=(0, 0, np.pi/15),
+            #     scale_range=(0.1, 0.1, 0.1)),
+        ]
+    )
+    val_transforms = Compose(
+        [
+            LoadImaged(keys=[&quot;image&quot;, &quot;label&quot;]),
+            EnsureChannelFirstd(keys=[&quot;image&quot;, &quot;label&quot;]),
+            ScaleIntensityRanged(
+                keys=[&quot;image&quot;],
+                a_min=-1000,
+                a_max=1000,
+                b_min=0.0,
+                b_max=1.0,
+                clip=True,
+            ),
+            Orientationd(keys=[&quot;image&quot;, &quot;label&quot;], axcodes=&quot;RAS&quot;),
+            Spacingd(keys=[&quot;image&quot;, &quot;label&quot;], pixdim=(1.5, 1.5, 1.5), mode=(&quot;bilinear&quot;, &quot;nearest&quot;)),
+            Relabeld(keys=&quot;label&quot;, label_mappings=label_mappings, dtype=torch.uint8),
+        ]
+    )
+
+    train_ds = CacheDataset(data=train_files, transform=train_transforms, cache_rate=1.0, num_workers=4)
+    # train_ds = Dataset(data=train_files, transform=train_transforms)
+
+    # use batch_size=1 to load images and use RandCropByPosNegLabeld. only support batch size 1
+    # to generate 2 x 4 images for network training
+    train_loader = DataLoader(train_ds, batch_size=1, shuffle=True, num_workers=4)
+
+    val_ds = CacheDataset(data=val_files, transform=val_transforms, cache_rate=1.0, num_workers=4)
+    # val_ds = Dataset(data=val_files, transform=val_transforms)
+    val_loader = DataLoader(val_ds, batch_size=1, num_workers=4)
+
+    # standard PyTorch program style: create UNet, DiceLoss and Adam optimizer
+    model = vista3d132(encoder_embed_dim=48, in_channels=1).to(device)
+    model.load_state_dict(torch.load(&quot;base_model.pt&quot;, weights_only=True))
+    loss_function = DiceLoss(to_onehot_y=False, sigmoid=True)
+    optimizer = torch.optim.Adam(model.parameters(), 1e-5)
+    dice_metric = DiceMetric(include_background=False, reduction=&quot;mean&quot;)
+
+    val_interval = 1
+    best_metric = -1
+    best_metric_epoch = -1
+    epoch_loss_values = []
+    val_loss_values = []
+    metric_values = []
+    val_metric_values = []
+    train_metric_values = [] # To store training Dice scores
+
+    for epoch in range(max_epochs):
+        print(&quot;-&quot; * 10)
+        print(f&quot;epoch {epoch + 1}/{max_epochs}&quot;)
+        model.train()
+        epoch_loss = 0
+        step = 0
+        for batch_data in train_loader:
+            step += 1
+            inputs_all, labels_all = (
+                batch_data[&quot;image&quot;].to(device),
+                batch_data[&quot;label&quot;].to(device),
+            )
+            loss_batch = 0.0
+            for i in range(labels_all.shape[0]):
+                # Current vista training only support batch size 1.
+                inputs = inputs_all[[i]]
+                labels = labels_all[[i]]
+                label_prompt, point, point_label, prompt_class = sample_prompt_pairs(
+                    labels,
+                    label_set,
+                    max_point=max_point,
+                    max_prompt=max_prompt,
+                    max_backprompt=max_backprompt,
+                    max_foreprompt=max_foreprompt,
+                    drop_label_prob=drop_label_prob,
+                    drop_point_prob=drop_point_prob,
+                )
+                if prompt_class is None:
+                    continue
+                optimizer.zero_grad()
+                outputs = model(
+                    input_images=inputs, point_coords=point, point_labels=point_label, class_vector=label_prompt
+                )
+                loss, loss_n = torch.tensor(0.0, device=device), torch.tensor(0.0, device=device)
+                for id in range(len(prompt_class)):
+                    loss += loss_function(outputs[[id]].float(), labels == prompt_class[id])
+                    loss_n += 1.0
+                loss /= max(loss_n, 1.0)
+                loss.backward()
+                optimizer.step()
+                loss_batch += loss.item()
+            epoch_loss += loss_batch / labels_all.shape[0]
+            # print(
+            #     f&quot;{step}/{len(train_ds) // train_loader.batch_size}, &quot; f&quot;train_loss: {loss_batch/labels_all.shape[0]:.4f}&quot;
+            # )
+        epoch_loss /= step
+        epoch_loss_values.append(epoch_loss)
+        epoch_dice = 1 - epoch_loss
+        train_metric_values.append(epoch_dice)
+        print(f&quot;epoch {epoch + 1} average train loss: {epoch_loss:.4f}&quot;)
+        print(f&quot;epoch {epoch + 1} average train dice: {epoch_dice:.4f}&quot;)
+        if (epoch + 1) % val_interval == 0:
+            model.eval()
+            dice_metric = []
+            roi_size = general_size
+            sw_batch_size = 1
+            with torch.no_grad():
+                for val_data in val_loader:
+                    val_outputs = sliding_window_inference(
+                        val_data[&quot;image&quot;].to(device),
+                        roi_size,
+                        sw_batch_size,
+                        model,
+                        transpose=True,
+                        class_vector=torch.tensor(label_set[1:], device=device),
+                    )
+                    # VistaPostTransformd requires &quot;0&quot; to be excluded from label_prompt
+                    val_outputs = VistaPostTransformd(keys=&quot;pred&quot;)(
+                        {&quot;pred&quot;: val_outputs[0], &quot;label_prompt&quot;: torch.tensor(label_set[1:], device=device)}
+                    )[&quot;pred&quot;]
+                    _dice_metric = []
+                    # Must loop to calculate dice for incontinuous class indexes. 0 is excluded.
+                    for i in label_set[1:]:
+                        _dice_metric.append(
+                            compute_dice(
+                                y_pred=val_outputs.unsqueeze(0) == i,
+                                y=val_data[&quot;label&quot;].to(device) == i,
+                                include_background=False,
+                            )
+                        )
+                    dice_metric.append(_dice_metric)
+                metric = torch.nanmean(torch.tensor(dice_metric))
+                metric_values.append(metric)
+                val_loss = 1 - metric
+                val_loss_values.append(val_loss)
+                # print(f&quot;val dice {metric}&quot;)
+                # print(f&quot;val loss {val_loss}&quot;)
+                if metric &gt; best_metric:
+                    best_metric = metric
+                    best_metric_epoch = epoch + 1
+                    torch.save(model.state_dict(), &quot;best_metric_model.pth&quot;)
+                    print(&quot;saved new best metric model&quot;)
+                print(
+                    f&quot;current epoch: {epoch + 1} current mean dice: {metric:.4f}&quot;
+                    f&quot;\nbest mean dice: {best_metric:.4f} &quot;
+                    f&quot;at epoch: {best_metric_epoch}&quot;
+                )
+
+    return model, best_metric, best_metric_epoch, (val_interval, metric_values, epoch_loss_values, val_loss_values, train_metric_values)
+
+
+def plot_train_val_curves(max_epochs, graphing_values):
+    val_interval, metric_values, epoch_loss_values, val_loss_values, train_metric_values = graphing_values
+
+    # Plotting overlaid training and validation metrics
+    epochs = [i + 1 for i in range(max_epochs)]
+    val_epochs = [val_interval * (i + 1) for i in range(len(metric_values))]
+
+    plt.figure(&quot;metrics&quot;, (12, 5))
+
+    plt.subplot(1, 2, 1)
+    plt.title(&quot;Loss&quot;)
+    plt.plot(epochs, epoch_loss_values, label=&quot;train loss&quot;)
+    plt.plot(val_epochs, val_loss_values, label=&quot;val loss&quot;)
+    plt.xlabel(&quot;epoch&quot;)
+    plt.ylabel(&quot;loss&quot;)
+    plt.legend()
+
+    plt.subplot(1, 2, 2)
+    plt.title(&quot;Dice Score&quot;)
+    plt.plot(epochs, train_metric_values, label=&quot;train dice&quot;)
+    plt.plot(val_epochs, metric_values, label=&quot;val dice&quot;)
+    plt.xlabel(&quot;epoch&quot;)
+    plt.ylabel(&quot;Dice score&quot;)
+    plt.legend()
+
+    plt.tight_layout()
+    plt.savefig(&#x27;training_metrics.png&#x27;)
+
+
+def evaluate_model(model, val_files, label_mappings, label_set, general_size, device):
+    val_org_transforms = Compose(
+        [
+            LoadImaged(keys=[&quot;image&quot;, &quot;label&quot;]),
+            EnsureChannelFirstd(keys=[&quot;image&quot;, &quot;label&quot;]),
+            Orientationd(keys=[&quot;image&quot;], axcodes=&quot;RAS&quot;),
+            Spacingd(keys=[&quot;image&quot;], pixdim=(1.5, 1.5, 1.5), mode=&quot;bilinear&quot;),
+            ScaleIntensityRanged(
+                keys=[&quot;image&quot;],
+                a_min=-1000,
+                a_max=1000,
+                b_min=0.0,
+                b_max=1.0,
+                clip=True,
+            ),
+            CropForegroundd(keys=[&quot;image&quot;], source_key=&quot;image&quot;),
+            Relabeld(keys=&quot;label&quot;, label_mappings=label_mappings, dtype=torch.uint8),
+        ]
+    )
+
+    val_org_ds = Dataset(data=val_files, transform=val_org_transforms)
+    # only supports batch_size = 1
+    val_org_loader = DataLoader(val_org_ds, batch_size=1, num_workers=4)
+
+    post_transforms = Invertd(
+        keys=&quot;pred&quot;,
+        transform=val_org_transforms,
+        orig_keys=&quot;image&quot;,
+        meta_keys=&quot;pred_meta_dict&quot;,
+        orig_meta_keys=&quot;image_meta_dict&quot;,
+        meta_key_postfix=&quot;meta_dict&quot;,
+        nearest_interp=False,
+        to_tensor=True,
+        device=&quot;cpu&quot;,
+    )
+
+    model.load_state_dict(torch.load(&quot;best_metric_model.pth&quot;, weights_only=True))
+    model.eval()
+    roi_size = general_size
+    sw_batch_size = 2
+    dice_metric = []
+    with torch.no_grad():
+        for val_data in val_org_loader:
+            val_inputs = val_data[&quot;image&quot;].to(device)
+            val_outputs = None
+            val_outputs = sliding_window_inference(
+                val_inputs,
+                roi_size,
+                sw_batch_size,
+                model,
+                transpose=True,
+                class_vector=torch.tensor(label_set[1:], device=device),
+            )
+            val_outputs = VistaPostTransformd(keys=&quot;pred&quot;)(
+                {&quot;pred&quot;: val_outputs, &quot;label_prompt&quot;: torch.tensor(label_set[1:], device=device)}
+            )[&quot;pred&quot;]
+            # post transform require input of [C, H, W, D], batch dimension needs to be removed.
+            val_outputs = post_transforms({&quot;image&quot;: val_data[&quot;image&quot;][0], &quot;pred&quot;: val_outputs[0]})[&quot;pred&quot;]
+            # compute metric for current iteration
+            _dice_metric = []
+            # Must loop to calculate dice for incontinuous class indexes.
+            for i in label_set[1:]:
+                _dice_metric.append(
+                    compute_dice(
+                        y_pred=val_outputs.unsqueeze(0).to(device) == i,
+                        y=val_data[&quot;label&quot;].to(device) == i,
+                        include_background=False,
+                    )
+                )
+            dice_metric.append(_dice_metric)
+            print(dice_metric[-1])
+        metric_org = torch.nanmean(torch.tensor(dice_metric))
+        return metric_org.item()
+    
+
+def main():
+    &quot;&quot;&quot;
+    :param data_dir: Directory which contains training directory
+        Must have training images in data_dir/imagesTr, and labels in data_dir/labelsTr
+    :param label_lists: A map of values in the label besides 0 to VISTA-3D labels
+        You can find the complete list of labels here: https://github.com/Project-MONAI/VISTA/blob/main/vista3d/data/jsons/label_dict.json
+        Give multiple arguments, the old label and its VISTA-3D replacement
+        Example: 1 0 2 26
+    :param roi_size: Size of the third dimension in the patch, must be divisible by 16
+        Note that if you have an image with a third dimension smaller than 96, keeping the default value will lead to an error
+    :param gpu: Which gpu to run on
+    :param max_epochs: Number of epochs to train for
+    &quot;&quot;&quot;
+    parser = argparse.ArgumentParser()
+    parser.add_argument(&quot;-d&quot;, &quot;--data_dir&quot;, help=&quot;Directory which contains training directory Must have training images in data_dir/imagesTr, and labels in data_dir/labelsTr&quot;, required=True)
+    parser.add_argument(&quot;-l&quot;, &quot;--label_list&quot;, help=&quot;Each old label and its VISTA-3D replacement, like 1 0 2 23&quot;, nargs=&quot;+&quot;, type=int)
+    parser.add_argument(&quot;-r&quot;, &quot;--roi_size&quot;, help=&quot;Size of the third dimension in the patch, must be divisible by 16&quot;, type=int, default=96)
+    parser.add_argument(&#x27;-g&#x27;, &quot;--gpu&quot;, help=&quot;Which gpu to run on&quot;, type=int, default=0)
+    parser.add_argument(&quot;-m&quot;, &quot;--max_epochs&quot;, help=&quot;Number of epochs to train for&quot;, type=int, default=10)
+
+    args = parser.parse_args()
+
+    if args.roi_size % 16 != 0:
+        raise ValueError(f&quot;roi_size must be divisible by 16, you gave {args.roi_size}&quot;)
+    if args.max_epochs &lt; 1:
+        raise ValueError(f&#x27;Max epochs must be positive, you gave {args.max_epochs}&#x27;)
+    input_list = args.label_list
+    if len(args.label_list) % 2 != 0:
+        raise ValueError(f&#x27;label_list must contain each old label with its new one, for an even number of requirements&#x27;)
+    label_list = [[old_label, new_label] for old_label, new_label in itertools.pairwise(input_list)]
+    
+    finetune_vista3d(args.data_dir, label_list, args.roi_size, args.gpu, args.max_epochs)
+
+
+if __name__ == &#x27;__main__&#x27;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

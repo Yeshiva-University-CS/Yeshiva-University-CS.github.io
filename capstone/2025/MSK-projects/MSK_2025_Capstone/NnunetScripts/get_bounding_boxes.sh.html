@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MSK-projects · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="MSK-projects · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">MSK-projects</a> / <a href="../index.html">MSK_2025_Capstone</a> / <a href="index.html">NnunetScripts</a> / <span>get_bounding_boxes.sh</span></p>
+            <p class="archive-notice">Archived copy of <code>Yeshiva-University-CS/MSK-projects</code>, commit <code>f3105d0d7403</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">37 lines · 1.5 KB · <a href="get_bounding_boxes.sh">View raw file</a></p>
+            <pre class="code-view"><code># This script extracts bounding box regions from an entire nnU-Net Dataset
+# It then creates a new dataset with those regions
+# The new number is 666 + the margin
+# The new name is LungAlt concatenated with the margin
+# $1 contains the margin in millimeters, let&#x27;s first make sure it&#x27;s here
+# $2 contains the name of the directory, with the default being Dataset666_LungAlt
+if [ &quot;$#&quot; -lt 1 ]; then
+    echo &quot;Usage: get_bounding_boxes.sh MARGIN_MM&quot;
+    exit 1
+fi
+input_dir=&quot;${2:-Dataset666_LungAlt}&quot;
+
+# We need to know where the Python scripts are, using where this scipt is as a reference
+script_path=$(echo $BASH_SOURCE | xargs realpath)
+git_path=${script_path%&quot;/NnunetScripts&quot;*}
+
+python $git_path/BoundingBoxGenerator/pipeline.py $nnUNet_raw/$input_dir/imagesTr $nnUNet_raw/$input_dir/labelsTr train_boxed $1
+python $git_path/BoundingBoxGenerator/pipeline.py $nnUNet_raw/$input_dir/imagesTs $nnUNet_raw/$input_dir/labelsTs test_boxed $1
+
+# Next, we make the directory if it doesn&#x27;t exist
+dataset_num=$(($1+666))
+dataset_dir=$nnUNet_raw/Dataset&quot;$dataset_num&quot;_LungAlt$1
+mkdir $dataset_dir
+
+# Now we make the dataset file
+cp $nnUNet_raw/$input_dir/dataset.json $dataset_dir
+sed -i &#x27;s/LungAlt/LungAlt&#x27;$1&#x27;/g&#x27; $dataset_dir/dataset.json
+
+# Now we port the data over under a different name
+mv train_boxed/box_images_$1 $dataset_dir/imagesTr
+mv train_boxed/box_masks_$1 $dataset_dir/labelsTr
+mv test_boxed/box_images_$1 $dataset_dir/imagesTs
+mv test_boxed/box_masks_$1 $dataset_dir/labelsTs
+
+# And delete the old directories so they don&#x27;t take up space
+rm -r train_boxed
+rm -r test_boxed
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>

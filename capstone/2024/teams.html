@@ -351,7 +351,7 @@
             <hr />
 
             <p class="system-heading">AI Track</p>
-            <p class="system-intro">A machine-learning project on public satellite data, carried out with faculty mentors alongside the distributed-systems groups.</p>
+            <p class="system-intro">Machine-learning projects carried out with faculty mentors alongside the distributed-systems groups: one on public satellite data, one on medical imaging with Memorial Sloan Kettering.</p>
             <div id="no2" class="team">
                 <h2>NO2 Emissions Estimation from Satellite Data</h2>
                 <h3>C.S. Track: Artificial Intelligence</h3>
@@ -390,12 +390,63 @@
                         <p class="eyebrow">Code Repositories</p>
                         <ul class="resource-list">
                             <li><a href="Sentinel-5p-NO2-data-analysis/index.html">Sentinel-5p-NO2-data-analysis</a> <span class="resource-note"><a href="https://github.com/rameshnatarajanus/Sentinel-5p-NO2-data-analysis" target="_blank" rel="noopener">also on GitHub</a></span></li>
+                            <li><a href="1420-Applied_Data_Project/index.html">1420-Applied_Data_Project</a> <span class="resource-note"><a href="https://github.com/doronschwartz/1420-Applied_Data_Project" target="_blank" rel="noopener">also on GitHub</a></span></li>
                         </ul>
                         <p class="eyebrow">Key Documents</p>
                         <ul class="resource-list">
                             <li><a href="Sentinel-5p-NO2-data-analysis/Notebooks/Campd_EmissionsData.ipynb">EPA emissions data and facility polygons</a></li>
                             <li><a href="Sentinel-5p-NO2-data-analysis/Notebooks/Earth_Engine_training_data_Sentinel2.ipynb">Sentinel-2 training patches</a></li>
                             <li><a href="Sentinel-5p-NO2-data-analysis/Notebooks/Earth_Engine_training_data_Sentinel5p.ipynb.html">Sentinel-5P NO2 training patches</a></li>
+                            <li><a href="1420-Applied_Data_Project/GEMPlantLocation/GEM_Data_EDA.ipynb.html">Power-plant locations and exploratory analysis</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            <div id="kits" class="team">
+                <h2>Kidney Tumor Segmentation with nnU-Net</h2>
+                <h3>C.S. Track: Artificial Intelligence</h3>
+                <h3>Members: Omer Galer, Benjamin Jacob, Judah Levy, Ephraim Meiri</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">Kidney cancer is the eighth most common cancer in the United States, with about 75,000 diagnoses a year, and it often causes no symptoms until it is advanced. Five-year survival is about 90% when it is caught at stage 1 but about 15% at stage 4, so finding tumors early on CT imaging matters. Outlining kidneys and tumors by hand on every slice of a 3D scan is slow, and computer-aided segmentation can support detection and treatment planning.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">The team set out to beat the default nnU-Net, a self-configuring U-Net framework, on the 2023 Kidney and Tumor Segmentation Challenge (KiTS23) data: 489 CT scans with kidney, tumor and cyst labels, split 300 for training and 189 for testing. Scans were resized to 256x256 and 128x128 voxels per slice, labels were rounded back to integers after interpolation, and cysts were merged into the tumor class. Using nnU-Net&#x27;s 2D configuration trained for 50 epochs, the team compared four versions of the data: the full scan, scans split into one kidney per half, split halves cropped to the slices containing kidney, and kidney-only cubes. The full scan was best, with a Dice score of 0.95 for kidneys and 0.54 for tumors. The team then tried other intensity normalizations (min-max and z-score), feeding neighbouring slices as extra channels, and residual encoders. None of these beat nnU-Net&#x27;s defaults, which agrees with the framework&#x27;s own finding that careful configuration matters more than architectural changes.</p>
+                        <h4>AI Challenges</h4>
+                        <ul class="highlights">
+                            <li>Training without GPUs: nnU-Net recommends a GPU with at least 10 GB of memory, and CPU training was estimated at 83 to 375 days, so the team moved to Google Colab Pro+ and planned around runtimes that disconnect and lose their state.</li>
+                            <li>Shrinking a 60 GB dataset to 4 to 12 GB by resizing the volumes with ANTs, while checking every scan&#x27;s metadata so that images and masks still lined up.</li>
+                            <li>Interpolation turned integer segmentation labels into fractions, which had to be rounded back before evaluation.</li>
+                            <li>Cutting training from nnU-Net&#x27;s default 1,000 epochs to 50, where improvement had already begun to level off, so that many variants could be compared.</li>
+                            <li>Adapting Extended nnU-Net, written for nnU-Net version 1, to try residual encoders in nnU-Net version 2.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for Kidney Tumor Segmentation with nnU-Net">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Python</li>
+                            <li>nnU-Net v2</li>
+                            <li>PyTorch</li>
+                            <li>ANTs</li>
+                            <li>ITK</li>
+                            <li>Google Colab Pro+</li>
+                            <li>Google Drive</li>
+                            <li>KiTS23 dataset</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="MSK-Capstone/index.html">MSK-Capstone</a> <span class="resource-note"><a href="https://github.com/OmGaler/MSK-Capstone" target="_blank" rel="noopener">also on GitHub</a></span></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="MSK-Capstone/Split_images_nnUnet.ipynb.html">Splitting scans into one kidney per image</a></li>
+                            <li><a href="MSK-Capstone/nnUnet.ipynb.html">Training nnU-Net</a></li>
+                            <li><a href="MSK-Capstone/Model4Inference.ipynb.html">Inference with the kidney-cube model</a></li>
                         </ul>
                         </aside>
                     </div>

@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>MSK-projects · 2025 Capstone Archive</title>
+    <meta name="description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:title" content="MSK-projects · 2025 Capstone Archive">
+    <meta property="og:description" content="Archived repository Yeshiva-University-CS/MSK-projects from the 2025 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../index.html">
+                    <img src="../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2025 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../index.html">Course Description</a></li>
+                <li><a href="../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../index.html">2025 archive</a> / <a href="../../index.html">MSK-projects</a> / <a href="../index.html">MSK_2025_Capstone</a> / <a href="index.html">BoundingBoxGenerator</a> / <span>box_maker.py</span></p>
+            <p class="archive-notice">Archived copy of <code>Yeshiva-University-CS/MSK-projects</code>, commit <code>f3105d0d7403</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">124 lines · 5.7 KB · <a href="box_maker.py">View raw file</a></p>
+            <pre class="code-view"><code>import SimpleITK as sitk
+import centroid
+import transformation as transform
+
+
+def make_bounding_box_clinic(image, center_physical, margin, anterior_negative=False):
+    &quot;&quot;&quot;
+    Creates a bounding box crop of an image
+    This is the version that doesn&#x27;t require a mask and is intended for outside use
+    :param image: in SimpleITK form that is being sliced
+    :param center_physical: the centroid of the tumor in physical space
+    :param margin: the physical distance for each side of the box in physical space, in millimeters
+        Note that while you could choose any amount, nnU-Net models only exist for tumors for values 40, 50, 60, 70, 90, 110
+        And for ablation zones, values 50, 60, 70, 80, 100, 120
+    :anterior_negative: Whether or not the script needs to flip an axis at some point
+        I&#x27;m not entirely sure why this is sometimes needed
+        For MSK NRRD data, this is not needed (hence it defaulting to False for this script)
+        But for Medical Segmentation Decathlon NIFTI data, this was needed
+        If this is set wrong, the bounding box will not contain the tumor
+    &quot;&quot;&quot;
+
+    start_index_physical = [coord - (margin / 2) for coord in center_physical]  # It&#x27;s half the margin back
+    if anterior_negative:  # Adjust for differences in coordinate systems
+        start_index_physical[1] += margin
+
+    start_index = transform.world_to_voxel(image, start_index_physical)
+    logical_margin = list(transform.distance_world_to_voxel(image, margin))
+    # list, so I can modify the margins if necessary
+
+    start_index = [round(x) for x in start_index]
+
+    # We add padding equal to the margin before extracting
+    # First, we find the minimum values to pad with
+    image_min, _ = sitk.MinimumMaximum(image)
+
+    # Apparently, the way this works is that rather than providing indices, I am telling them how much to pad by
+    # Which isn&#x27;t a terrible design, but it was not at all clear from their documentation
+    # I&#x27;ve decided not to pad everything constantly, because it makes it really slow
+    start_pad = [-extend if extend &lt; 0 else 0 for extend in start_index]
+    image_size = image.GetSize()
+    end_pad = [(start + margin) - size if (start + margin) &gt; size else 0
+               for start, margin, size in zip(start_index, logical_margin, image_size)]
+
+    padded_image = sitk.ConstantPad(image, start_pad, end_pad, image_min)
+
+    # Now let&#x27;s convert it into what they are expecting
+
+    padded_start_index = [index + pad for index, pad in zip(start_index, start_pad)]
+
+    output_image = sitk.Extract(padded_image, index=padded_start_index, size=logical_margin)
+
+    return output_image
+
+
+def make_bounding_box(image, mask, center_physical, margin, anterior_negative=True):
+    &quot;&quot;&quot;
+    Creates a bounding box slice of an image
+    :param image: in SimpleITK form that is being sliced
+    :param mask: the binary mask and label for the image, as a SimpleITK image
+    :param center_physical: the center of the tumor in physical space
+    :param margin: the physical distance for each side of the box in physical space
+    :param anterior_negative: if the image&#x27;s anterior is naturally negative or not
+        I&#x27;m not fully certain that this is what&#x27;s going on and might redefine this later
+    :return: a SimpleITK image that only contains the desired region
+    &quot;&quot;&quot;
+
+    start_index_physical = [coord - (margin / 2) for coord in center_physical]  # It&#x27;s half the margin back
+    if anterior_negative:  # Adjust for differences in coordinate systems
+        start_index_physical[1] += margin
+
+    start_index = transform.world_to_voxel(image, start_index_physical)
+    logical_margin = list(transform.distance_world_to_voxel(image, margin))
+    # list, so I can modify the margins if necessary
+
+    start_index = [round(x) for x in start_index]
+
+    # We add padding equal to the margin before extracting
+    # First, we find the minimum values to pad with
+    image_min, _ = sitk.MinimumMaximum(image)
+    mask_min, _ = sitk.MinimumMaximum(mask)
+
+    # Apparently, the way this works is that rather than providing indices, I am telling them how much to pad by
+    # Which isn&#x27;t a terrible design, but it was not at all clear from their documentation
+    # I&#x27;ve decided not to pad everything constantly, because it makes it really slow
+    start_pad = [-extend if extend &lt; 0 else 0 for extend in start_index]
+    image_size = image.GetSize()
+    end_pad = [(start + margin) - size if (start + margin) &gt; size else 0
+               for start, margin, size in zip(start_index, logical_margin, image_size)]
+
+    padded_image = sitk.ConstantPad(image, start_pad, end_pad, image_min)
+    padded_mask = sitk.ConstantPad(mask, start_pad, end_pad, mask_min)
+
+    # print(f&#x27;Center physical is {center_physical}&#x27;)
+    # print(f&#x27;Start physical is {start_index_physical}&#x27;)
+
+    # Now let&#x27;s convert it into what they are expecting
+
+    padded_start_index = [index + pad for index, pad in zip(start_index, start_pad)]
+
+    output_image = sitk.Extract(padded_image, index=padded_start_index, size=logical_margin)
+    output_mask = sitk.Extract(padded_mask, index=padded_start_index, size=logical_margin)
+
+    return output_image, output_mask
+
+
+def main():
+    &quot;&quot;&quot;Example usage. Replace downloads with your choice of output directory&quot;&quot;&quot;
+
+    downloads = &#x27;C://Users/shimm/Downloads/&#x27;
+
+    image = sitk.ReadImage(f&quot;{downloads}/lung_001_0000.nii.gz&quot;)  # Load the original image
+    mask = sitk.ReadImage(f&quot;{downloads}/lung_001.nii.gz&quot;)  # Load the mask
+
+    world_point = centroid.calculate_mask_center_physical_space(mask)
+
+    output_image, output_mask = make_bounding_box(image, mask, world_point, 50)
+
+    # Save the modified image
+    sitk.WriteImage(output_image, f&quot;{downloads}lung_001_image_bbox.nii.gz&quot;)
+    sitk.WriteImage(output_mask, f&quot;{downloads}lung_001_mask_bbox.nii.gz&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../main.js"></script>
+</body>
+
+</html>
