@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part Gemma</a> / <span>HANDOFF_GEMMA4_2B_2026-04-28.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="HANDOFF_GEMMA4_2B_2026-04-28.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="gemma-4-2b-model-scale-down-and-training-launch">Gemma 4 2B Model — Scale-down and Training Launch</h1>
+<p>Date: 2026-04-28</p>
+<h2 id="overview">Overview</h2>
+<p>Today we validated access to the GCS bucket, analyzed Rich's existing 100K-step
+training run, scaled the Gemma 4 model down from 5B to 2B parameters to fit a
+24-hour training window, smoke-tested the new config, fixed TensorBoard, and
+launched a full pretraining run on C4 with checkpoints going to GCS.</p>
+<h2 id="gcs-bucket">GCS bucket</h2>
+<ul>
+<li>Bucket: <code>gs://ml-capstone-2026-maxtext-richj-20260412</code></li>
+<li>Location: <code>US-CENTRAL2</code>, Standard class</li>
+<li>Total size: ~15.75 TB</li>
+<li>Read and write access confirmed from this VM</li>
+<li>The <code>gcloud</code> CLI on this VM is broken (Python 3.8 incompatibility with the
+  installed snap), but the Python <code>google-cloud-storage</code> library works fine, and
+  that is what MaxText uses.</li>
+</ul>
+<h2 id="richs-existing-run">Rich's existing run</h2>
+<p>An existing run was found at <code>runs/gemma4-4b-c4-20260412/</code>:</p>
+<ul>
+<li>100 checkpoints from step 0 through step 99,999 (every 1,000 steps)</li>
+<li>~4.35 TB total</li>
+<li>TensorBoard logs present (88 MB events file)</li>
+<li>Ran on April 12–13, 2026, completed in ~16.3 hours</li>
+</ul>
+<p>Why so much storage? Rich kept <strong>all 100 checkpoints</strong> (no
+<code>max_num_checkpoints_to_keep</code> set). Each checkpoint is ~43 GB because it
+stores more than just the 1B model weights:</p>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Size</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Model params (1.05B × 4 bytes f32)</td>
+<td>~4.2 GB</td>
+</tr>
+<tr>
+<td>Adam optimizer <code>mu</code> (same shape)</td>
+<td>~4.2 GB</td>
+</tr>
+<tr>
+<td>Adam optimizer <code>nu</code> (same shape)</td>
+<td>~4.2 GB</td>
+</tr>
+<tr>
+<td>OCDBT/Orbax metadata + shard overhead</td>
+<td>~30 GB</td>
+</tr>
+<tr>
+<td><strong>Per checkpoint total</strong></td>
+<td><strong>~43 GB</strong></td>
+</tr>
+</tbody>
+</table>
+<p>100 checkpoints × 43 GB ≈ 4.3 TB. Our 2B run avoids this by keeping only the
+last 4 checkpoints (<code>max_num_checkpoints_to_keep=4</code>), peaking at ~92 GB.</p>
+<h3 id="richs-model-vs-the-original-gemma4-4byml">Rich's model vs the original gemma4-4b.yml</h3>
+<p>Rich's model is <strong>not</strong> the same as our <code>gemma4-4b.yml</code>. Key differences:</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Rich's checkpoint</th>
+<th>Our gemma4-4b.yml</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>emb_dim</td>
+<td>640</td>
+<td>2688</td>
+</tr>
+<tr>
+<td>mlp_dim</td>
+<td>10240</td>
+<td>10752</td>
+</tr>
+<tr>
+<td>layers</td>
+<td>34</td>
+<td>36</td>
+</tr>
+<tr>
+<td>vocab_size</td>
+<td>151,643 (Qwen?)</td>
+<td>262,144 (Gemma)</td>
+</tr>
+<tr>
+<td>head_dim</td>
+<td>256</td>
+<td>256</td>
+</tr>
+<tr>
+<td><strong>Total params</strong></td>
+<td><strong>~1.05B</strong></td>
+<td><strong>~5.0B</strong></td>
+</tr>
+<tr>
+<td>Checkpoint size</td>
+<td>~43 GB</td>
+<td>~56 GB (estimated)</td>
+</tr>
+</tbody>
+</table>
+<p>Rich's loss curve was extracted from TensorBoard — it shows a clean descent
+from ~13 to much lower values over 100K steps.</p>
+<h2 id="decision-scale-to-2b">Decision: scale to 2B</h2>
+<p>The 5B model would take ~77 hours for 100K steps on our v4-8 — far too long.
+We scaled down to ~2B to fit a 24-hour training window.</p>
+<h3 id="2b-model-architecture-gemma4-2byml">2B model architecture (gemma4-2b.yml)</h3>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>base_num_decoder_layers</td>
+<td>28</td>
+</tr>
+<tr>
+<td>base_emb_dim</td>
+<td>1792</td>
+</tr>
+<tr>
+<td>base_num_query_heads</td>
+<td>16</td>
+</tr>
+<tr>
+<td>base_num_kv_heads</td>
+<td>8</td>
+</tr>
+<tr>
+<td>base_mlp_dim</td>
+<td>7168</td>
+</tr>
+<tr>
+<td>head_dim</td>
+<td>192</td>
+</tr>
+<tr>
+<td>global_head_dim</td>
+<td>384</td>
+</tr>
+<tr>
+<td>global_num_kv_heads</td>
+<td>2</td>
+</tr>
+<tr>
+<td>vocab_size</td>
+<td>262144</td>
+</tr>
+<tr>
+<td>decoder_block</td>
+<td>gemma4</td>
+</tr>
+<tr>
+<td>num_experts</td>
+<td>1</td>
+</tr>
+<tr>
+<td><strong>Confirmed param count</strong></td>
+<td><strong>2.039B</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Everything else (sliding window, post-attn/ffw norms, shared KV projections,
+RoPE settings, logit soft cap) is identical to gemma4-4b.yml.</p>
+<h2 id="smoke-test-results-synthetic-data-2-steps">Smoke test results (synthetic data, 2 steps)</h2>
+<ul>
+<li>Compilation and 2 training steps completed successfully</li>
+<li>Steady-state step time: ~0.22 seconds</li>
+<li>HBM per chip: 6.08 / 30.75 GB (19.8%) — plenty of headroom</li>
+<li>Tokens/sec/device: ~2,300</li>
+<li>Total TFLOP/s/device: ~29</li>
+</ul>
+<h2 id="files-created-or-changed">Files created or changed</h2>
+<ul>
+<li><strong>New model config:</strong> <code>src/MaxText/configs/models/gemma4-2b.yml</code></li>
+<li><strong>Model registration:</strong> added <code>"gemma4-2b"</code> to <code>ModelName</code> in
+  <code>src/MaxText/configs/types.py</code></li>
+<li><strong>Tokenizer mapping:</strong> added <code>"gemma4-2b"</code> entry in
+  <code>src/MaxText/utils/globals.py</code> (maps to <code>google/gemma-4-26b-a4b-it</code>)</li>
+<li><strong>Launcher script:</strong> <code>src/MaxText/configs/tpu/v4/gemma4_2b_c4_hf_pretrain.sh</code></li>
+</ul>
+<h2 id="tensorboard-working-with-caveats">TensorBoard — working with caveats</h2>
+<p>The venv's TensorBoard had two issues that were resolved or worked around:</p>
+<ol>
+<li><strong><code>pkg_resources</code> missing</strong> — <code>setuptools&gt;=82</code> removed it. Fixed by
+   downgrading: <code>uv pip install --python .venv/bin/python3 'setuptools&lt;81'</code></li>
+<li><strong>ProfilePlugin protobuf crash</strong> — the <code>tensorboard_plugin_profile</code> package
+   has a protobuf version incompatibility (<code>Descriptors cannot be created
+   directly</code>). TensorBoard starts but the Profile tab is broken. Scalar metrics
+   (loss, learning rate, throughput, etc.) work fine.</li>
+</ol>
+<h3 id="important-do-not-use-the-system-tensorboard-command">Important: do NOT use the system <code>tensorboard</code> command</h3>
+<p>The system-installed <code>tensorboard</code> (at <code>/home/Zacha/.local/bin/tensorboard</code>)
+runs on Python 3.8 and <strong>cannot read <code>gs://</code> paths</strong>. It will silently show
+"No data" even though data exists. You must use the venv's TensorBoard:</p>
+<pre><code class="language-bash">/home/Zacha/capstone/AI-Capstone-2026/.venv/bin/python3 -m tensorboard.main \
+  --logdir='gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-2b-pretrain/gemma4_2b_c4_hf_pretrain_2026-04-28-17-09/tensorboard/' \
+  --port=6006 --bind_all
+</code></pre>
+<h3 id="port-forwarding">Port forwarding</h3>
+<p>TensorBoard's port is not auto-detected by Antigravity / VS Code Remote-SSH.
+To access it in your browser:</p>
+<ol>
+<li>Open the <strong>Ports</strong> panel in the bottom bar of VS Code / Antigravity</li>
+<li>Click <strong>Add Port</strong> and enter <code>6006</code></li>
+<li>Open <code>http://localhost:6006</code> in your browser</li>
+</ol>
+<h3 id="matplotlib-fallback">Matplotlib fallback</h3>
+<p>If TensorBoard still doesn't work, metrics can be extracted by downloading the
+events file via <code>google-cloud-storage</code> and plotting with matplotlib. This was
+used to visualize Rich's 100K-step run.</p>
+<h2 id="training-run-in-progress">Training run in progress</h2>
+<p>Launched at 2026-04-28 17:09 UTC via:</p>
+<pre><code class="language-bash">cd maxtext-main &amp;&amp; \
+nohup bash src/maxtext/configs/tpu/v4/gemma4_2b_c4_hf_pretrain.sh \
+  OUTPUT_PATH=gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-2b-pretrain \
+  &gt; /home/Zacha/capstone/AI-Capstone-2026/training_gemma4_2b.log 2&gt;&amp;1 &amp;
+</code></pre>
+<h3 id="run-parameters">Run parameters</h3>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>model_name</td>
+<td>gemma4-2b</td>
+</tr>
+<tr>
+<td>run_name</td>
+<td>gemma4_2b_c4_hf_pretrain_2026-04-28-17-09</td>
+</tr>
+<tr>
+<td>base_output_directory</td>
+<td>gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-2b-pretrain</td>
+</tr>
+<tr>
+<td>dataset</td>
+<td>allenai/c4 (en, streamed from HF)</td>
+</tr>
+<tr>
+<td>tokenizer</td>
+<td>google/gemma-4-26b-a4b-it (HuggingFace)</td>
+</tr>
+<tr>
+<td>steps</td>
+<td>77,000</td>
+</tr>
+<tr>
+<td>per_device_batch_size</td>
+<td>1</td>
+</tr>
+<tr>
+<td>max_target_length</td>
+<td>512</td>
+</tr>
+<tr>
+<td>remat_policy</td>
+<td>full</td>
+</tr>
+<tr>
+<td>checkpoint_period</td>
+<td>1,000</td>
+</tr>
+<tr>
+<td>max_num_checkpoints_to_keep</td>
+<td>4</td>
+</tr>
+<tr>
+<td>async_checkpointing</td>
+<td>true</td>
+</tr>
+<tr>
+<td>gcs_metrics</td>
+<td>true</td>
+</tr>
+<tr>
+<td>ici_fsdp_parallelism</td>
+<td>-1 (auto)</td>
+</tr>
+<tr>
+<td>ici_tensor_parallelism</td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<h3 id="observed-throughput-first-130-steps">Observed throughput (first ~130 steps)</h3>
+<ul>
+<li>~0.22–0.23 seconds per step</li>
+<li>~2,200–2,900 tokens/sec/device</li>
+<li>Loss starting at ~12.95–13.01 (expected for random init)</li>
+<li>Metrics files uploading to GCS successfully</li>
+</ul>
+<h3 id="estimated-completion">Estimated completion</h3>
+<p>At ~0.23s/step, 77K steps ≈ 4.9 hours. The run should finish around
+<strong>22:00 UTC on April 28</strong> (about 5 PM ET).</p>
+<h3 id="checkpoint-storage">Checkpoint storage</h3>
+<p>Each checkpoint is ~23 GB. With max 4 kept, peak storage is ~92 GB — well
+within the ~11.5 TB of free bucket space.</p>
+<h2 id="monitoring-the-run">Monitoring the run</h2>
+<h3 id="watch-live-logs">Watch live logs</h3>
+<pre><code class="language-bash">tail -f /home/Zacha/capstone/AI-Capstone-2026/training_gemma4_2b.log
+</code></pre>
+<h3 id="check-if-the-process-is-still-running">Check if the process is still running</h3>
+<pre><code class="language-bash">ps aux | grep gemma4-2b | grep -v grep
+</code></pre>
+<h3 id="view-tensorboard-from-the-vm">View TensorBoard (from the VM)</h3>
+<pre><code class="language-bash">/home/Zacha/capstone/AI-Capstone-2026/.venv/bin/python3 -m tensorboard.main \
+  --logdir=gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-2b-pretrain/ \
+  --port=6006 --bind_all
+</code></pre>
+<h3 id="check-checkpoints-in-gcs">Check checkpoints in GCS</h3>
+<pre><code class="language-python">from google.cloud import storage
+client = storage.Client()
+bucket = client.bucket('ml-capstone-2026-maxtext-richj-20260412')
+for p in client.list_blobs(bucket, prefix='runs/gemma4-2b-pretrain/', delimiter='/'):
+    pass
+</code></pre>
+<h2 id="system-state">System state</h2>
+<ul>
+<li>TPU VM: <code>t1v-n-7dbd33d2-w-0</code> (v4-8, 4 chips, US-CENTRAL2)</li>
+<li>JAX 0.10.0, Python 3.12</li>
+<li>Disk: 63 GB free on <code>/</code></li>
+<li>RAM: 393 GB free</li>
+<li>The run is detached via <code>nohup</code> and will survive SSH disconnects</li>
+</ul>
+<h2 id="next-steps">Next steps</h2>
+<ol>
+<li>Wait for the 77K-step run to complete (~5 hours)</li>
+<li>Consider extending to more steps if time allows — the model can do ~395K
+   steps in 24 hours at current throughput</li>
+<li>Evaluate the trained checkpoint (perplexity, sample generation)</li>
+<li>Optionally compare loss curves with Rich's 1B run</li>
+</ol>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

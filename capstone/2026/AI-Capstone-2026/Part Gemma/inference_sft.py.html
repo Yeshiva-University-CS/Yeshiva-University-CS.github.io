@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part Gemma</a> / <span>inference_sft.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">551 lines · 20.4 KB · <a href="inference_sft.py">View raw file</a></p>
+            <pre class="code-view"><code>#!/usr/bin/env python3
+&quot;&quot;&quot;
+Gemma 4 SFT Inference — Run comparison prompts on both 2B and 4B SFT models
+============================================================================
+
+Loads each SFT checkpoint, runs all prompts from the base_model_comparison doc,
+and writes the results to  Part Gemma/sft_model_comparison.md
+
+Usage:
+    python3 &quot;Part Gemma/inference_sft.py&quot;
+
+IMPORTANT:
+    The TPU can only be used by ONE process at a time.
+    Make sure no training job is running before launching this script.
+
+Environment:
+    source /home/Zacha/capstone/AI-Capstone-2026/.venv/bin/activate
+&quot;&quot;&quot;
+
+import argparse
+import datetime
+import os
+import sys
+import functools
+import gc
+
+# ── Make sure MaxText is importable ──────────────────────────────────────────
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+_WORKSPACE = os.path.dirname(_SCRIPT_DIR)
+_MAXTEXT_SRC = os.path.join(_WORKSPACE, &quot;maxtext-main&quot;, &quot;src&quot;)
+if _MAXTEXT_SRC not in sys.path:
+    sys.path.insert(0, _MAXTEXT_SRC)
+
+os.environ.setdefault(
+    &quot;MAXTEXT_REPO_ROOT&quot;,
+    os.path.join(_WORKSPACE, &quot;maxtext-main&quot;),
+)
+
+# Suppress noisy TF/JAX/MaxText logging
+import logging
+import absl.logging
+
+logging.getLogger().setLevel(logging.ERROR)
+absl.logging.set_verbosity(absl.logging.ERROR)
+
+os.environ[&quot;TF_CPP_MIN_LOG_LEVEL&quot;] = &quot;3&quot;
+os.environ[&quot;JAX_CPP_MIN_LOG_LEVEL&quot;] = &quot;3&quot;
+
+try:
+    import tensorflow as tf
+    tf.config.set_visible_devices([], &quot;GPU&quot;)
+except Exception:
+    pass
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from flax.linen import partitioning as nn_partitioning
+
+from maxtext.configs import pyconfig
+from maxtext.common import checkpointing
+from maxtext.common.common_types import MODEL_MODE_TRAIN
+from maxtext.layers import quantizations
+from maxtext.models import models
+from maxtext.utils import max_utils, maxtext_utils
+from maxtext.utils.globals import MAXTEXT_CONFIGS_DIR
+
+from transformers import AutoTokenizer
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# SFT Model Presets
+# ──────────────────────────────────────────────────────────────────────────────
+
+SFT_PRESETS = {
+    &quot;gemma4-2b-sft&quot;: {
+        &quot;model_name&quot;: &quot;gemma4-2b&quot;,
+        &quot;base_output_directory&quot;: &quot;gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-2b-sft&quot;,
+        &quot;run_name&quot;: &quot;gemma4_2b_sft_2026-05-07&quot;,
+        &quot;tokenizer_path&quot;: &quot;google/gemma-4-26b-a4b-it&quot;,
+        &quot;description&quot;: &quot;2B SFT — 10K steps on 100K SFT mixture&quot;,
+    },
+    &quot;gemma4-4b-sft&quot;: {
+        &quot;model_name&quot;: &quot;gemma4-4b&quot;,
+        &quot;base_output_directory&quot;: &quot;gs://ml-capstone-2026-maxtext-richj-20260412/runs/gemma4-4b-sft&quot;,
+        &quot;run_name&quot;: &quot;gemma4_4b_sft_2026-05-06&quot;,
+        &quot;tokenizer_path&quot;: &quot;google/gemma-4-26b-a4b-it&quot;,
+        &quot;description&quot;: &quot;4B SFT — 10K steps on 100K SFT mixture&quot;,
+    },
+}
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Prompts (from base_model_comparison.md)
+# ──────────────────────────────────────────────────────────────────────────────
+
+PROMPTS = [
+    # Original base-model comparison prompts
+    &quot;The capital of France is&quot;,
+    &quot;Once upon a time in a land far away&quot;,
+    &quot;The theory of relativity states that&quot;,
+    &quot;Artificial intelligence will&quot;,
+    &quot;The best way to learn a new language is&quot;,
+    &quot;In the year 2050&quot;,
+    &quot;The meaning of life is&quot;,
+    &quot;A funny joke about YU computer science is&quot;,
+    &quot;Why is AI a religious issue? Because&quot;,
+    &quot;1+1=&quot;,
+    # New instruction-style prompts
+    &quot;What is 1+1?&quot;,
+    &quot;What is one plus one?&quot;,
+    &quot;What should I do today?&quot;,
+    &#x27;Tell me about a story beginning with &quot;Once upon a time&quot;.&#x27;,
+    &quot;What is the meaning of life?&quot;,
+    &quot;What is the fundamental theorem of calculus?&quot;,
+    &quot;Tell me a funny joke&quot;,
+]
+
+# Chat template matching the SFT training config
+CHAT_TEMPLATE = &quot;{{ bos_token }}{% for message in messages %}&lt;|turn&gt;{{ message[&#x27;role&#x27;] }}\n{{ message[&#x27;content&#x27;] }}&lt;turn|&gt;\n{% endfor %}{% if add_generation_prompt %}&lt;|turn&gt;assistant\n{% endif %}&quot;
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Config Construction
+# ──────────────────────────────────────────────────────────────────────────────
+
+def build_config_argv(preset: dict) -&gt; list[str]:
+    &quot;&quot;&quot;Build the argv list that pyconfig.initialize expects.&quot;&quot;&quot;
+    base_yml = os.path.join(MAXTEXT_CONFIGS_DIR, &quot;base.yml&quot;)
+    return [
+        &quot;&quot;,  # program name placeholder (consumed by absl)
+        base_yml,
+        f&quot;model_name={preset[&#x27;model_name&#x27;]}&quot;,
+        f&quot;run_name={preset[&#x27;run_name&#x27;]}&quot;,
+        f&quot;base_output_directory={preset[&#x27;base_output_directory&#x27;]}&quot;,
+        # Inference-specific overrides
+        &quot;per_device_batch_size=1&quot;,
+        &quot;max_target_length=512&quot;,
+        &quot;ici_fsdp_parallelism=-1&quot;,
+        &quot;ici_tensor_parallelism=1&quot;,
+        # Checkpointing — we only need to *read*, so disable writes
+        &quot;enable_checkpointing=true&quot;,
+        &quot;async_checkpointing=false&quot;,
+        &quot;checkpoint_period=1&quot;,
+        &quot;steps=1&quot;,
+        &quot;remat_policy=full&quot;,
+        # Dataset config (needed for pyconfig init, not actually used)
+        &quot;dataset_type=hf&quot;,
+        &quot;hf_path=allenai/c4&quot;,
+        &quot;hf_data_dir=en&quot;,
+        &quot;tokenizer_type=huggingface&quot;,
+        f&quot;tokenizer_path={preset[&#x27;tokenizer_path&#x27;]}&quot;,
+        &quot;gcs_metrics=false&quot;,
+        &quot;log_config=false&quot;,
+    ]
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Tokenizer
+# ──────────────────────────────────────────────────────────────────────────────
+
+def load_tokenizer(tokenizer_path: str):
+    &quot;&quot;&quot;Load a HuggingFace tokenizer.&quot;&quot;&quot;
+    print(f&quot;  Tokenizer: {tokenizer_path}&quot;)
+    tokenizer = AutoTokenizer.from_pretrained(
+        tokenizer_path, trust_remote_code=True
+    )
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    return tokenizer
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Model + Checkpoint Loading
+# ──────────────────────────────────────────────────────────────────────────────
+
+def load_model_and_params(config, mesh):
+    &quot;&quot;&quot;Build the Linen model and restore the training checkpoint from GCS.&quot;&quot;&quot;
+    quant = quantizations.configure_quantization(config)
+    model = models.transformer_as_linen(
+        config, mesh, quant, model_mode=MODEL_MODE_TRAIN
+    )
+
+    rng = jax.random.PRNGKey(0)
+    learning_rate_schedule = maxtext_utils.create_learning_rate_schedule(config)
+
+    from maxtext.optimizers import optimizers
+    tx = optimizers.get_optimizer(config, learning_rate_schedule)
+
+    init_state_fn = functools.partial(
+        maxtext_utils.init_initial_state, model, tx, config, True, rng
+    )
+
+    checkpoint_dir = os.path.join(
+        config.base_output_directory, config.run_name, &quot;checkpoints&quot;, &quot;&quot;
+    )
+    print(f&quot;  Checkpoint dir: {checkpoint_dir}&quot;)
+
+    checkpoint_manager = checkpointing.create_orbax_checkpoint_manager(
+        checkpoint_dir,
+        enable_checkpointing=True,
+        use_async=False,
+        save_interval_steps=1,
+        dataset_type=&quot;hf&quot;,
+    )
+
+    latest = checkpoint_manager.latest_step()
+    print(f&quot;  Latest checkpoint step: {latest}&quot;)
+
+    state, _, _, _ = maxtext_utils.setup_training_state(
+        None, config, mesh, checkpoint_manager, init_state_fn
+    )
+    state = max_utils.unbox_logicallypartioned(state)
+
+    step = int(state.step)
+    num_params = max_utils.calculate_num_params_from_pytree(state.params)
+    print(f&quot;  Restored step: {step}&quot;)
+    print(f&quot;  Parameters:    {num_params / 1e9:.3f}B&quot;)
+
+    params = state.params
+    del state
+    return model, params
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Forward Pass (JIT-compiled)
+# ──────────────────────────────────────────────────────────────────────────────
+
+def make_forward_fn(model):
+    @jax.jit
+    def _forward(params, tokens, positions, segment_ids):
+        logits = model.apply(
+            params,
+            tokens,
+            positions,
+            decoder_segment_ids=segment_ids,
+            enable_dropout=False,
+            model_mode=MODEL_MODE_TRAIN,
+        )
+        return logits
+    return _forward
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Text Generation
+# ──────────────────────────────────────────────────────────────────────────────
+
+def format_chat_prompt(tokenizer, prompt: str) -&gt; list[int]:
+    &quot;&quot;&quot;Format a prompt as a chat message and tokenize it.
+
+    Uses the same chat template that was used during SFT training,
+    wrapping the prompt as a user message with a generation prompt
+    for the assistant turn.
+    &quot;&quot;&quot;
+    messages = [{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: prompt}]
+
+    # Apply the chat template
+    formatted = tokenizer.apply_chat_template(
+        messages,
+        chat_template=CHAT_TEMPLATE,
+        tokenize=False,
+        add_generation_prompt=True,
+    )
+
+    # Tokenize
+    input_ids = tokenizer.encode(formatted, add_special_tokens=False)
+
+    # Ensure bos is present at the start
+    if input_ids[0] != tokenizer.bos_token_id:
+        input_ids = [tokenizer.bos_token_id] + input_ids
+
+    return input_ids
+
+
+def generate(
+    forward_fn,
+    params,
+    tokenizer,
+    prompt: str,
+    max_new_tokens: int = 128,
+    temperature: float = 0.8,
+    top_k: int = 50,
+    max_seq_len: int = 512,
+    global_batch_size: int = 4,
+    use_chat_template: bool = True,
+):
+    &quot;&quot;&quot;Autoregressive text generation with optional chat template formatting.&quot;&quot;&quot;
+
+    if use_chat_template:
+        input_ids = format_chat_prompt(tokenizer, prompt)
+    else:
+        input_ids = tokenizer.encode(prompt, add_special_tokens=True)
+        if input_ids[0] != tokenizer.bos_token_id:
+            input_ids = [tokenizer.bos_token_id] + input_ids
+
+    prompt_len = len(input_ids)
+    print(
+        f&quot;\n  Prompt tokens ({prompt_len}): &quot;
+        f&quot;{input_ids[:20]}{&#x27;...&#x27; if prompt_len &gt; 20 else &#x27;&#x27;}&quot;
+    )
+
+    eos_token_id = tokenizer.eos_token_id
+    # Also look for the turn-end token &lt;turn|&gt; as a stop signal
+    turn_end_id = tokenizer.convert_tokens_to_ids(&quot;&lt;turn|&gt;&quot;)
+
+    generated_ids = list(input_ids)
+    rng = jax.random.PRNGKey(42)
+
+    strategy = (
+        &quot;greedy&quot;
+        if temperature == 0.0
+        else f&quot;sampling (T={temperature}, top_k={top_k})&quot;
+    )
+    print(f&quot;  Max new tokens: {max_new_tokens}&quot;)
+    print(f&quot;  Strategy:       {strategy}&quot;)
+    print(&quot;-&quot; * 60)
+
+    output_tokens = []
+
+    for step_i in range(max_new_tokens):
+        if len(generated_ids) &gt; max_seq_len:
+            context_ids = generated_ids[-max_seq_len:]
+        else:
+            context_ids = generated_ids
+
+        seq_len = len(context_ids)
+
+        padded_ids = context_ids + [0] * (max_seq_len - seq_len)
+        row_tokens = jnp.array([padded_ids], dtype=jnp.int32)
+        row_positions = jnp.array(
+            [list(range(seq_len)) + [0] * (max_seq_len - seq_len)],
+            dtype=jnp.int32,
+        )
+        row_segment_ids = jnp.array(
+            [[1] * seq_len + [0] * (max_seq_len - seq_len)],
+            dtype=jnp.int32,
+        )
+
+        tokens = jnp.tile(row_tokens, (global_batch_size, 1))
+        positions = jnp.tile(row_positions, (global_batch_size, 1))
+        segment_ids = jnp.tile(row_segment_ids, (global_batch_size, 1))
+
+        logits = forward_fn(params, tokens, positions, segment_ids)
+        next_token_logits = logits[0, seq_len - 1, :]
+
+        if temperature == 0.0:
+            next_token = jnp.argmax(next_token_logits).item()
+        else:
+            scaled_logits = next_token_logits / temperature
+            if top_k &gt; 0:
+                top_k_vals, top_k_idx = jax.lax.top_k(scaled_logits, top_k)
+                neg_inf = jnp.full_like(scaled_logits, -1e10)
+                scaled_logits = neg_inf.at[top_k_idx].set(top_k_vals)
+            rng, sample_rng = jax.random.split(rng)
+            next_token = jax.random.categorical(sample_rng, scaled_logits).item()
+
+        if next_token == eos_token_id:
+            print(f&quot;\n[EOS at step {step_i + 1}]&quot;)
+            break
+
+        if turn_end_id is not None and next_token == turn_end_id:
+            print(f&quot;\n[Turn-end at step {step_i + 1}]&quot;)
+            break
+
+        generated_ids.append(next_token)
+        output_tokens.append(next_token)
+
+        token_text = tokenizer.decode([next_token])
+        print(token_text, end=&quot;&quot;, flush=True)
+
+    print(&quot;\n&quot; + &quot;-&quot; * 60)
+
+    # Decode only the generated portion (after the prompt)
+    response_text = tokenizer.decode(output_tokens, skip_special_tokens=True).strip()
+    return response_text
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Main
+# ──────────────────────────────────────────────────────────────────────────────
+
+def run_all_prompts_for_model(preset_name, preset, temperature=0.8, max_new_tokens=128):
+    &quot;&quot;&quot;Load a model and run all prompts. Returns dict of {prompt: response}.&quot;&quot;&quot;
+    print(&quot;\n&quot; + &quot;=&quot; * 70)
+    print(f&quot;  Loading: {preset_name} — {preset[&#x27;description&#x27;]}&quot;)
+    print(&quot;=&quot; * 70)
+
+    config_argv = build_config_argv(preset)
+    config = pyconfig.initialize(config_argv)
+
+    print(f&quot;  JAX devices: {jax.device_count()} ({jax.devices()[0].platform})&quot;)
+
+    devices_array = maxtext_utils.create_device_mesh(config)
+    mesh = jax.sharding.Mesh(devices_array, config.mesh_axes)
+    print(f&quot;  Mesh shape: {mesh.shape}&quot;)
+
+    tokenizer = load_tokenizer(preset[&quot;tokenizer_path&quot;])
+
+    print(f&quot;\n  Loading model and checkpoint from GCS...&quot;)
+    with mesh, nn_partitioning.axis_rules(config.logical_axis_rules):
+        model, params = load_model_and_params(config, mesh)
+
+    print(f&quot;\n  Compiling forward function...&quot;)
+    forward_fn = make_forward_fn(model)
+
+    global_batch_size = jax.device_count()
+    results = {}
+
+    for prompt in PROMPTS:
+        print(f&quot;\n{&#x27;=&#x27; * 60}&quot;)
+        print(f&quot;  PROMPT: {prompt}&quot;)
+        print(f&quot;{&#x27;=&#x27; * 60}&quot;)
+
+        with mesh, nn_partitioning.axis_rules(config.logical_axis_rules):
+            response = generate(
+                forward_fn=forward_fn,
+                params=params,
+                tokenizer=tokenizer,
+                prompt=prompt,
+                max_new_tokens=max_new_tokens,
+                temperature=temperature,
+                top_k=50,
+                max_seq_len=512,
+                global_batch_size=global_batch_size,
+                use_chat_template=True,
+            )
+
+        results[prompt] = response
+        print(f&quot;\n  RESPONSE: {response[:200]}&quot;)
+
+    # Clean up to free TPU memory before loading next model
+    del params, model, forward_fn
+    gc.collect()
+
+    return results
+
+
+def write_results(results_2b, results_4b, output_path):
+    &quot;&quot;&quot;Write comparison results to a markdown file.&quot;&quot;&quot;
+    now = datetime.datetime.now().strftime(&quot;%Y-%m-%d %H:%M&quot;)
+
+    lines = [
+        &quot;# Gemma 4 SFT Models: Inference Comparison&quot;,
+        &quot;&quot;,
+        f&quot;Generated on {now} using `inference_sft.py`.&quot;,
+        &quot;&quot;,
+        &quot;Both models were fine-tuned for 10,000 steps on a 100K-row SFT mixture dataset.&quot;,
+        &quot;Prompts are formatted using the same chat template used during SFT training.&quot;,
+        &quot;Decoding uses temperature=0.8, top_k=50, max_new_tokens=128.&quot;,
+        &quot;&quot;,
+        &quot;| Prompt | Gemma4-2B SFT | Gemma4-4B SFT |&quot;,
+        &quot;| :--- | :--- | :--- |&quot;,
+    ]
+
+    for prompt in PROMPTS:
+        r2b = results_2b.get(prompt, &quot;[error]&quot;).replace(&quot;\n&quot;, &quot; &quot;).replace(&quot;|&quot;, &quot;\\|&quot;)
+        r4b = results_4b.get(prompt, &quot;[error]&quot;).replace(&quot;\n&quot;, &quot; &quot;).replace(&quot;|&quot;, &quot;\\|&quot;)
+        # Truncate very long responses for the table
+        if len(r2b) &gt; 300:
+            r2b = r2b[:300] + &quot;...&quot;
+        if len(r4b) &gt; 300:
+            r4b = r4b[:300] + &quot;...&quot;
+        lines.append(f&quot;| **`{prompt}`** | {r2b} | {r4b} |&quot;)
+
+    lines.append(&quot;&quot;)
+    lines.append(&quot;## Full Responses&quot;)
+    lines.append(&quot;&quot;)
+
+    for prompt in PROMPTS:
+        lines.append(f&quot;### Prompt: `{prompt}`&quot;)
+        lines.append(&quot;&quot;)
+        lines.append(&quot;**Gemma4-2B SFT:**&quot;)
+        lines.append(&quot;```&quot;)
+        lines.append(results_2b.get(prompt, &quot;[error]&quot;))
+        lines.append(&quot;```&quot;)
+        lines.append(&quot;&quot;)
+        lines.append(&quot;**Gemma4-4B SFT:**&quot;)
+        lines.append(&quot;```&quot;)
+        lines.append(results_4b.get(prompt, &quot;[error]&quot;))
+        lines.append(&quot;```&quot;)
+        lines.append(&quot;&quot;)
+
+    with open(output_path, &quot;w&quot;) as f:
+        f.write(&quot;\n&quot;.join(lines))
+
+    print(f&quot;\n{&#x27;=&#x27; * 70}&quot;)
+    print(f&quot;  Results written to: {output_path}&quot;)
+    print(f&quot;{&#x27;=&#x27; * 70}&quot;)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=&quot;Run SFT inference comparison on both 2B and 4B models.&quot;,
+    )
+    parser.add_argument(
+        &quot;--temperature&quot;, type=float, default=0.8,
+        help=&quot;Sampling temperature (default: 0.8).&quot;,
+    )
+    parser.add_argument(
+        &quot;--max_new_tokens&quot;, type=int, default=128,
+        help=&quot;Max tokens to generate per prompt (default: 128).&quot;,
+    )
+    parser.add_argument(
+        &quot;--output&quot;, type=str,
+        default=os.path.join(_SCRIPT_DIR, &quot;sft_model_comparison.md&quot;),
+        help=&quot;Output file path.&quot;,
+    )
+    parser.add_argument(
+        &quot;--model&quot;, type=str, default=None,
+        choices=list(SFT_PRESETS.keys()),
+        help=&quot;Run only one model (default: run both).&quot;,
+    )
+    args = parser.parse_args()
+
+    print(&quot;=&quot; * 70)
+    print(&quot;  Gemma 4 SFT Inference Comparison&quot;)
+    print(f&quot;  Temperature: {args.temperature}&quot;)
+    print(f&quot;  Max tokens:  {args.max_new_tokens}&quot;)
+    print(f&quot;  Output:      {args.output}&quot;)
+    print(&quot;=&quot; * 70)
+
+    if args.model:
+        # Run single model
+        preset = SFT_PRESETS[args.model]
+        results = run_all_prompts_for_model(
+            args.model, preset, args.temperature, args.max_new_tokens
+        )
+        if &quot;2b&quot; in args.model:
+            write_results(results, {p: &quot;[not run]&quot; for p in PROMPTS}, args.output)
+        else:
+            write_results({p: &quot;[not run]&quot; for p in PROMPTS}, results, args.output)
+    else:
+        # Run both models sequentially
+        results_2b = run_all_prompts_for_model(
+            &quot;gemma4-2b-sft&quot;, SFT_PRESETS[&quot;gemma4-2b-sft&quot;],
+            args.temperature, args.max_new_tokens,
+        )
+
+        results_4b = run_all_prompts_for_model(
+            &quot;gemma4-4b-sft&quot;, SFT_PRESETS[&quot;gemma4-4b-sft&quot;],
+            args.temperature, args.max_new_tokens,
+        )
+
+        write_results(results_2b, results_4b, args.output)
+
+    print(&quot;\nDone!&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

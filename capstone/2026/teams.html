@@ -252,6 +252,67 @@
                 </div>
             </div>
 
+            <hr />
+
+            <p class="system-heading">AI Track</p>
+            <p class="system-intro">Trading agents that try to match the market&#x27;s average price, built with an LLM, with neural networks trained by behavior cloning and with reinforcement learning, followed by training a large language model from scratch on Google Cloud TPUs.</p>
+            <div id="ai-trading" class="team">
+                <h2>Team Claude: AI Trade Execution and LLM Pretraining</h2>
+                <h3>C.S. Track: Artificial Intelligence</h3>
+                <h3>Members: Charles Lando, Manny Nagel, Zachary Mankowitz</h3>
+                <div class="row">
+                    <div class="col-lg-8">
+                        <h4>The Problem</h4>
+                        <p class="summary">A trader who must buy a large block of shares cannot buy it all at once without moving the price, so the order is split up over the day and judged by how closely its average price tracks a benchmark. The time-weighted average price (TWAP) is easy to follow, because the schedule is known in advance. The volume-weighted average price (VWAP) is harder, because it depends on how much trading happens later in the day. The team asked how well each generation of AI technique could do this job, from a general-purpose LLM asked what to do at each step, to small networks that imitate an expert, to an agent that learns from rewards in a simulated market, and then what it takes to train a language model of their own.</p>
+                        <h4>The Solution</h4>
+                        <p class="summary">The team worked through the course&#x27;s milestones with tick-by-tick NASDAQ order-book data from LOBSTER (Google in 2012, then eleven days of Apple). First, Gemini 2.5 Flash was prompted at each step with the state of the market and asked whether to buy or hold; on one Google trading day it matched VWAP almost exactly (+0.0 basis points of slippage) but was 11.6 basis points off TWAP, and it was slow and not repeatable. Next, a small JAX/Flax network was trained by behavior cloning to imitate a rule-based expert agent: it learned TWAP perfectly (100% test accuracy) but reached 73.6% on VWAP. Scaling up to five levels of the order book and 33 engineered features across days, recurrent GRU models overfit to individual days while a plain MLP generalized better, and weighting the rare BUY decisions gave the best F1 score (0.40). Finally, an actor-critic GRU agent trained with independent PPO in the JaxMARL-HFT environment, running 4,096 simulated markets in parallel, reached an average VWAP slippage of 0.50 basis points on one day of Apple data, within 0.005% of the benchmark. Training across nine days at first produced agents that never traded, until a stronger penalty for unfinished orders and more exploration got them buying again (5.98 basis points). In the last phase the team set up MaxText on a TPU v4-8, pretrained Gemma 4 models of 2 and 5 billion parameters from scratch on the C4 web corpus (about 157 and 368 million tokens), tracked down a missing beginning-of-sequence token that made inference fail, and fine-tuned the larger model on a 100,000-example instruction mixture. The fine-tuned model learned the shape of a chat answer but still made up facts, which the team traced to far too little pretraining data and addressed with gradient accumulation in a longer run. Alongside the project, Zachary Mankowitz wrote an honors thesis, &quot;From PPO to GRPO: A More Efficient Approach to Reinforcement Learning for LLM Alignment&quot;, which explains how Group Relative Policy Optimization removes PPO&#x27;s critic model by comparing each response with others generated for the same prompt.</p>
+                        <h4>AI Challenges</h4>
+                        <ul class="highlights">
+                            <li>Turning raw order-book messages into training data: a TWAP and VWAP expert agent, a generator that labels every 30 seconds of a trading day, and features for time, remaining shares, volume, spread and order-book imbalance.</li>
+                            <li>Class imbalance: about four in five expert decisions are HOLD, so accuracy is misleading; the team weighted the loss toward BUY and reported F1.</li>
+                            <li>Generalizing across trading days: GRUs memorized each day&#x27;s price and volume pattern and peaked on the test set after one epoch.</li>
+                            <li>Reward design in reinforcement learning: with no penalty for leaving shares unbought the agent learned to do nothing, and fixing it took a larger penalty, more exploration and over nine hours of training.</li>
+                            <li>Running large training jobs on Cloud TPUs: memory limits, checkpoints of up to 57 GB each, and keeping runs going across sessions with detailed handoff notes.</li>
+                            <li>Debugging model output that was pure gibberish, which turned out to be a missing beginning-of-sequence token, and adapting the Gemma 4 chat template to MaxText&#x27;s fine-tuning checks.</li>
+                        </ul>
+                    </div>
+                    <div class="col-lg-4">
+                        <aside class="project-panel" aria-label="Project resources for Team Claude: AI Trade Execution and LLM Pretraining">
+                        <p class="eyebrow">Built With</p>
+                        <ul class="tech-tags">
+                            <li>Python</li>
+                            <li>JAX</li>
+                            <li>Flax</li>
+                            <li>Optax</li>
+                            <li>Gemini API</li>
+                            <li>JaxMARL-HFT</li>
+                            <li>PPO</li>
+                            <li>MaxText</li>
+                            <li>Gemma 4</li>
+                            <li>Google Cloud TPU</li>
+                            <li>Hugging Face Datasets</li>
+                            <li>Weights &amp; Biases</li>
+                            <li>TensorBoard</li>
+                            <li>LOBSTER</li>
+                            <li>uv</li>
+                        </ul>
+                        <p class="eyebrow">Code Repositories</p>
+                        <ul class="resource-list">
+                            <li><a href="AI-Capstone-2026/index.html">AI-Capstone-2026</a> <span class="resource-note"><a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">also on GitHub</a></span></li>
+                        </ul>
+                        <p class="eyebrow">Key Documents</p>
+                        <ul class="resource-list">
+                            <li><a href="AI-Capstone-2026/capstone_writeup_parts_1234.md.html">Write-up: trading agents from Gemini to reinforcement learning</a></li>
+                            <li><a href="AI-Capstone-2026/capstone_writeup_part_gemma.md.html">Write-up: pretraining and fine-tuning Gemma 4 on TPUs</a></li>
+                            <li><a href="AI-Capstone-2026/Part%204/experiment_log.md.html">Experiment log: behavior cloning and reinforcement learning</a></li>
+                            <li><a href="AI-Capstone-2026/Part%203/baseline_agent.py.html">Rule-based TWAP and VWAP expert agent</a></li>
+                            <li><a href="AI-Capstone-2026/JaxMARL-HFT/evaluate_vwap.py.html">Measuring the RL agent&#x27;s VWAP slippage</a></li>
+                        </ul>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+
         </div>
 
     </main>

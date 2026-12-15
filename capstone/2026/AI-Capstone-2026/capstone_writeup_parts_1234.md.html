@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../index.html">
+                    <img src="../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../index.html">Course Description</a></li>
+                <li><a href="../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../index.html">2026 archive</a> / <a href="index.html">AI-Capstone-2026</a> / <span>capstone_writeup_parts_1234.md</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions"><a href="capstone_writeup_parts_1234.md">View raw file</a></p>
+            <article class="markdown-body">
+<h1 id="ai-driven-stock-execution-capstone-project-write-up-parts-14">AI-Driven Stock Execution — Capstone Project Write-Up (Parts 1–4)</h1>
+<p><strong>Team:</strong> Charles Lando, Manny Nagel, Zachary Mankowitz<br>
+<strong>Course:</strong> Capstone — Semester 8, Yeshiva University</p>
+<hr>
+<h2 id="executive-summary">Executive Summary</h2>
+<p>This capstone project explores progressively sophisticated approaches to <strong>algorithmic stock execution</strong> — the problem of buying or selling a large block of shares while minimizing price impact (slippage). The project follows a deliberate arc from simple experiments to production-grade AI:</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Approach</th>
+<th>Key Idea</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>1</strong></td>
+<td>LLM API calls + JAX intro</td>
+<td>Can a general-purpose LLM analyze order book data? Can we train a basic model in JAX?</td>
+</tr>
+<tr>
+<td><strong>2</strong></td>
+<td>LLM-as-agent simulation</td>
+<td>Use Gemini as a live trading agent on real LOBSTER market data</td>
+</tr>
+<tr>
+<td><strong>3</strong></td>
+<td>DNN behavior cloning</td>
+<td>Replace the LLM with a fast, trained neural network that imitates a rule-based expert</td>
+</tr>
+<tr>
+<td><strong>4</strong></td>
+<td>RNN behavior cloning + Reinforcement Learning</td>
+<td>Scale up with recurrent models, multi-day data, and IPPO-based RL</td>
+</tr>
+</tbody>
+</table>
+<p>The central theme is <strong>VWAP execution</strong> — buying shares such that the average purchase price tracks the Volume-Weighted Average Price, a standard industry benchmark. By the end of Part 4, the project achieves <strong>0.50 basis points of VWAP slippage</strong> using reinforcement learning — a result that would be considered excellent in institutional trading.</p>
+<hr>
+<h2 id="part-1-exploration-and-foundations">Part 1: Exploration and Foundations</h2>
+<h3 id="objective">Objective</h3>
+<p>Part 1 had two goals: (1) establish connectivity to a large language model (Google Gemini) and (2) gain hands-on experience with the JAX ecosystem (JAX, Flax, Optax) that would be used throughout the project.</p>
+<h3 id="1a-gemini-api-and-lobster-data">1A — Gemini API and LOBSTER Data</h3>
+<p>The team first built a simple script to call the <strong>Gemini 2.5 Flash</strong> API using Google's <code>generativeai</code> Python SDK. This script served as a "hello world" to verify API access and understand the response format.</p>
+<p>A more substantive experiment followed: loading real financial data from the <strong>LOBSTER</strong> dataset (Limit Order Book System — The Efficient Reconstructor). LOBSTER provides tick-by-tick reconstructions of the NASDAQ limit order book. The team used a sample day of <strong>GOOG (Google) data from June 21, 2012</strong>, which includes:</p>
+<ul>
+<li><strong>Orderbook file</strong>: snapshots of the best bid/ask prices and sizes at each event</li>
+<li><strong>Message file</strong>: a log of every order submission, cancellation, and execution</li>
+</ul>
+<p>The script loads the Level-1 orderbook (best bid and best ask), formats the first 10 rows into a readable table, and sends them to Gemini with the prompt:</p>
+<blockquote>
+<p><em>"Based on this limited snapshot, does it look like there is more selling pressure or buying pressure? Is it a good time to buy immediately?"</em></p>
+</blockquote>
+<p>Gemini analyzed the data and correctly identified <strong>selling pressure</strong> — the bid size was shrinking and the ask price dropped — concluding that it was <em>not</em> a good time to buy. While this was just a proof-of-concept (10 rows is far too little data for a real decision), it demonstrated that an LLM can interpret structured financial data and produce reasonable qualitative analysis.</p>
+<h3 id="1b-jaxflax-model-training-mnist">1B — JAX/Flax Model Training (MNIST)</h3>
+<p>To build familiarity with the JAX machine learning stack, the team implemented a complete <strong>CNN image classifier</strong> on the MNIST handwritten digit dataset. This script exercises the same tools used in later parts:</p>
+<ul>
+<li><strong>Flax (<code>linen</code>)</strong>: a neural network library for JAX, used to define the CNN architecture (two convolutional layers, pooling, dropout, and dense layers)</li>
+<li><strong>Optax</strong>: JAX's optimizer library (Adam optimizer)</li>
+<li><strong>JIT compilation</strong>: <code>@jax.jit</code> decorators to compile the training step for GPU/TPU acceleration</li>
+<li><strong>Functional training loop</strong>: explicit train/eval steps with random number key (RNG) management — a JAX idiom where randomness is explicit and reproducible</li>
+</ul>
+<p>The model achieved strong accuracy on MNIST (&gt;99%), but the real value was in establishing the team's fluency with JAX's functional programming model, which differs significantly from frameworks like PyTorch.</p>
+<h3 id="key-takeaway">Key Takeaway</h3>
+<p>Part 1 validated two building blocks: access to LLM intelligence (Gemini) and the ability to train custom neural networks efficiently (JAX/Flax). Both would be critical in subsequent parts.</p>
+<hr>
+<h2 id="part-2-llm-as-agent-simulated-twap-and-vwap-execution">Part 2: LLM-as-Agent — Simulated TWAP and VWAP Execution</h2>
+<h3 id="objective_1">Objective</h3>
+<p>Part 2 asked: <strong>can a general-purpose LLM act as a trading agent?</strong> Instead of just analyzing data, the LLM now makes sequential buy/hold decisions in a simulated market replay.</p>
+<h3 id="the-trading-problem">The Trading Problem</h3>
+<p>The simulation replays real LOBSTER market data and gives the agent a task: <strong>buy 500 shares of GOOG</strong> by executing in fixed lots of 100 shares. At each decision point, the agent sees the current market price, how many shares remain, and how much time is left. It must decide whether to <strong>BUY 100 shares now</strong> or <strong>HOLD</strong> (wait for the next opportunity).</p>
+<p>Two execution benchmarks define "good performance":</p>
+<ul>
+<li><strong>TWAP (Time-Weighted Average Price)</strong>: the average mid-price over the execution horizon, weighted by time. A TWAP strategy spaces trades evenly across time.</li>
+<li><strong>VWAP (Volume-Weighted Average Price)</strong>: the average trade price weighted by volume. A VWAP strategy concentrates trades during periods of high market activity.</li>
+</ul>
+<p><strong>Slippage</strong> — the difference between the agent's average execution price and the benchmark — is the key metric. Lower is better; it is measured in <strong>basis points (bps)</strong>, where 1 bps = 0.01%.</p>
+<h3 id="how-the-llm-agent-works">How the LLM Agent Works</h3>
+<p>At each of 10 evenly-spaced decision points across the 10,000-row data horizon, the system constructs a natural-language prompt and sends it to Gemini. The prompt includes:</p>
+<ul>
+<li>Current time and market price</li>
+<li>Total shares and remaining shares</li>
+<li>Time remaining</li>
+<li>Last trade details (for pacing)</li>
+<li>Strategy-specific context (for VWAP: market volume fraction and schedule deficit)</li>
+<li>Clear instructions to respond with only an integer</li>
+</ul>
+<p>The LLM's text response is parsed with a regex to extract the trade quantity. Invalid responses default to HOLD.</p>
+<h3 id="results">Results</h3>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th style="text-align: center;">TWAP Strategy</th>
+<th style="text-align: center;">VWAP Strategy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Shares Executed</strong></td>
+<td style="text-align: center;">500 / 500 ✅</td>
+<td style="text-align: center;">500 / 500 ✅</td>
+</tr>
+<tr>
+<td><strong>Avg Execution Price</strong></td>
+<td style="text-align: center;">$576.8040</td>
+<td style="text-align: center;">$576.3200</td>
+</tr>
+<tr>
+<td><strong>Benchmark</strong></td>
+<td style="text-align: center;">$576.1359</td>
+<td style="text-align: center;">$576.3193</td>
+</tr>
+<tr>
+<td><strong>Slippage</strong></td>
+<td style="text-align: center;">+$0.6681 (+11.6 bps)</td>
+<td style="text-align: center;">+$0.0007 (+0.0 bps)</td>
+</tr>
+<tr>
+<td><strong>Trades</strong></td>
+<td style="text-align: center;">5 of 10 steps</td>
+<td style="text-align: center;">5 of 10 steps</td>
+</tr>
+</tbody>
+</table>
+<p>The <strong>VWAP run achieved near-zero slippage</strong> (+0.0 bps), demonstrating that a well-prompted LLM can make surprisingly effective trade-timing decisions when given the right context. The TWAP run was less precise (+11.6 bps), likely because the first trade executed at the day's opening price spike ($580.23) before the market settled.</p>
+<h3 id="limitations-identified">Limitations Identified</h3>
+<p>Despite the strong single-run result, the approach has fundamental problems for real use:</p>
+<ol>
+<li><strong>Latency</strong>: each LLM API call takes ~1–2 seconds — far too slow for high-frequency trading</li>
+<li><strong>Cost</strong>: API calls at trading frequency would be expensive at scale</li>
+<li><strong>Non-determinism</strong>: the same prompt can yield different responses across runs</li>
+<li><strong>No learning</strong>: the LLM doesn't improve from experience; each call is independent</li>
+</ol>
+<p>These limitations motivated the shift to trained neural network agents in Parts 3 and 4.</p>
+<h3 id="ai-usage-reflection">AI Usage Reflection</h3>
+<p>The team noted that AI was effective for code generation but struggled with dependency management. JAX's rapid development cycle meant LLM training data was often outdated, leading to hours of trial-and-error resolving version conflicts — a recurring challenge when using AI for bleeding-edge library configuration.</p>
+<hr>
+<h2 id="part-3-dnn-behavior-cloning-learning-from-an-expert">Part 3: DNN Behavior Cloning — Learning from an Expert</h2>
+<h3 id="objective_2">Objective</h3>
+<p>Part 3 replaces the slow LLM agent with a <strong>fast, trained neural network</strong> that can make the same decisions in microseconds instead of seconds. The approach is <strong>behavior cloning</strong>: a supervised learning technique where the model learns to imitate an expert's actions.</p>
+<h3 id="the-expert-baseline-agent">The Expert: Baseline Agent</h3>
+<p>The "expert" is a deterministic, rule-based <strong>BaselineAgent</strong> that implements two strategies:</p>
+<ul>
+<li><strong>Time-paced (TWAP)</strong>: divides the total order into equal batches and spaces them evenly across the horizon. At each step, it checks whether it is "behind schedule" based on elapsed time fraction, and executes a batch if needed.</li>
+<li><strong>Volume-paced (VWAP)</strong>: same logic, but pacing is based on cumulative market volume fraction rather than time. When market volume surges, the agent trades more aggressively; during quiet periods, it holds.</li>
+</ul>
+<p>The baseline agent is not novel — it is a simple, well-understood algorithm. The goal of behavior cloning is to train a neural network that replicates this agent's decisions <em>from features alone</em>, without hard-coded rules, so it can later be extended to learn more complex strategies.</p>
+<h3 id="data-generation-pipeline">Data Generation Pipeline</h3>
+<p>Two data generators were built to convert LOBSTER market data into labeled training datasets:</p>
+<p><strong>Generator 1</strong> (<code>data-generator.py</code>) — targets a 2-hour horizon with 5-minute decision intervals (24 decision steps). Used for initial development but yielded only ~24 rows per strategy — too few for meaningful DNN training.</p>
+<p><strong>Generator 2</strong> (<code>data-generator2.py</code>) — scales up to a <strong>6-hour horizon</strong> (the full trading day) with <strong>30-second decision intervals</strong>, producing <strong>720 rows per strategy</strong>. The order target is 14,400 shares in batches of 100 — a scenario requiring 144 BUY actions and 576 HOLD actions, creating an ~80/20 class imbalance.</p>
+<p>Each row in the generated CSV contains:</p>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>time_frac</code></td>
+<td>Progress through the execution horizon (0→1)</td>
+</tr>
+<tr>
+<td><code>time_remaining_pct</code></td>
+<td>Inverse of time_frac (1→0)</td>
+</tr>
+<tr>
+<td><code>remaining_qty</code> / <code>remaining_frac</code></td>
+<td>How many shares still need to be executed</td>
+</tr>
+<tr>
+<td><code>market_volume</code> / <code>volume_frac</code></td>
+<td>Cumulative traded volume and its fraction of total</td>
+</tr>
+<tr>
+<td><code>bid</code> / <code>ask</code> / <code>mid</code></td>
+<td>Best bid, best ask, and midprice</td>
+</tr>
+<tr>
+<td><code>spread</code></td>
+<td>Bid-ask spread</td>
+</tr>
+<tr>
+<td><code>imbalance</code></td>
+<td>Order book imbalance: (bid_size − ask_size) / (bid_size + ask_size)</td>
+</tr>
+<tr>
+<td><code>mid_ret</code></td>
+<td>Log return of midprice vs. previous step</td>
+</tr>
+<tr>
+<td><code>label</code></td>
+<td><strong>0 = HOLD, 1 = BUY</strong> (the expert's decision)</td>
+</tr>
+</tbody>
+</table>
+<p>The TWAP model receives only time and inventory features (4 features), since TWAP is purely time-paced. The VWAP model receives all 12 features, since it must learn volume-dependent patterns.</p>
+<h3 id="the-dnn-model">The DNN Model</h3>
+<p>The model is a <strong>3-layer MLP</strong> (SimpleDNN) built in JAX/Flax:</p>
+<pre><code>Input → Dense(64) → LayerNorm → ReLU → Dropout(0.1)
+      → Dense(64) → LayerNorm → ReLU → Dropout(0.1)
+      → Dense(64) → LayerNorm → ReLU → Dropout(0.1)
+      → Dense(2) → Logits (HOLD vs. BUY)
+</code></pre>
+<p>Key design decisions:
+- <strong>Weighted cross-entropy loss</strong>: addresses the 80/20 class imbalance by up-weighting BUY errors. A scaling factor (<code>BUY_WEIGHT_SCALE = 0.5</code>) interpolates between uniform weights and full inverse-frequency weights.
+- <strong>Chronological train/test split</strong>: the last 20% of rows are held out as a test set (preserving temporal order — no future leakage).
+- <strong>Z-score normalization</strong>: features are standardized using training-set statistics.</p>
+<h3 id="results_1">Results</h3>
+<table>
+<thead>
+<tr>
+<th>Strategy</th>
+<th style="text-align: center;">Train Rows</th>
+<th style="text-align: center;">Test Rows</th>
+<th style="text-align: center;">Test Accuracy</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>TWAP</strong></td>
+<td style="text-align: center;">576</td>
+<td style="text-align: center;">144</td>
+<td style="text-align: center;"><strong>1.000</strong> (100%)</td>
+<td>Perfect — TWAP is deterministic and trivially learnable from time features</td>
+</tr>
+<tr>
+<td><strong>VWAP</strong></td>
+<td style="text-align: center;">576</td>
+<td style="text-align: center;">144</td>
+<td style="text-align: center;"><strong>0.736</strong> (73.6%)</td>
+<td>Harder — VWAP depends on stochastic volume patterns; some BUY signals missed</td>
+</tr>
+</tbody>
+</table>
+<p>The TWAP result validates the pipeline end-to-end: when the task is simple (time-paced execution), even a small MLP can learn it perfectly. The VWAP result shows that volume-sensitive execution is genuinely harder — the model achieves reasonable accuracy but misses some BUY signals where volume patterns are unusual.</p>
+<h3 id="key-takeaway_1">Key Takeaway</h3>
+<p>Behavior cloning on a single day works well for deterministic strategies but struggles with stochastic ones. This motivated Part 4's shift to multi-day training, richer features, and recurrent architectures.</p>
+<hr>
+<h2 id="part-4-advanced-behavior-cloning-reinforcement-learning">Part 4: Advanced Behavior Cloning + Reinforcement Learning</h2>
+<h3 id="objective_3">Objective</h3>
+<p>Part 4 represents the capstone's most ambitious work, pursuing two parallel tracks:</p>
+<ol>
+<li><strong>Behavior Cloning at Scale</strong>: train GRU-based recurrent neural networks on 11 days of AAPL LOBSTER L5 data, testing whether temporal memory helps cross-day generalization</li>
+<li><strong>Reinforcement Learning</strong>: use the JaxMARL-HFT framework to train an IPPO (Independent PPO) agent that learns execution strategies from reward signals, not expert labels</li>
+</ol>
+<h3 id="track-a-scaled-up-behavior-cloning">Track A: Scaled-Up Behavior Cloning</h3>
+<h4 id="data-pipeline-l5-order-book">Data Pipeline (L5 Order Book)</h4>
+<p>The data pipeline (<code>data_pipeline_l5.py</code>) represents a major upgrade from Part 3. It processes <strong>Level-5</strong> LOBSTER order book data (5 levels of bid/ask prices and sizes, vs. Level-1 in Part 3) across <strong>11 AAPL trading days</strong> spanning 2012–2021.</p>
+<p>Each timestep is represented by <strong>33 features</strong>:</p>
+<ul>
+<li><strong>20 raw L5 book features</strong>: The 5 best bid prices, 5 best bid sizes, 5 best ask prices, and 5 best ask sizes — a much deeper view of market supply and demand</li>
+<li><strong>9 engineered market microstructure features</strong>:</li>
+<li><code>mid</code> — midprice (average of best bid and ask)</li>
+<li><code>microprice</code> — size-weighted midprice, biased toward the thinner side of the book</li>
+<li><code>spread</code> — bid-ask spread (tighter = more liquid)</li>
+<li><code>l1_imbalance</code> — order imbalance at Level 1</li>
+<li><code>deep_imbalance</code> — order imbalance aggregated across all 5 levels</li>
+<li><code>total_bid_depth</code> / <code>total_ask_depth</code> — total shares across all bid/ask levels</li>
+<li><code>mid_return</code> — log return of midprice (momentum signal)</li>
+<li><code>volume_frac</code> — cumulative volume fraction for VWAP tracking</li>
+<li><strong>4 execution state features</strong>: time fraction, time remaining, remaining quantity (normalized two ways)</li>
+</ul>
+<p>The data is organized into <strong>overlapping sequences of length 64</strong> for RNN training, and split by day: 9 days for training (5,913 sequences) and 2 days for testing (1,314 sequences). Z-score normalization is computed on training data only.</p>
+<h4 id="model-architectures-flax-nnx">Model Architectures (Flax NNX)</h4>
+<p>Three architectures were implemented:</p>
+<p><strong>1. ActorRNN (Single-Layer GRU)</strong></p>
+<pre><code>obs(33) → Dense(128) → LayerNorm → ReLU → Dropout
+        → GRU(128) [temporal processing]
+        → Dense(128) → LayerNorm → ReLU → Dropout
+        → Dense(2) → BUY/HOLD logits
+</code></pre>
+<p>~120K parameters. The GRU (Gated Recurrent Unit) maintains a hidden state across timesteps, allowing the model to remember recent price movements and volume patterns.</p>
+<p><strong>2. ActorRNN2Layer (Two-Layer GRU)</strong>
+Same structure but stacks two GRU layers with intermediate normalization. ~219K parameters. The hypothesis: deeper recurrence captures more complex temporal dependencies.</p>
+<p><strong>3. MLPActor (No Recurrence)</strong>
+A 3-layer MLP baseline (~38K parameters) that processes each timestep independently. Included to test whether temporal memory actually helps.</p>
+<p>All models use the modern <strong>Flax NNX</strong> API (a PyTorch-like mutable interface, replacing the older <code>linen</code> functional API).</p>
+<h4 id="hyperparameter-sweep-10-experiments">Hyperparameter Sweep (10 Experiments)</h4>
+<p>The team ran a systematic sweep varying architecture, hidden dimension, sequence length, learning rate, and BUY class weight:</p>
+<table>
+<thead>
+<tr>
+<th>Run</th>
+<th>Configuration</th>
+<th style="text-align: center;">Params</th>
+<th style="text-align: center;">Test Accuracy</th>
+<th style="text-align: center;">Best F1</th>
+<th style="text-align: center;">Best Epoch</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>GRU h=64</td>
+<td style="text-align: center;">31K</td>
+<td style="text-align: center;">0.746</td>
+<td style="text-align: center;">0.266</td>
+<td style="text-align: center;">10</td>
+</tr>
+<tr>
+<td>2</td>
+<td>GRU h=128</td>
+<td style="text-align: center;">120K</td>
+<td style="text-align: center;">0.769</td>
+<td style="text-align: center;">0.319</td>
+<td style="text-align: center;">1</td>
+</tr>
+<tr>
+<td>3</td>
+<td>2-Layer GRU h=128</td>
+<td style="text-align: center;">219K</td>
+<td style="text-align: center;">0.755</td>
+<td style="text-align: center;">0.307</td>
+<td style="text-align: center;">1</td>
+</tr>
+<tr>
+<td>4</td>
+<td>GRU h=128 seq=32</td>
+<td style="text-align: center;">120K</td>
+<td style="text-align: center;">0.759</td>
+<td style="text-align: center;">0.308</td>
+<td style="text-align: center;">1</td>
+</tr>
+<tr>
+<td>5</td>
+<td>GRU h=128 seq=128</td>
+<td style="text-align: center;">120K</td>
+<td style="text-align: center;">0.761</td>
+<td style="text-align: center;">0.275</td>
+<td style="text-align: center;">1</td>
+</tr>
+<tr>
+<td>6</td>
+<td>GRU h=128 lr=1e-3</td>
+<td style="text-align: center;">120K</td>
+<td style="text-align: center;">0.747</td>
+<td style="text-align: center;">0.330</td>
+<td style="text-align: center;">1</td>
+</tr>
+<tr>
+<td>7</td>
+<td>GRU h=128 lr=1e-4</td>
+<td style="text-align: center;">120K</td>
+<td style="text-align: center;">0.755</td>
+<td style="text-align: center;">0.306</td>
+<td style="text-align: center;">10</td>
+</tr>
+<tr>
+<td>8</td>
+<td>GRU h=256</td>
+<td style="text-align: center;">334K</td>
+<td style="text-align: center;">0.777</td>
+<td style="text-align: center;">0.372</td>
+<td style="text-align: center;">1</td>
+</tr>
+<tr>
+<td>9</td>
+<td>GRU h=128 buy_wt=1.0</td>
+<td style="text-align: center;">120K</td>
+<td style="text-align: center;">0.759</td>
+<td style="text-align: center;"><strong>0.401</strong></td>
+<td style="text-align: center;">1</td>
+</tr>
+<tr>
+<td><strong>10</strong></td>
+<td><strong>MLP baseline</strong></td>
+<td style="text-align: center;"><strong>38K</strong></td>
+<td style="text-align: center;"><strong>0.807</strong></td>
+<td style="text-align: center;">0.356</td>
+<td style="text-align: center;">100</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Key metric</strong>: F1 score (harmonic mean of precision and recall for the BUY class), since raw accuracy is misleading when 81% of labels are HOLD.</p>
+<h4 id="key-findings">Key Findings</h4>
+<ol>
+<li>
+<p><strong>Severe GRU overfitting</strong>: All GRU models reached &gt;99% train accuracy by epoch 20–30 but peaked on the test set at epoch 1. The GRU memorizes day-specific sequential patterns (price trajectories, volume curves) that don't generalize across days.</p>
+</li>
+<li>
+<p><strong>The MLP paradox</strong>: The memoryless MLP achieved the <em>highest</em> test accuracy (0.807) and was <em>still improving</em> at epoch 100. Because it can't memorize temporal patterns, it is forced to learn features that generalize — a textbook case of inductive bias helping generalization.</p>
+</li>
+<li>
+<p><strong>Class weighting matters</strong>: Full inverse-frequency BUY weighting (Run 9) produced the highest peak F1 = 0.401, confirming that emphasizing the minority class helps the model learn when to trade.</p>
+</li>
+<li>
+<p><strong>Why cross-day generalization is hard</strong>: Each trading day has unique price levels, volatility regimes, and volume profiles. The VWAP baseline agent's decisions are driven by each day's volume curve, which differs significantly day-to-day.</p>
+</li>
+</ol>
+<hr>
+<h3 id="track-b-reinforcement-learning-jaxmarl-hft">Track B: Reinforcement Learning (JaxMARL-HFT)</h3>
+<h4 id="what-is-rl-and-why-use-it">What Is RL and Why Use It?</h4>
+<p>Behavior cloning is limited by the expert it imitates — the student can never outperform the teacher. <strong>Reinforcement Learning (RL)</strong> removes this ceiling: instead of copying an expert, the agent learns by trial and error, receiving <strong>reward signals</strong> that measure execution quality. Over millions of interactions with a simulated market, the agent can discover strategies that no rule-based expert encodes.</p>
+<h4 id="the-framework-jaxmarl-hft">The Framework: JaxMARL-HFT</h4>
+<p>The team adopted <strong>JaxMARL-HFT</strong>, a GPU-accelerated multi-agent RL framework built on JAX. Key characteristics:</p>
+<ul>
+<li><strong>Vectorized environments</strong>: 4,096 copies of the trading environment run in parallel on the GPU, generating experience at massive throughput</li>
+<li><strong>End-to-end JIT compilation</strong>: the entire training loop (environment step → policy forward pass → gradient update) is compiled into a single XLA program, eliminating Python overhead</li>
+<li><strong>LOBSTER integration</strong>: the framework natively loads LOBSTER L5 data and replays it as a realistic market simulation</li>
+</ul>
+<h4 id="environment-design">Environment Design</h4>
+<p>The simulated environment replays real AAPL LOBSTER data and presents the agent with a task:</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stock</td>
+<td>AAPL</td>
+</tr>
+<tr>
+<td>Action space</td>
+<td>Binary: <strong>execute 10 shares</strong> or <strong>hold</strong></td>
+</tr>
+<tr>
+<td>Task size</td>
+<td>600 total shares to execute per episode</td>
+</tr>
+<tr>
+<td>Episode length</td>
+<td>64 steps</td>
+</tr>
+<tr>
+<td>Market replay</td>
+<td>100 real LOBSTER messages per simulation step</td>
+</tr>
+<tr>
+<td>Observation</td>
+<td>VWAP-engineered features (volume ratios, time fractions, book state)</td>
+</tr>
+<tr>
+<td>Reward</td>
+<td>VWAP tracking — penalizes deviation from benchmark VWAP</td>
+</tr>
+<tr>
+<td>Doom penalty</td>
+<td>5 — penalty if shares are not fully executed by episode end</td>
+</tr>
+</tbody>
+</table>
+<h4 id="training-algorithm-ippo">Training Algorithm: IPPO</h4>
+<p>The model is an <strong>ActorCriticRNN</strong> (GRU backbone, 128-dim hidden state) trained with <strong>IPPO (Independent Proximal Policy Optimization)</strong>:</p>
+<ul>
+<li><strong>PPO</strong> is a policy gradient algorithm that updates the agent's policy in small, stable steps using a "clipped" objective function that prevents catastrophic policy changes</li>
+<li><strong>Independent</strong> means each agent type learns its own policy (relevant for the multi-agent setup, though here there is effectively one execution agent)</li>
+</ul>
+<p>Training budget: <strong>20 million timesteps</strong> across 38 update steps. Each update collects 126 steps × 4,096 environments = ~516K experiences before computing gradients.</p>
+<h4 id="training-progression">Training Progression</h4>
+<table>
+<thead>
+<tr>
+<th style="text-align: center;">Update Step</th>
+<th style="text-align: center;">Avg Reward</th>
+<th>Trend</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;">0</td>
+<td style="text-align: center;">−0.749</td>
+<td>Starting — executing at prices far from VWAP</td>
+</tr>
+<tr>
+<td style="text-align: center;">10</td>
+<td style="text-align: center;">−0.664</td>
+<td>Learning — beginning to time trades better</td>
+</tr>
+<tr>
+<td style="text-align: center;">20</td>
+<td style="text-align: center;">−0.566</td>
+<td>Steady improvement</td>
+</tr>
+<tr>
+<td style="text-align: center;">33</td>
+<td style="text-align: center;">−0.427</td>
+<td><strong>Best single step</strong></td>
+</tr>
+<tr>
+<td style="text-align: center;">38 (final)</td>
+<td style="text-align: center;">−0.498</td>
+<td>Final — <strong>33% improvement</strong> from initial</td>
+</tr>
+</tbody>
+</table>
+<p>The reward trend shows clear learning: the agent progressively discovers more effective execution timing.</p>
+<h4 id="evaluation-result">Evaluation Result</h4>
+<p>After training, a custom evaluation script ran the agent through 4 episodes using greedy (no exploration) actions and measured VWAP slippage:</p>
+<blockquote>
+<p><strong>Average VWAP Slippage: 0.5028 basis points</strong></p>
+</blockquote>
+<p>This is an outstanding result. For context:
+- 1 basis point = 0.01% of the stock price
+- 0.50 bps means the agent's average execution price was within <strong>0.005%</strong> of the perfect VWAP benchmark
+- Institutional trading desks generally consider slippage under 1 bps to be excellent execution quality</p>
+<h4 id="extended-training-experiments">Extended Training Experiments</h4>
+<p>Beyond the initial single-day training, several extended experiments were conducted:</p>
+<ul>
+<li><strong>Multi-day training (9 training days, 2 test days)</strong>: Initial runs resulted in "all-HOLD" policies. The agent learned to do nothing and accept the doom penalty, which was set to 0 in an early configuration error.</li>
+<li><strong>Doom penalty fix + exploration boost</strong>: Increasing the doom penalty to 5–10 and entropy coefficient to 0.01, with 251 update steps (9+ hours of training), the agent finally began taking BUY actions with <strong>58.9% precision</strong> and 5.98 bps slippage — a breakthrough showing multi-day RL is feasible but requires careful tuning.</li>
+<li><strong>TPU training</strong>: The behavior cloning pipeline was also successfully run on Cloud TPU VMs (4-core), demonstrating hardware portability.</li>
+</ul>
+<hr>
+<h2 id="comparison-across-all-parts">Comparison Across All Parts</h2>
+<table>
+<thead>
+<tr>
+<th>Dimension</th>
+<th>Part 1</th>
+<th>Part 2</th>
+<th>Part 3</th>
+<th>Part 4</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Agent type</strong></td>
+<td>LLM (one-shot analysis)</td>
+<td>LLM (sequential decisions)</td>
+<td>Trained DNN</td>
+<td>Trained RNN / RL</td>
+</tr>
+<tr>
+<td><strong>Data</strong></td>
+<td>GOOG Level-1, 10 rows</td>
+<td>GOOG Level-1, 10K rows</td>
+<td>GOOG Level-1, 6h</td>
+<td>AAPL Level-5, 11 days</td>
+</tr>
+<tr>
+<td><strong>Decisions</strong></td>
+<td>1</td>
+<td>10</td>
+<td>720</td>
+<td>64 per episode × millions</td>
+</tr>
+<tr>
+<td><strong>Latency</strong></td>
+<td>~2s per call</td>
+<td>~1–2s per step</td>
+<td>&lt;1ms</td>
+<td>&lt;1ms</td>
+</tr>
+<tr>
+<td><strong>Best VWAP result</strong></td>
+<td>N/A</td>
+<td>+0.0 bps (single run)</td>
+<td>N/A (TWAP: 100%, VWAP: 73.6% acc)</td>
+<td><strong>+0.50 bps</strong> (RL)</td>
+</tr>
+<tr>
+<td><strong>Key insight</strong></td>
+<td>LLMs can interpret orderbook data</td>
+<td>LLMs can be trading agents, but are slow and non-deterministic</td>
+<td>Supervised DNNs can replicate simple strategies; class imbalance is a challenge</td>
+<td>GRUs overfit cross-day; RL discovers robust strategies</td>
+</tr>
+</tbody>
+</table>
+<h2 id="conclusions">Conclusions</h2>
+<ol>
+<li>
+<p><strong>LLMs are a useful starting point</strong> for understanding trading problems and prototyping strategies, but they are too slow and unpredictable for production execution.</p>
+</li>
+<li>
+<p><strong>Behavior cloning works for simple strategies</strong> (TWAP is perfectly learnable) but struggles with volume-dependent strategies (VWAP) across different market days — the cross-day generalization problem is real and significant.</p>
+</li>
+<li>
+<p><strong>Recurrence is a double-edged sword</strong>: GRUs can capture temporal patterns but are prone to overfitting on day-specific sequences. The memoryless MLP actually generalized better in cross-day evaluation.</p>
+</li>
+<li>
+<p><strong>Reinforcement learning is the most promising approach</strong>: by learning from reward signals in a simulated environment, the RL agent achieves the best execution quality (0.50 bps slippage) without needing to generalize from historical expert labels.</p>
+</li>
+<li>
+<p><strong>The JAX ecosystem is production-ready</strong>: from Flax NNX models to JIT-compiled training loops to 4,096-way parallelized RL environments, JAX proved to be a high-performance foundation for financial ML.</p>
+</li>
+</ol>
+            </article>
+        </div>
+
+    </main>
+
+    <script src="../../main.js"></script>
+</body>
+
+</html>

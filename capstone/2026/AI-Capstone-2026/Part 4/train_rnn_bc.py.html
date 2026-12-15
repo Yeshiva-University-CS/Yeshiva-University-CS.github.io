@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part 4</a> / <span>train_rnn_bc.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">618 lines · 22.4 KB · <a href="train_rnn_bc.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+train_rnn_bc.py — Supervised behavior cloning with GRU-RNN on AAPL LOBSTER L5.
+
+Trains an ActorRNN (or variant) to predict VWAP/TWAP expert actions from
+sequential order book features.  Supports hyperparameter sweeps and produces
+detailed experiment logs.
+
+Usage:
+    # Quick smoke test (3 epochs, 1 day)
+    uv run python &quot;Part 4/train_rnn_bc.py&quot; --epochs 3 --days 1
+
+    # Default training
+    uv run python &quot;Part 4/train_rnn_bc.py&quot;
+
+    # Custom experiment
+    uv run python &quot;Part 4/train_rnn_bc.py&quot; --arch gru --hidden-dim 128 --lr 3e-4 --epochs 100
+
+    # Full sweep
+    uv run python &quot;Part 4/train_rnn_bc.py&quot; --sweep
+&quot;&quot;&quot;
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Dict, List, Tuple
+
+import numpy as np
+
+import jax
+import jax.numpy as jnp
+from flax import nnx
+import optax
+
+try:
+    import wandb
+    HAS_WANDB = True
+except ImportError:
+    HAS_WANDB = False
+
+# Local imports
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from data_pipeline_l5 import PipelineCfg, build_dataset
+from models import create_model, MODEL_REGISTRY
+
+PROJ_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Training Configuration
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+@dataclass
+class TrainCfg:
+    # Architecture
+    arch: str = &quot;gru&quot;
+    hidden_dim: int = 128
+    fc_dim: int = 128
+    dropout_rate: float = 0.1
+
+    # Data
+    strategy: str = &quot;volume&quot;
+    seq_len: int = 64
+    stride: int = 1
+
+    # Training
+    epochs: int = 100
+    batch_size: int = 32
+    lr: float = 3e-4
+    max_grad_norm: float = 1.0
+    buy_weight_scale: float = 0.5
+    seed: int = 42
+
+    # Misc
+    log_every: int = 10
+    num_classes: int = 2
+    max_days: int | None = None  # None = all days
+
+    # Wandb
+    use_wandb: bool = False
+    wandb_project: str = &quot;capstone-rnn-bc&quot;
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Metrics
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+def compute_metrics(logits: jax.Array, labels: jax.Array) -&gt; Dict[str, float]:
+    &quot;&quot;&quot;Compute accuracy, precision, recall, F1 for BUY class.&quot;&quot;&quot;
+    preds = jnp.argmax(logits, axis=-1).flatten()
+    truth = labels.flatten()
+
+    acc = float(jnp.mean(preds == truth))
+
+    # BUY class (1) metrics
+    tp = float(jnp.sum((preds == 1) &amp; (truth == 1)))
+    fp = float(jnp.sum((preds == 1) &amp; (truth == 0)))
+    fn = float(jnp.sum((preds == 0) &amp; (truth == 1)))
+
+    prec = tp / (tp + fp) if (tp + fp) &gt; 0 else 0.0
+    rec = tp / (tp + fn) if (tp + fn) &gt; 0 else 0.0
+    f1 = 2 * prec * rec / (prec + rec) if (prec + rec) &gt; 0 else 0.0
+
+    return {&quot;acc&quot;: acc, &quot;precision&quot;: prec, &quot;recall&quot;: rec, &quot;f1&quot;: f1,
+            &quot;tp&quot;: tp, &quot;fp&quot;: fp, &quot;fn&quot;: fn}
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Loss
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+def weighted_cross_entropy(
+    logits: jax.Array,
+    labels: jax.Array,
+    class_weights: jax.Array,
+) -&gt; jax.Array:
+    &quot;&quot;&quot;
+    Weighted cross-entropy loss (same approach as Part 3).
+    logits: (B, T, C), labels: (B, T), class_weights: (C,)
+    &quot;&quot;&quot;
+    num_classes = logits.shape[-1]
+    one_hot = jax.nn.one_hot(labels, num_classes)       # (B, T, C)
+    log_prob = jax.nn.log_softmax(logits, axis=-1)      # (B, T, C)
+    weights = jnp.sum(one_hot * class_weights, axis=-1)  # (B, T)
+    loss = -jnp.mean(weights * jnp.sum(one_hot * log_prob, axis=-1))
+    return loss
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Batching
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+def make_batches(X: np.ndarray, y: np.ndarray, batch_size: int, rng: np.random.Generator):
+    &quot;&quot;&quot;Yield shuffled mini-batches.&quot;&quot;&quot;
+    n = len(X)
+    idx = rng.permutation(n)
+    X, y = X[idx], y[idx]
+    for s in range(0, n, batch_size):
+        e = min(s + batch_size, n)
+        yield (jnp.asarray(X[s:e], dtype=jnp.float32),
+               jnp.asarray(y[s:e], dtype=jnp.int32))
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Training Loop
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+def train_and_eval(
+    cfg: TrainCfg,
+    X_train: np.ndarray,
+    y_train: np.ndarray,
+    X_test: np.ndarray,
+    y_test: np.ndarray,
+    run_name: str = &quot;&quot;,
+) -&gt; Dict[str, Any]:
+    &quot;&quot;&quot;
+    Train the model and evaluate on test set.
+
+    Returns dict with final metrics and training history.
+    &quot;&quot;&quot;
+    n_features = X_train.shape[-1]
+
+    # Create model
+    model = create_model(
+        arch=cfg.arch,
+        n_features=n_features,
+        num_classes=cfg.num_classes,
+        fc_dim=cfg.fc_dim,
+        hidden_dim=cfg.hidden_dim,
+        dropout_rate=cfg.dropout_rate,
+        seed=cfg.seed,
+    )
+
+    # Optimizer with gradient clipping
+    tx = optax.chain(
+        optax.clip_by_global_norm(cfg.max_grad_norm),
+        optax.adam(cfg.lr),
+    )
+    optimizer = nnx.Optimizer(model, tx)
+
+    # Class weights (inverse-frequency, scaled)
+    flat_labels = y_train.flatten()
+    counts = np.bincount(flat_labels, minlength=cfg.num_classes).astype(np.float32)
+    counts = np.where(counts == 0, 1.0, counts)
+    raw_w = len(flat_labels) / (cfg.num_classes * counts)
+    weights = np.ones(cfg.num_classes, dtype=np.float32)
+    weights[1] = 1.0 + (raw_w[1] - 1.0) * cfg.buy_weight_scale
+    class_weights = jnp.asarray(weights)
+
+    print(f&quot;  Class weights: HOLD={weights[0]:.3f}  BUY={weights[1]:.3f}&quot;)
+    print(f&quot;  Train sequences: {len(X_train)}&quot;)
+    print(f&quot;  Test sequences:  {len(X_test)}&quot;)
+
+    # Param count
+    params = nnx.state(model, nnx.Param)
+    n_params = sum(p.size for p in jax.tree.leaves(params))
+    print(f&quot;  Parameters: {n_params:,}&quot;)
+
+    np_rng = np.random.default_rng(cfg.seed)
+
+    # --- W&amp;B init ---
+    wb_run = None
+    if cfg.use_wandb and HAS_WANDB:
+        wb_run = wandb.init(
+            project=cfg.wandb_project,
+            name=run_name or f&quot;{cfg.arch}_h{cfg.hidden_dim}&quot;,
+            config={
+                &quot;arch&quot;: cfg.arch,
+                &quot;hidden_dim&quot;: cfg.hidden_dim,
+                &quot;fc_dim&quot;: cfg.fc_dim,
+                &quot;dropout_rate&quot;: cfg.dropout_rate,
+                &quot;strategy&quot;: cfg.strategy,
+                &quot;seq_len&quot;: cfg.seq_len,
+                &quot;stride&quot;: cfg.stride,
+                &quot;epochs&quot;: cfg.epochs,
+                &quot;batch_size&quot;: cfg.batch_size,
+                &quot;lr&quot;: cfg.lr,
+                &quot;max_grad_norm&quot;: cfg.max_grad_norm,
+                &quot;buy_weight_scale&quot;: cfg.buy_weight_scale,
+                &quot;seed&quot;: cfg.seed,
+                &quot;n_params&quot;: n_params,
+                &quot;train_sequences&quot;: len(X_train),
+                &quot;test_sequences&quot;: len(X_test),
+                &quot;class_weight_hold&quot;: float(weights[0]),
+                &quot;class_weight_buy&quot;: float(weights[1]),
+            },
+        )
+
+    # Training history
+    history = {
+        &quot;epoch&quot;: [], &quot;train_loss&quot;: [], &quot;train_acc&quot;: [],
+        &quot;test_loss&quot;: [], &quot;test_acc&quot;: [], &quot;test_precision&quot;: [],
+        &quot;test_recall&quot;: [], &quot;test_f1&quot;: [],
+    }
+
+    best_f1 = -1.0
+    best_epoch = 0
+
+    # Define train step
+    @nnx.jit
+    def train_step(model, optimizer, xb, yb, cw):
+        def loss_fn(model):
+            logits = model(xb, train=True)
+            return weighted_cross_entropy(logits, yb, cw)
+
+        loss, grads = nnx.value_and_grad(loss_fn)(model)
+        optimizer.update(grads)
+        return loss
+
+    @nnx.jit
+    def eval_step(model, x, y, cw):
+        logits = model(x, train=False)
+        loss = weighted_cross_entropy(logits, y, cw)
+        return logits, loss
+
+    # Header
+    print(f&quot;\n  {&#x27;Ep&#x27;:&gt;5}  {&#x27;TrLoss&#x27;:&gt;8}  {&#x27;TrAcc&#x27;:&gt;7}  {&#x27;TeLoss&#x27;:&gt;8}  &quot;
+          f&quot;{&#x27;TeAcc&#x27;:&gt;7}  {&#x27;Prec&#x27;:&gt;6}  {&#x27;Rec&#x27;:&gt;6}  {&#x27;F1&#x27;:&gt;6}&quot;)
+    print(&quot;  &quot; + &quot;-&quot; * 70)
+
+    t_start = time.time()
+
+    for epoch in range(1, cfg.epochs + 1):
+        # --- Train ---
+        epoch_losses = []
+        for xb, yb in make_batches(X_train, y_train, cfg.batch_size, np_rng):
+            loss = train_step(model, optimizer, xb, yb, class_weights)
+            epoch_losses.append(float(loss))
+
+        train_loss = np.mean(epoch_losses)
+
+        has_test = len(X_test) &gt; 0
+
+        # Train accuracy (compute on full train set for logging, but only periodically)
+        if epoch % cfg.log_every == 0 or epoch == 1 or epoch == cfg.epochs:
+            if len(X_train) &gt; 512:
+                all_train_logits = []
+                for i in range(0, len(X_train), 512):
+                    chunk_x = jnp.asarray(X_train[i:i+512], dtype=jnp.float32)
+                    chunk_y = jnp.asarray(y_train[i:i+512], dtype=jnp.int32)
+                    tl, _ = eval_step(model, chunk_x, chunk_y, class_weights)
+                    all_train_logits.append(tl)
+                train_logits = jnp.concatenate(all_train_logits, axis=0)
+            else:
+                train_logits, _ = eval_step(
+                    model,
+                    jnp.asarray(X_train, dtype=jnp.float32),
+                    jnp.asarray(y_train, dtype=jnp.int32),
+                    class_weights,
+                )
+            train_metrics = compute_metrics(train_logits, jnp.asarray(y_train, dtype=jnp.int32))
+
+            # Test evaluation
+            if has_test:
+                if len(X_test) &gt; 512:
+                    all_logits = []
+                    all_losses = []
+                    for i in range(0, len(X_test), 512):
+                        chunk_x = jnp.asarray(X_test[i:i+512], dtype=jnp.float32)
+                        chunk_y = jnp.asarray(y_test[i:i+512], dtype=jnp.int32)
+                        logits_chunk, loss_chunk = eval_step(model, chunk_x, chunk_y, class_weights)
+                        all_logits.append(logits_chunk)
+                        all_losses.append(float(loss_chunk))
+                    test_logits = jnp.concatenate(all_logits, axis=0)
+                    test_loss = np.mean(all_losses)
+                else:
+                    test_logits, test_loss = eval_step(
+                        model,
+                        jnp.asarray(X_test, dtype=jnp.float32),
+                        jnp.asarray(y_test, dtype=jnp.int32),
+                        class_weights,
+                    )
+                    test_loss = float(test_loss)
+                test_metrics = compute_metrics(test_logits, jnp.asarray(y_test, dtype=jnp.int32))
+            else:
+                # No test set — use train metrics as a proxy
+                test_loss = train_loss
+                test_metrics = train_metrics
+
+            print(f&quot;  {epoch:5d}  {train_loss:8.4f}  {train_metrics[&#x27;acc&#x27;]:7.4f}  &quot;
+                  f&quot;{test_loss:8.4f}  {test_metrics[&#x27;acc&#x27;]:7.4f}  &quot;
+                  f&quot;{test_metrics[&#x27;precision&#x27;]:6.3f}  {test_metrics[&#x27;recall&#x27;]:6.3f}  &quot;
+                  f&quot;{test_metrics[&#x27;f1&#x27;]:6.3f}&quot;)
+
+            # History
+            history[&quot;epoch&quot;].append(epoch)
+            history[&quot;train_loss&quot;].append(train_loss)
+            history[&quot;train_acc&quot;].append(train_metrics[&quot;acc&quot;])
+            history[&quot;test_loss&quot;].append(test_loss)
+            history[&quot;test_acc&quot;].append(test_metrics[&quot;acc&quot;])
+            history[&quot;test_precision&quot;].append(test_metrics[&quot;precision&quot;])
+            history[&quot;test_recall&quot;].append(test_metrics[&quot;recall&quot;])
+            history[&quot;test_f1&quot;].append(test_metrics[&quot;f1&quot;])
+
+            # --- W&amp;B per-epoch logging ---
+            if wb_run is not None:
+                wb_run.log({
+                    &quot;epoch&quot;: epoch,
+                    &quot;train/loss&quot;: train_loss,
+                    &quot;train/acc&quot;: train_metrics[&quot;acc&quot;],
+                    &quot;test/loss&quot;: test_loss,
+                    &quot;test/acc&quot;: test_metrics[&quot;acc&quot;],
+                    &quot;test/precision&quot;: test_metrics[&quot;precision&quot;],
+                    &quot;test/recall&quot;: test_metrics[&quot;recall&quot;],
+                    &quot;test/f1&quot;: test_metrics[&quot;f1&quot;],
+                })
+
+            if test_metrics[&quot;f1&quot;] &gt; best_f1:
+                best_f1 = test_metrics[&quot;f1&quot;]
+                best_epoch = epoch
+
+    elapsed = time.time() - t_start
+
+    print(f&quot;\n  Training complete in {elapsed:.1f}s&quot;)
+    print(f&quot;  Best test F1: {best_f1:.4f} (epoch {best_epoch})&quot;)
+
+    result = {
+        &quot;best_f1&quot;: best_f1,
+        &quot;best_epoch&quot;: best_epoch,
+        &quot;final_test_acc&quot;: history[&quot;test_acc&quot;][-1] if history[&quot;test_acc&quot;] else 0.0,
+        &quot;final_test_f1&quot;: history[&quot;test_f1&quot;][-1] if history[&quot;test_f1&quot;] else 0.0,
+        &quot;final_test_precision&quot;: history[&quot;test_precision&quot;][-1] if history[&quot;test_precision&quot;] else 0.0,
+        &quot;final_test_recall&quot;: history[&quot;test_recall&quot;][-1] if history[&quot;test_recall&quot;] else 0.0,
+        &quot;elapsed_s&quot;: elapsed,
+        &quot;n_params&quot;: n_params,
+        &quot;history&quot;: history,
+        &quot;cfg&quot;: cfg,
+    }
+
+    # --- W&amp;B final summary ---
+    if wb_run is not None:
+        wb_run.summary[&quot;best_f1&quot;] = best_f1
+        wb_run.summary[&quot;best_epoch&quot;] = best_epoch
+        wb_run.summary[&quot;elapsed_s&quot;] = elapsed
+        wb_run.finish()
+
+    return result
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Experiment Logging
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+def append_experiment_log(
+    run_id: int,
+    name: str,
+    cfg: TrainCfg,
+    result: Dict[str, Any],
+    train_days: List[str],
+    test_days: List[str],
+    notes: str = &quot;&quot;,
+):
+    &quot;&quot;&quot;Append a row to Part 4/experiment_log.md.&quot;&quot;&quot;
+    log_path = os.path.join(PROJ_ROOT, &quot;Part 4&quot;, &quot;experiment_log.md&quot;)
+
+    # Create header if file doesn&#x27;t exist
+    if not os.path.exists(log_path):
+        header = &quot;&quot;&quot;# Experiment Log — Part 4: RNN Behavior Cloning (AAPL LOBSTER L5)
+
+## Column Definitions
+
+| Column | Description |
+|--------|-------------|
+| `run_id` | Experiment ID |
+| `name` | Short experiment name |
+| `date` | Date (YYYY-MM-DD) |
+| `strategy` | `vwap` or `twap` |
+| `arch` | Model architecture |
+| `hidden_dim` | GRU/MLP hidden size |
+| `fc_dim` | Embedding dimension |
+| `seq_len` | RNN sequence length |
+| `lr` | Learning rate |
+| `epochs` | Training epochs |
+| `batch_size` | Batch size |
+| `buy_wt` | BUY_WEIGHT_SCALE |
+| `dropout` | Dropout rate |
+| `n_params` | Parameter count |
+| `train_days` | # training days |
+| `test_days` | # test days |
+| `test_acc` | Final test accuracy |
+| `test_prec` | Test BUY precision |
+| `test_rec` | Test BUY recall |
+| `test_f1` | Test BUY F1 |
+| `best_f1` | Best test F1 (any epoch) |
+| `best_ep` | Epoch of best F1 |
+| `time_s` | Training time (seconds) |
+| `notes` | Observations |
+
+---
+
+## Experiment Runs
+
+| run_id | name | date | strategy | arch | hidden_dim | fc_dim | seq_len | lr | epochs | batch_size | buy_wt | dropout | n_params | train_days | test_days | test_acc | test_prec | test_rec | test_f1 | best_f1 | best_ep | time_s | notes |
+|--------|------|------|----------|------|------------|--------|---------|-----|--------|------------|--------|---------|----------|------------|-----------|----------|-----------|----------|---------|---------|---------|--------|-------|
+&quot;&quot;&quot;
+        with open(log_path, &quot;w&quot;) as f:
+            f.write(header)
+
+    # Append row
+    row = (
+        f&quot;| {run_id} &quot;
+        f&quot;| {name} &quot;
+        f&quot;| {datetime.now().strftime(&#x27;%Y-%m-%d&#x27;)} &quot;
+        f&quot;| {cfg.strategy} &quot;
+        f&quot;| {cfg.arch} &quot;
+        f&quot;| {cfg.hidden_dim} &quot;
+        f&quot;| {cfg.fc_dim} &quot;
+        f&quot;| {cfg.seq_len} &quot;
+        f&quot;| {cfg.lr} &quot;
+        f&quot;| {cfg.epochs} &quot;
+        f&quot;| {cfg.batch_size} &quot;
+        f&quot;| {cfg.buy_weight_scale} &quot;
+        f&quot;| {cfg.dropout_rate} &quot;
+        f&quot;| {result[&#x27;n_params&#x27;]:,} &quot;
+        f&quot;| {len(train_days)} &quot;
+        f&quot;| {len(test_days)} &quot;
+        f&quot;| {result[&#x27;final_test_acc&#x27;]:.4f} &quot;
+        f&quot;| {result[&#x27;final_test_precision&#x27;]:.4f} &quot;
+        f&quot;| {result[&#x27;final_test_recall&#x27;]:.4f} &quot;
+        f&quot;| {result[&#x27;final_test_f1&#x27;]:.4f} &quot;
+        f&quot;| {result[&#x27;best_f1&#x27;]:.4f} &quot;
+        f&quot;| {result[&#x27;best_epoch&#x27;]} &quot;
+        f&quot;| {result[&#x27;elapsed_s&#x27;]:.0f} &quot;
+        f&quot;| {notes} &quot;
+        f&quot;|\n&quot;
+    )
+
+    with open(log_path, &quot;a&quot;) as f:
+        f.write(row)
+
+    print(f&quot;\n  📝 Logged run {run_id} to {log_path}&quot;)
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Sweep Configurations
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+SWEEP_CONFIGS = [
+    # run_id, name, overrides
+    (1, &quot;baseline GRU&quot;, dict(arch=&quot;gru&quot;, hidden_dim=64, fc_dim=64, lr=3e-4)),
+    (2, &quot;GRU hidden=128&quot;, dict(arch=&quot;gru&quot;, hidden_dim=128, fc_dim=128, lr=3e-4)),
+    (3, &quot;GRU 2-layer&quot;, dict(arch=&quot;gru_2layer&quot;, hidden_dim=128, fc_dim=128, lr=3e-4)),
+    (4, &quot;GRU seq=32&quot;, dict(arch=&quot;gru&quot;, hidden_dim=128, fc_dim=128, seq_len=32, lr=3e-4)),
+    (5, &quot;GRU seq=128&quot;, dict(arch=&quot;gru&quot;, hidden_dim=128, fc_dim=128, seq_len=128, lr=3e-4)),
+    (6, &quot;GRU lr=1e-3&quot;, dict(arch=&quot;gru&quot;, hidden_dim=128, fc_dim=128, lr=1e-3)),
+    (7, &quot;GRU lr=1e-4&quot;, dict(arch=&quot;gru&quot;, hidden_dim=128, fc_dim=128, lr=1e-4)),
+    (8, &quot;GRU hidden=256&quot;, dict(arch=&quot;gru&quot;, hidden_dim=256, fc_dim=128, lr=3e-4)),
+    (9, &quot;GRU buy_wt=1.0&quot;, dict(arch=&quot;gru&quot;, hidden_dim=128, fc_dim=128, lr=3e-4, buy_weight_scale=1.0)),
+    (10, &quot;MLP baseline&quot;, dict(arch=&quot;mlp&quot;, hidden_dim=128, fc_dim=128, lr=3e-4)),
+]
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Main
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+def run_single_experiment(
+    run_id: int,
+    name: str,
+    cfg: TrainCfg,
+) -&gt; Dict[str, Any]:
+    &quot;&quot;&quot;Run a single experiment: load data, train, evaluate, log.&quot;&quot;&quot;
+    print(f&quot;\n{&#x27;#&#x27; * 60}&quot;)
+    print(f&quot;  Run {run_id}: {name}&quot;)
+    print(f&quot;  arch={cfg.arch} hidden={cfg.hidden_dim} fc={cfg.fc_dim}&quot;)
+    print(f&quot;  seq_len={cfg.seq_len} lr={cfg.lr} epochs={cfg.epochs}&quot;)
+    print(f&quot;{&#x27;#&#x27; * 60}&quot;)
+
+    # Build dataset
+    pipe_cfg = PipelineCfg(
+        strategy=cfg.strategy,
+        seq_len=cfg.seq_len,
+        stride=cfg.stride,
+    )
+    data = build_dataset(pipe_cfg, max_days=cfg.max_days)
+
+    if len(data[&quot;X_train&quot;]) == 0:
+        print(&quot;  ⚠️ No training data — skipping.&quot;)
+        return {}
+
+    # Train
+    result = train_and_eval(cfg, data[&quot;X_train&quot;], data[&quot;y_train&quot;],
+                            data[&quot;X_test&quot;], data[&quot;y_test&quot;],
+                            run_name=name)
+
+    # Log
+    append_experiment_log(
+        run_id=run_id,
+        name=name,
+        cfg=cfg,
+        result=result,
+        train_days=data[&quot;train_days&quot;],
+        test_days=data[&quot;test_days&quot;],
+    )
+
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=&quot;RNN Behavior Cloning Training&quot;)
+    parser.add_argument(&quot;--arch&quot;, default=&quot;gru&quot;, choices=list(MODEL_REGISTRY.keys()))
+    parser.add_argument(&quot;--hidden-dim&quot;, type=int, default=128)
+    parser.add_argument(&quot;--fc-dim&quot;, type=int, default=128)
+    parser.add_argument(&quot;--seq-len&quot;, type=int, default=64)
+    parser.add_argument(&quot;--lr&quot;, type=float, default=3e-4)
+    parser.add_argument(&quot;--epochs&quot;, type=int, default=100)
+    parser.add_argument(&quot;--batch-size&quot;, type=int, default=32)
+    parser.add_argument(&quot;--strategy&quot;, default=&quot;volume&quot;, choices=[&quot;volume&quot;, &quot;time&quot;])
+    parser.add_argument(&quot;--buy-weight-scale&quot;, type=float, default=0.5)
+    parser.add_argument(&quot;--dropout&quot;, type=float, default=0.1)
+    parser.add_argument(&quot;--days&quot;, type=int, default=None, help=&quot;Max days to load&quot;)
+    parser.add_argument(&quot;--sweep&quot;, action=&quot;store_true&quot;, help=&quot;Run full hyperparameter sweep&quot;)
+    parser.add_argument(&quot;--seed&quot;, type=int, default=42)
+    parser.add_argument(&quot;--wandb&quot;, action=&quot;store_true&quot;, help=&quot;Enable Weights &amp; Biases logging&quot;)
+    parser.add_argument(&quot;--wandb-project&quot;, default=&quot;capstone-rnn-bc&quot;, help=&quot;W&amp;B project name&quot;)
+    args = parser.parse_args()
+
+    print(&quot;=&quot; * 60)
+    print(&quot;  RNN Behavior Cloning — AAPL LOBSTER L5&quot;)
+    print(&quot;=&quot; * 60)
+    print(f&quot;  JAX backend: {jax.default_backend()}&quot;)
+    print(f&quot;  JAX devices: {jax.devices()}&quot;)
+
+    if args.sweep:
+        print(f&quot;\n  Running {len(SWEEP_CONFIGS)} sweep configurations...&quot;)
+        results = []
+        for run_id, name, overrides in SWEEP_CONFIGS:
+            cfg = TrainCfg(
+                epochs=args.epochs,
+                strategy=args.strategy,
+                seed=args.seed,
+                max_days=args.days,
+                use_wandb=args.wandb,
+                wandb_project=args.wandb_project,
+                **overrides,
+            )
+            r = run_single_experiment(run_id, name, cfg)
+            results.append((name, r))
+
+        # Summary
+        print(&quot;\n&quot; + &quot;=&quot; * 60)
+        print(&quot;  SWEEP SUMMARY&quot;)
+        print(&quot;=&quot; * 60)
+        print(f&quot;  {&#x27;Name&#x27;:&lt;25}  {&#x27;TestAcc&#x27;:&gt;8}  {&#x27;F1&#x27;:&gt;6}  {&#x27;Prec&#x27;:&gt;6}  {&#x27;Rec&#x27;:&gt;6}  {&#x27;Time&#x27;:&gt;6}&quot;)
+        print(&quot;  &quot; + &quot;-&quot; * 60)
+        for name, r in results:
+            if r:
+                print(f&quot;  {name:&lt;25}  {r.get(&#x27;final_test_acc&#x27;,0):8.4f}  &quot;
+                      f&quot;{r.get(&#x27;final_test_f1&#x27;,0):6.4f}  &quot;
+                      f&quot;{r.get(&#x27;final_test_precision&#x27;,0):6.4f}  &quot;
+                      f&quot;{r.get(&#x27;final_test_recall&#x27;,0):6.4f}  &quot;
+                      f&quot;{r.get(&#x27;elapsed_s&#x27;,0):6.0f}s&quot;)
+    else:
+        cfg = TrainCfg(
+            arch=args.arch,
+            hidden_dim=args.hidden_dim,
+            fc_dim=args.fc_dim,
+            seq_len=args.seq_len,
+            lr=args.lr,
+            epochs=args.epochs,
+            batch_size=args.batch_size,
+            strategy=args.strategy,
+            buy_weight_scale=args.buy_weight_scale,
+            dropout_rate=args.dropout,
+            seed=args.seed,
+            max_days=args.days,
+            use_wandb=args.wandb,
+            wandb_project=args.wandb_project,
+        )
+        run_single_experiment(1, f&quot;{args.arch} default&quot;, cfg)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

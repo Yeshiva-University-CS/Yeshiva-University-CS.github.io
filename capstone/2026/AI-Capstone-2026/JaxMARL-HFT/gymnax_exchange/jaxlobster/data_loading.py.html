@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../../../index.html">
+                    <img src="../../../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../../../index.html">Course Description</a></li>
+                <li><a href="../../../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../../../index.html">2026 archive</a> / <a href="../../../index.html">AI-Capstone-2026</a> / <a href="../../index.html">JaxMARL-HFT</a> / <a href="../index.html">gymnax_exchange</a> / <a href="index.html">jaxlobster</a> / <span>data_loading.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../../../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">222 lines · 11.1 KB · <a href="data_loading.py">View raw file</a></p>
+            <pre class="code-view"><code>from pathlib import Path
+from typing import Generator, Optional
+import pandas as pd
+from itertools import groupby
+import re
+from tqdm import tqdm
+import math
+import numpy as np
+import torch.distributed as dist
+
+
+from constants import MESSAGE_TOKEN_DTYPE_MAP, MESSAGE_TOKEN_TYPES, TIME_COL, get_orderbook_token_types
+
+
+def _batch(iterable: list[str], n=1) -&gt; Generator[list[str], None, None]:
+    l = len(iterable)
+    for ndx in range(0, l, n):
+        yield iterable[ndx:min(ndx + n, l)]
+
+def _df_to_str(df: pd.DataFrame, n_msgs: int = 1) -&gt; list[str]:
+    columns = df.columns.tolist()
+    values = df.to_numpy()
+    row_strings = [&#x27;,&#x27;.join([f&quot;{col},{val}&quot; for col, val in zip(columns, row) if not pd.isna(val)]) for row in values]
+    concatted_strings = [&#x27;\n&#x27;.join(rows) for rows in _batch(row_strings, n_msgs)]
+    # if len(concatted_strings[-1].split(&quot;\n&quot;)) % n_msgs:
+        # TODO: Currently the last incomplete batch is thrown away.
+        # This can be improved by filling up the batch with the next file batch, but it&#x27;s quiet tedious
+        # concatted_strings = concatted_strings[:-1]
+    return concatted_strings
+
+def load_message_df(file: str, cast_dtypes: bool = False, nrows: Optional[int] = None) -&gt; pd.DataFrame:
+    df = pd.read_csv(file, dtype=object, header=None, nrows=nrows)
+    removed_indices = []
+    if df.iloc[:, -1].isna().sum():
+        mask = df.iloc[:, -1].isna()
+        removed_indices = df[~mask].index.to_list()
+        df = df[mask]
+    df = df.dropna(axis=1).reset_index(drop=True)
+    try:
+        df.columns = MESSAGE_TOKEN_TYPES
+    except ValueError as e:
+        print(f&quot;Warning: message file {file} was expected to have {len(MESSAGE_TOKEN_TYPES)} columns&quot; + 
+                f&quot; but got {len(df.columns)}). This file will be skipped.&quot;)
+        return pd.DataFrame()
+    if cast_dtypes:
+        df = df.astype(MESSAGE_TOKEN_DTYPE_MAP)
+    return df, removed_indices
+
+def load_orderbook_df(file: str, cast_dtypes: bool = False) -&gt; pd.DataFrame:
+    df = pd.read_csv(file, dtype=object, header=None)
+    levels = len(df.columns) // 4
+    columns = get_orderbook_token_types(levels)
+    try:
+        df.columns = columns
+    except ValueError as e:
+        print(f&quot;Warning: orderbook file {file} was expected to have {len(columns)} columns,&quot; + 
+                f&quot; but got {len(df.columns)}). This file will be skipped.&quot;)
+        return pd.DataFrame()
+    if cast_dtypes:
+        df = df.astype(int)
+    return df
+
+def extract_date(path: Path) -&gt; Optional[str]:
+    # Use a regex to find the date in the format YYYY-MM-DD
+    match = re.search(r&#x27;\d{4}-\d{2}-\d{2}&#x27;, path.name)
+    return match.group(0) if match else None
+
+def convert_to_nanoseconds(s: pd.Series):
+    split_times = s.str.split(&#x27;.&#x27;, expand=True)
+    split_times.columns = [&#x27;seconds&#x27;, &#x27;fractional&#x27;]
+    seconds = split_times[&#x27;seconds&#x27;].astype(int)
+    fractional = split_times[&#x27;fractional&#x27;].fillna(&#x27;0&#x27;).str.ljust(9, &#x27;0&#x27;).str[:9].astype(int)
+    return seconds * 1_000_000_000 + fractional
+
+def merge_dfm_dfo(dfm: pd.DataFrame, dfo: pd.DataFrame, n_msgs: int = 50):
+    # reduce n_msgs by 1 due to the prepended orderbook row so that in total one batch has again n_msgs elements
+    n_msgs -= 1
+    num_blocks = math.ceil(len(dfm) / n_msgs)
+    merged_len = len(dfm) + num_blocks
+    merged_df = pd.DataFrame(index=range(merged_len), columns=[*dfm.columns, *dfo.columns])
+    b_indices = np.arange(num_blocks) * (n_msgs + 1)
+    b_vals = np.arange(num_blocks) * n_msgs
+    merged_df.loc[b_indices, dfo.columns] = dfo.iloc[b_vals].values
+    a_indices = np.setdiff1d(np.arange(merged_len), b_indices)
+    merged_df.loc[a_indices, dfm.columns] = dfm.values
+    return merged_df
+
+def compute_df_from_file_group(group: list[str], n_msgs: int = 50, only_use_message_orderbook_matches: bool = True, differentiate_time: bool = True):
+    df, dfm, dfo = pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+    if only_use_message_orderbook_matches and len(group) != 2:
+        return pd.DataFrame()
+    for file in list(group):
+        file = str(file)
+        if &quot;message&quot; in file:
+            dfm, removed_indices = load_message_df(file)
+            if dfm.empty:
+                continue
+            if differentiate_time:
+                dfm[TIME_COL] = convert_to_nanoseconds(dfm[TIME_COL])
+                dfm[TIME_COL] = dfm[TIME_COL].diff()
+                dfm = dfm.dropna(subset=TIME_COL).reset_index(drop=True)
+                dfm[TIME_COL] = dfm[TIME_COL].astype(int)
+            df = dfm.copy()
+        elif &quot;orderbook&quot; in file:
+            dfo = load_orderbook_df(file)
+            if dfo.empty:
+                continue
+            df = dfo.copy()
+        else:
+            print(f&quot;File {file} not known. Expected &#x27;orderbook&#x27; or &#x27;message&#x27; in file&quot;)
+    if not dfm.empty and not dfo.empty:
+        if removed_indices:
+            dfo = dfo.drop(index=removed_indices)
+        if differentiate_time:
+            dfo = dfo[1:] # adjust to fit to message dataframe
+        dfo = dfo.reset_index(drop=True)
+        df = merge_dfm_dfo(dfm, dfo, n_msgs)
+    return df
+    
+def get_data_stream_generator(data_dir: str, filter_str: str = &quot;&quot;, n_msgs: int = 50, only_use_message_orderbook_matches: bool = True, 
+                              differentiate_time: bool = True, world_size: int = 1, rank: int = 0, n_files: int = -1) -&gt; Generator[list[str], None, None]:
+    &quot;&quot;&quot;Generate batches of message files and orderbook files in concatted format (depending on the filter_str) and yield them
+
+    :param data_dir: directory of csv files. Expects files to be of format GOOG_2022-01-11_34200000_57600000_message_10.csv
+    :param batch_size: batch size that is yielded. If None, return single elements, otherwise return 
+        list of length batch size where each element contains n_msgs rows, defaults to None
+    :param filter_str: optional filter of files, if e.g. only message files should be processed, defaults to &quot;&quot;
+    :param n_msgs: number of messages in one batch element. One message/ row will look like this:
+
+        &#x27;
+        \&lt;time\&gt;,123345567768,\&lt;event_type\&gt;,1,\&lt;order_id\&gt;,123456,\&lt;size\&gt;,100,\&lt;price\&gt;,200,\&lt;direction\&gt;,1,
+        \&lt;ask_price_1\&gt;,200,\&lt;ask_size_1\&gt;,20,\&lt;bid_price_1\&gt;,180,\&lt;bid_size_1\&gt;30,\&lt;ask_price_N\&gt;,210,\&lt;ask_size_N\&gt;,20,\&lt;bid_price_N\&gt;,170,\&lt;bid_size_N\&gt;30,
+        &#x27;
+        
+        defaults to 20
+    :param only_use_message_orderbook_matches: Whether to only use days where message data and orderbook data is available, defaults to True
+    :yield: batch or single element of n_msgs
+    &quot;&quot;&quot;
+    if filter_str and only_use_message_orderbook_matches:
+        print(&quot;Warning: Data files are filtered but &#x27;only_use_message_orderbook_matches&#x27; is True,&quot; +
+              &quot; meaning orderbook files and message files are expected. If you want to train purely on one of the two,&quot; + 
+              &quot; set &#x27;only_use_message_orderbook_matches&#x27; to False&quot;)
+    filter_str = f&quot;*{filter_str}*.csv&quot; if filter_str else &quot;*.csv&quot;
+
+    # TODO: There is probably a more efficient way to do this, since extract_date is called two times.
+    # But the array is so small that is basically doesn&#x27;t matter
+    msg_files = sorted(list(Path(data_dir).glob(filter_str)), key=extract_date)
+    file_groups = [(key, list(group)) for key, group in groupby(msg_files, key=extract_date)]
+    # taken_over_batch = None
+    # if &quot;test&quot; not in data_dir:
+    #     file_groups = file_groups[26:]
+    print(f&quot;Unique days: {len(file_groups)}&quot;)
+    if n_files &gt; 0 and n_files &lt; len(file_groups):
+        print(f&quot;Using first {n_files} of {len(file_groups)}&quot;)
+        file_groups = file_groups[:n_files]
+    for _, group in tqdm(file_groups):
+        print(&quot;Loading file group &quot; + str([str(g) for g in group]))
+        df = compute_df_from_file_group(group, n_msgs, only_use_message_orderbook_matches, differentiate_time)
+        if df.empty:
+            continue
+        dfs = _df_to_str(df, n_msgs)
+        # if batch_size is None:
+        if &quot;test&quot; in data_dir:  # TODO: FIXME: Remove me possibly
+            dfs = dfs[:50]  # take only first 50 elements of n_msgs just so validation doesn&#x27;t take hours
+        for i, el in enumerate(dfs):
+            if i % world_size == rank:
+                yield el
+        # else:
+        #     if taken_over_batch:
+        #         remainder = batch_size - len(batch)
+        #         batch = taken_over_batch + dfs[:remainder]
+        #         dfs = dfs[remainder:]
+        #         taken_over_batch = None
+        #         yield batch
+        #     for batch in _batch(dfs, batch_size):
+        #         if len(batch) == batch_size:
+        #             yield batch
+        #         else:
+        #             taken_over_batch = batch
+
+
+def get_data_stream(data_dir: str, filter_str: str = &quot;&quot;, n_msgs: int = 50, only_use_message_orderbook_matches: bool = True, 
+                    differentiate_time: bool = True, n_files: int = -1) -&gt; list[str]:
+    &quot;&quot;&quot;Generate batches of message files and orderbook files in concatted format (depending on the filter_str) and yield them
+
+    :param data_dir: directory of csv files. Expects files to be of format GOOG_2022-01-11_34200000_57600000_message_10.csv
+    :param batch_size: batch size that is yielded. If None, return single elements, otherwise return 
+        list of length batch size where each element contains n_msgs rows, defaults to None
+    :param filter_str: optional filter of files, if e.g. only message files should be processed, defaults to &quot;&quot;
+    :param n_msgs: number of messages in one batch element. One message/ row will look like this:
+
+        &#x27;
+        \&lt;time\&gt;,123345567768,\&lt;event_type\&gt;,1,\&lt;order_id\&gt;,123456,\&lt;size\&gt;,100,\&lt;price\&gt;,200,\&lt;direction\&gt;,1,
+        \&lt;ask_price_1\&gt;,200,\&lt;ask_size_1\&gt;,20,\&lt;bid_price_1\&gt;,180,\&lt;bid_size_1\&gt;30,\&lt;ask_price_N\&gt;,210,\&lt;ask_size_N\&gt;,20,\&lt;bid_price_N\&gt;,170,\&lt;bid_size_N\&gt;30,
+        &#x27;
+        
+        defaults to 20
+    :param only_use_message_orderbook_matches: Whether to only use days where message data and orderbook data is available, defaults to True
+    :yield: batch or single element of n_msgs
+    &quot;&quot;&quot;
+    if filter_str and only_use_message_orderbook_matches:
+        print(&quot;Warning: Data files are filtered but &#x27;only_use_message_orderbook_matches&#x27; is True,&quot; +
+              &quot; meaning orderbook files and message files are expected. If you want to train purely on one of the two,&quot; + 
+              &quot; set &#x27;only_use_message_orderbook_matches&#x27; to False&quot;)
+    filter_str = f&quot;*{filter_str}*.csv&quot; if filter_str else &quot;*.csv&quot;
+
+    # TODO: There is probably a more efficient way to do this, since extract_date is called two times.
+    # But the array is so small that is basically doesn&#x27;t matter
+    msg_files = sorted(list(Path(data_dir).glob(filter_str)), key=extract_date)
+    file_groups = [(key, list(group)) for key, group in groupby(msg_files, key=extract_date)]
+    dfs = []
+    print(f&quot;Unique days: {len(file_groups)}&quot;)
+    if n_files &gt; 0 and n_files &lt; len(file_groups):
+        print(f&quot;Using first {n_files} file_groups out of {len(file_groups)}&quot;)
+        file_groups = file_groups[:n_files]
+    for _, group in tqdm(file_groups):
+        print(&quot;Loading file group &quot; + str([str(g) for g in group]))
+        df = compute_df_from_file_group(group, n_msgs, only_use_message_orderbook_matches, differentiate_time)
+        if df.empty:
+            continue
+        dfs.extend(_df_to_str(df, n_msgs))
+    return dfs</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../../../main.js"></script>
+</body>
+
+</html>

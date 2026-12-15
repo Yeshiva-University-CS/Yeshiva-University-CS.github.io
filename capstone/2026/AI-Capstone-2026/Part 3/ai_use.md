@@ -1,0 +1,5 @@
+# AI Use Disclosure — Part 3
+
+For this milestone, AI (specifically Claude/Antigravity) was used primarily as an **implementation assistant** rather than as a decision-maker. The core ideas — the behavior-cloning framing, the choice of features for TWAP vs. VWAP, the train/test split strategy, and the experimental design — were conceived and owned by the team. AI was leveraged to accelerate the translation of those ideas into working code, handling boilerplate-heavy tasks such as the JAX/Flax training loop, the LOBSTER data-loading pipeline, the baseline agent integration, and the experiment log scaffold.
+
+Troubleshooting and performance improvement remained a hands-on, human-driven process. When issues arose — such as debugging the VWAP calculation in `data-generator2.py`, diagnosing model collapse on the imbalanced BUY/HOLD dataset, and tuning hyperparameters like `BUY_WEIGHT_SCALE` — the team diagnosed root causes, proposed fixes, and directed the AI to implement them. AI served as a capable pair programmer, but the reasoning, brainstorming, and judgment calls throughout the milestone were ours.

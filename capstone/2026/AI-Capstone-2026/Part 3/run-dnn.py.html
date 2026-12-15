@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">Part 3</a> / <span>run-dnn.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">392 lines · 16.4 KB · <a href="run-dnn.py">View raw file</a></p>
+            <pre class="code-view"><code>&quot;&quot;&quot;
+run-dnn.py — JAX/Flax DNN trained separately on bc_vwap_*.csv and bc_twap_*.csv.
+
+TWAP and VWAP are fundamentally different execution strategies, so a separate
+model is trained for each.  Within each strategy, all matching CSVs are
+concatenated (preserving row order, expected ~700 rows per strategy) and
+split chronologically:
+  - Train : first (1 - HOLDOUT_FRAC) fraction of rows
+  - Test  : last  HOLDOUT_FRAC fraction of rows
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  KEY USER CONTROLS (edit these):
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  HOLDOUT_FRAC  -- fraction of rows held out for testing (chronological).
+                   e.g. 0.20 -&gt; last 20% of rows are the test set.
+                   Set to 0.0 to train on all rows (no separate test set).
+
+  CSV_DIR       -- folder to scan for CSVs (default: same dir as this script).
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Usage (from the repo root):
+    uv run python &quot;Part 3 Manny/run-dnn.py&quot;
+&quot;&quot;&quot;
+
+from __future__ import annotations
+
+import os
+import glob
+import warnings
+import numpy as np
+import pandas as pd
+
+import jax
+import jax.numpy as jnp
+from flax import linen as nn
+from flax.training import train_state
+import optax
+
+warnings.filterwarnings(&quot;ignore&quot;)
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# USER CONTROLS
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# Directory that contains the bc_*.csv files (default: same folder as this script)
+CSV_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# Fraction of rows to hold out as a chronological test set (per strategy).
+# e.g. 0.20 -&gt; last 20% of the combined rows for that strategy are held out.
+# Set to 0.0 to train and evaluate on all rows (no held-out split).
+HOLDOUT_FRAC: float = 0.20
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# MODEL / TRAINING HYPER-PARAMETERS
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+HIDDEN_SIZE   = 64
+DROPOUT_RATE  = 0.1
+LEARNING_RATE = 1e-3
+EPOCHS        = 300
+BATCH_SIZE    = 64    # suits ~700-row datasets; lower (e.g. 16) for tiny CSVs
+SEED          = 42
+NUM_CLASSES   = 2   # 0 = HOLD, 1 = BUY
+
+# BUY class-weight scaling factor.
+# 0.0 = no up-weighting (model will likely ignore BUY)
+# 1.0 = full inverse-frequency weight (~4x for 80/20 split)
+# A value between those two interpolates, e.g. 0.5 = half-strength penalty.
+BUY_WEIGHT_SCALE: float = 0.5
+
+FEATURE_COLS = {
+    # TWAP is purely time-paced: only time progress and inventory matter.
+    &quot;twap&quot;: [
+        &quot;time_frac&quot;,
+        &quot;time_remaining_pct&quot;,
+        &quot;remaining_qty&quot;,
+        &quot;remaining_frac&quot;,
+    ],
+    # VWAP is volume-paced: all market features are relevant.
+    &quot;vwap&quot;: [
+        &quot;time_frac&quot;,
+        &quot;time_remaining_pct&quot;,
+        &quot;remaining_qty&quot;,
+        &quot;remaining_frac&quot;,
+        &quot;market_volume&quot;,
+        &quot;volume_frac&quot;,
+        &quot;bid&quot;,
+        &quot;ask&quot;,
+        &quot;mid&quot;,
+        &quot;spread&quot;,
+        &quot;imbalance&quot;,
+        &quot;mid_ret&quot;,
+    ],
+}
+LABEL_COL = &quot;label&quot;
+
+# Strategies to run (script trains one model per entry)
+STRATEGIES = [&quot;vwap&quot;, &quot;twap&quot;]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Model
+# ─────────────────────────────────────────────────────────────────────────────
+
+class SimpleDNN(nn.Module):
+    &quot;&quot;&quot;3-hidden-layer MLP with LayerNorm + Dropout.&quot;&quot;&quot;
+    hidden_size:  int   = HIDDEN_SIZE
+    dropout_rate: float = DROPOUT_RATE
+
+    @nn.compact
+    def __call__(self, x, train: bool = True):
+        for _ in range(3):
+            x = nn.Dense(self.hidden_size)(x)
+            x = nn.LayerNorm()(x)
+            x = nn.relu(x)
+            x = nn.Dropout(self.dropout_rate)(x, deterministic=not train)
+        x = nn.Dense(NUM_CLASSES)(x)
+        return x
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# JAX helpers
+# ─────────────────────────────────────────────────────────────────────────────
+
+def cross_entropy(logits, labels, class_weights):
+    &quot;&quot;&quot;Weighted cross-entropy: up-weights rare classes (e.g. BUY) to fix
+    the model collapsing to always predicting the majority class (HOLD).&quot;&quot;&quot;
+    one_hot    = jax.nn.one_hot(labels, NUM_CLASSES)
+    log_prob   = jax.nn.log_softmax(logits, axis=-1)
+    # per-sample weight = weight of the true class
+    weights    = jnp.sum(one_hot * class_weights, axis=-1)
+    return -jnp.mean(weights * jnp.sum(one_hot * log_prob, axis=-1))
+
+
+def accuracy(logits, labels):
+    return jnp.mean(jnp.argmax(logits, axis=-1) == labels)
+
+
+def create_state(n_features: int, rng: jax.Array) -&gt; train_state.TrainState:
+    model    = SimpleDNN()
+    init_rng, drop_rng = jax.random.split(rng)
+    sample_x = jnp.ones((1, n_features))
+    params   = model.init({&quot;params&quot;: init_rng, &quot;dropout&quot;: drop_rng},
+                           sample_x, train=True)
+    tx = optax.adam(LEARNING_RATE)
+    return train_state.TrainState.create(
+        apply_fn=model.apply, params=params, tx=tx)
+
+
+@jax.jit
+def train_step(state, x, y, drop_rng, class_weights):
+    def loss_fn(params):
+        logits = state.apply_fn(params, x, train=True,
+                                rngs={&quot;dropout&quot;: drop_rng})
+        return cross_entropy(logits, y, class_weights), logits
+    (loss, logits), grads = jax.value_and_grad(loss_fn, has_aux=True)(state.params)
+    state = state.apply_gradients(grads=grads)
+    return state, loss, accuracy(logits, y)
+
+
+@jax.jit
+def eval_step(state, x, y, class_weights):
+    logits = state.apply_fn(state.params, x, train=False)
+    return cross_entropy(logits, y, class_weights), accuracy(logits, y)
+
+
+def predict(state, X_np: np.ndarray) -&gt; np.ndarray:
+    logits = state.apply_fn(state.params,
+                             jnp.asarray(X_np, dtype=jnp.float32),
+                             train=False)
+    return np.array(jnp.argmax(logits, axis=-1))
+
+
+def make_batches(X, y, batch_size, rng_np):
+    idx = rng_np.permutation(len(X))
+    X, y = X[idx], y[idx]
+    for s in range(0, len(X), batch_size):
+        e = min(s + batch_size, len(X))
+        yield X[s:e], y[s:e]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Data loading
+# ─────────────────────────────────────────────────────────────────────────────
+
+def load_strategy(csv_dir: str, strategy: str) -&gt; tuple[np.ndarray, np.ndarray] | None:
+    &quot;&quot;&quot;
+    Glob for bc_&lt;strategy&gt;_*.csv, concatenate in sorted order, return (X, y).
+    Returns None if no files are found for this strategy.
+    &quot;&quot;&quot;
+    paths = sorted(glob.glob(os.path.join(csv_dir, f&quot;bc_{strategy}_*.csv&quot;)))
+    if not paths:
+        print(f&quot;  [SKIP] No bc_{strategy}_*.csv files found in {csv_dir}&quot;)
+        return None
+
+    frames = []
+    for path in paths:
+        df = pd.read_csv(path)
+        cols = FEATURE_COLS[strategy]
+        missing = [c for c in cols + [LABEL_COL] if c not in df.columns]
+        if missing:
+            raise ValueError(f&quot;{path}: missing columns {missing}&quot;)
+        frames.append(df)
+        print(f&quot;  {os.path.basename(path)}  -&gt;  {len(df)} rows  &quot;
+              f&quot;(HOLD={int((df[LABEL_COL]==0).sum())}  BUY={int((df[LABEL_COL]==1).sum())})&quot;)
+
+    combined = pd.concat(frames, ignore_index=True)
+    print(f&quot;  Combined: {len(combined)} rows  &quot;
+          f&quot;HOLD={int((combined[LABEL_COL]==0).sum())}  &quot;
+          f&quot;BUY={int((combined[LABEL_COL]==1).sum())}&quot;)
+
+    cols = FEATURE_COLS[strategy]
+    print(f&quot;  Features ({len(cols)}): {cols}&quot;)
+    X = combined[cols].values.astype(np.float32)
+    y = combined[LABEL_COL].values.astype(np.int32)
+    return X, y
+
+
+def normalize(X_train: np.ndarray, X_test: np.ndarray):
+    mu  = X_train.mean(axis=0)
+    std = X_train.std(axis=0)
+    std[std &lt; 1e-8] = 1.0
+    return (X_train - mu) / std, (X_test - mu) / std
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Training loop
+# ─────────────────────────────────────────────────────────────────────────────
+
+def train_and_eval(
+    X_train: np.ndarray,
+    y_train: np.ndarray,
+    X_test:  np.ndarray,
+    y_test:  np.ndarray,
+    rng_key: jax.Array,
+    has_test: bool,
+) -&gt; dict:
+    state  = create_state(X_train.shape[1], rng_key)
+    np_rng = np.random.default_rng(SEED)
+
+    # Inverse-frequency class weights, scaled by BUY_WEIGHT_SCALE.
+    # BUY_WEIGHT_SCALE=1.0 -&gt; full inverse-freq (~4x for 80/20 split)
+    # BUY_WEIGHT_SCALE=0.5 -&gt; half-strength (~2x)
+    # BUY_WEIGHT_SCALE=0.0 -&gt; uniform weights (no correction)
+    n_total = len(y_train)
+    counts  = np.bincount(y_train, minlength=NUM_CLASSES).astype(np.float32)
+    counts  = np.where(counts == 0, 1.0, counts)
+    raw_w   = n_total / (NUM_CLASSES * counts)          # inverse-frequency
+    weights = np.ones(NUM_CLASSES, dtype=np.float32)    # start from uniform
+    weights[1] = 1.0 + (raw_w[1] - 1.0) * BUY_WEIGHT_SCALE  # blend toward raw
+    class_weights = jnp.asarray(weights)
+    print(f&quot;  Class weights: HOLD={weights[0]:.3f}  BUY={weights[1]:.3f}  &quot;
+          f&quot;(BUY_WEIGHT_SCALE={BUY_WEIGHT_SCALE})&quot;)
+
+    header = (f&quot;  {&#x27;Epoch&#x27;:&gt;6}  {&#x27;Train Loss&#x27;:&gt;11}  {&#x27;Train Acc&#x27;:&gt;10}&quot;
+              + (f&quot;  {&#x27;Test Loss&#x27;:&gt;10}  {&#x27;Test Acc&#x27;:&gt;9}&quot; if has_test else &quot;&quot;))
+    print(header)
+    print(&quot;  &quot; + &quot;-&quot; * (55 if has_test else 30))
+
+    for epoch in range(1, EPOCHS + 1):
+        t_losses, t_accs = [], []
+        rng_key, drop_key = jax.random.split(rng_key)
+
+        for xb, yb in make_batches(X_train, y_train, BATCH_SIZE, np_rng):
+            drop_key, dk = jax.random.split(drop_key)
+            state, loss, acc = train_step(
+                state,
+                jnp.asarray(xb, dtype=jnp.float32),
+                jnp.asarray(yb, dtype=jnp.int32),
+                dk,
+                class_weights,
+            )
+            t_losses.append(float(loss))
+            t_accs.append(float(acc))
+
+        if epoch % 50 == 0:
+            row = (f&quot;  {epoch:6d}  {np.mean(t_losses):11.4f}  &quot;
+                   f&quot;{np.mean(t_accs):10.3f}&quot;)
+            if has_test and len(X_test) &gt; 0:
+                vl, va = eval_step(
+                    state,
+                    jnp.asarray(X_test, dtype=jnp.float32),
+                    jnp.asarray(y_test, dtype=jnp.int32),
+                    class_weights,
+                )
+                row += f&quot;  {float(vl):10.4f}  {float(va):9.3f}&quot;
+            print(row)
+
+    preds = predict(state, X_test) if has_test and len(X_test) &gt; 0 else np.array([])
+    acc   = float(np.mean(preds == y_test)) if (has_test and len(y_test) &gt; 0) else float(&quot;nan&quot;)
+    return {&quot;preds&quot;: preds, &quot;y_true&quot;: y_test, &quot;acc&quot;: acc}
+
+
+def class_report(y_true: np.ndarray, y_pred: np.ndarray):
+    print(f&quot;\n  {&#x27;Class&#x27;:6}  {&#x27;Precision&#x27;:&gt;10}  {&#x27;Recall&#x27;:&gt;8}  &quot;
+          f&quot;{&#x27;TP&#x27;:&gt;5}  {&#x27;FP&#x27;:&gt;5}  {&#x27;FN&#x27;:&gt;5}&quot;)
+    print(&quot;  &quot; + &quot;-&quot; * 50)
+    for cls, name in [(0, &quot;HOLD&quot;), (1, &quot;BUY&quot;)]:
+        tp = int(np.sum((y_pred == cls) &amp; (y_true == cls)))
+        fp = int(np.sum((y_pred == cls) &amp; (y_true != cls)))
+        fn = int(np.sum((y_pred != cls) &amp; (y_true == cls)))
+        prec = tp / (tp + fp) if (tp + fp) &gt; 0 else float(&quot;nan&quot;)
+        rec  = tp / (tp + fn) if (tp + fn) &gt; 0 else float(&quot;nan&quot;)
+        print(f&quot;  {name:6}  {prec:10.3f}  {rec:8.3f}  &quot;
+              f&quot;{tp:5d}  {fp:5d}  {fn:5d}&quot;)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Per-strategy pipeline
+# ─────────────────────────────────────────────────────────────────────────────
+
+def run_strategy(strategy: str, rng_key: jax.Array) -&gt; dict | None:
+    print(f&quot;\n{&#x27;#&#x27;*60}&quot;)
+    print(f&quot;  Strategy : {strategy.upper()}&quot;)
+    print(f&quot;{&#x27;#&#x27;*60}&quot;)
+
+    data = load_strategy(CSV_DIR, strategy)
+    if data is None:
+        return None
+    X, y = data
+    n = len(X)
+
+    if HOLDOUT_FRAC &lt;= 0.0 or n &lt; 2:
+        print(f&quot;\n  HOLDOUT_FRAC={HOLDOUT_FRAC} -&gt; no held-out split; train == test.&quot;)
+        mu  = X.mean(axis=0)
+        std = X.std(axis=0);  std[std &lt; 1e-8] = 1.0
+        X_n = (X - mu) / std
+        X_tr, y_tr = X_n, y
+        X_te, y_te = X_n, y
+        has_test   = True
+        split_row  = 0
+    else:
+        split_row = max(1, int(round(n * (1.0 - HOLDOUT_FRAC))))
+        print(f&quot;\n  Chronological split  (HOLDOUT_FRAC={HOLDOUT_FRAC})&quot;)
+        print(f&quot;  Train: rows 0..{split_row-1}  ({split_row} rows)  &quot;
+              f&quot;HOLD={int(np.sum(y[:split_row]==0))}  BUY={int(np.sum(y[:split_row]==1))}&quot;)
+        print(f&quot;  Test : rows {split_row}..{n-1}  ({n-split_row} rows)  &quot;
+              f&quot;HOLD={int(np.sum(y[split_row:]==0))}  BUY={int(np.sum(y[split_row:]==1))}&quot;)
+
+        X_tr_raw, y_tr = X[:split_row], y[:split_row]
+        X_te_raw, y_te = X[split_row:], y[split_row:]
+        X_tr, X_te = normalize(X_tr_raw, X_te_raw)
+        has_test   = True
+
+    print(f&quot;\n  Training ({EPOCHS} epochs, hidden={HIDDEN_SIZE}, lr={LEARNING_RATE}) ...&quot;)
+    res = train_and_eval(X_tr, y_tr, X_te, y_te, rng_key, has_test=has_test)
+
+    print(f&quot;\n  --- {strategy.upper()} Results ---&quot;)
+    if has_test and len(res[&quot;y_true&quot;]) &gt; 0:
+        n_correct = int(np.sum(res[&quot;preds&quot;] == res[&quot;y_true&quot;]))
+        print(f&quot;  Test accuracy : {res[&#x27;acc&#x27;]:.3f}  ({n_correct}/{len(res[&#x27;y_true&#x27;])})&quot;)
+        print(f&quot;  True labels   : {res[&#x27;y_true&#x27;].tolist()}&quot;)
+        print(f&quot;  Predictions   : {res[&#x27;preds&#x27;].tolist()}&quot;)
+        class_report(res[&quot;y_true&quot;], res[&quot;preds&quot;])
+
+    return {&quot;strategy&quot;: strategy, &quot;acc&quot;: res[&quot;acc&quot;]}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Main
+# ─────────────────────────────────────────────────────────────────────────────
+
+def main():
+    print(&quot;=&quot; * 60)
+    print(&quot;  JAX DNN -- VWAP / TWAP Behavior Cloning (separate models)&quot;)
+    print(&quot;=&quot; * 60)
+    print(f&quot;\n  JAX backend : {jax.default_backend()}&quot;)
+    print(f&quot;  JAX devices : {jax.devices()}&quot;)
+    print(f&quot;  CSV dir     : {CSV_DIR}&quot;)
+
+    rng = jax.random.PRNGKey(SEED)
+    results = []
+
+    for strategy in STRATEGIES:
+        rng, sub = jax.random.split(rng)
+        r = run_strategy(strategy, sub)
+        if r is not None:
+            results.append(r)
+
+    if results:
+        print(&quot;\n&quot; + &quot;=&quot; * 60)
+        print(&quot;  SUMMARY&quot;)
+        print(&quot;=&quot; * 60)
+        print(f&quot;  {&#x27;Strategy&#x27;:8}  {&#x27;Test Accuracy&#x27;:&gt;14}&quot;)
+        print(&quot;  &quot; + &quot;-&quot; * 25)
+        for r in results:
+            print(f&quot;  {r[&#x27;strategy&#x27;].upper():8}  {r[&#x27;acc&#x27;]:14.3f}&quot;)
+        print(&quot;=&quot; * 60)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>

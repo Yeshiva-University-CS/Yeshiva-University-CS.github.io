@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>AI-Capstone-2026 · 2026 Capstone Archive</title>
+    <meta name="description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:title" content="AI-Capstone-2026 · 2026 Capstone Archive">
+    <meta property="og:description" content="Archived repository Mangowatz/AI-Capstone-2026 from the 2026 Y.C. C.S. capstone">
+    <meta property="og:image" content="https://yeshiva-university-cs.github.io/capstone/preview-logo.png">
+    <meta property="og:url" content="https://yeshiva-university-cs.github.io/capstone/">
+    <meta property="og:type" content="website">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../../style.css">
+</head>
+
+<body>
+    <header>
+        <div id="title">
+            <div id="logo">
+                <a href="../../../index.html">
+                    <img src="../../../YUCSLogo.png" alt="YU CS Logo" width="70">
+                </a>
+            </div>
+            <div class="title-text">
+                <h1>
+                    <a class="title-link" href="https://www.yu.edu/yeshiva-college/ug/computer-science">Yeshiva College Computer Science</a>
+                </h1>
+                <h2>Spring 2026 - B.S. in C.S. Capstone Project</h2>
+            </div>
+        </div>
+        <nav id="navbar">
+            <ul>
+                <li><a href="../../index.html">Course Description</a></li>
+                <li><a href="../../teams.html">Teams &amp; Projects</a></li>
+                <li><a href="../../../index.html">Project Archive</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main>
+        <div class="container content repo-browser">
+            <p class="breadcrumbs"><a href="../../index.html">2026 archive</a> / <a href="../index.html">AI-Capstone-2026</a> / <a href="index.html">JaxMARL-HFT</a> / <span>evaluate_vwap_accuracy.py</span></p>
+            <p class="archive-notice">Archived copy of <a href="https://github.com/Mangowatz/AI-Capstone-2026" target="_blank" rel="noopener">Mangowatz/AI-Capstone-2026</a>, commit <code>b9d668fe6e1a</code>. Credentials and personal email addresses were redacted and build output was left out (<a href="../ARCHIVE-NOTE.md.html">archive note</a>).</p>
+            <p class="file-actions">243 lines · 9.6 KB · <a href="evaluate_vwap_accuracy.py">View raw file</a></p>
+            <pre class="code-view"><code>import os
+os.environ[&quot;XLA_PYTHON_CLIENT_MEM_FRACTION&quot;] = &quot;0.95&quot;
+os.environ[&quot;XLA_PYTHON_CLIENT_PREALLOCATE&quot;] = &quot;true&quot;
+
+import logging
+logging.getLogger(&#x27;orbax&#x27;).setLevel(logging.ERROR)
+logging.getLogger(&#x27;absl&#x27;).setLevel(logging.ERROR)
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import yaml
+import optax
+import orbax.checkpoint as oxcp
+import sys
+import glob
+
+from gymnax_exchange.jaxob.config_io import load_config_from_file
+from gymnax_exchange.jaxrl.MARL.ippo_rnn_JAXMARL import create_agent_configs, ActorCriticRNN, ScannedRNN
+from gymnax_exchange.jaxob.jaxob_config import MultiAgentConfig, World_EnvironmentConfig
+from gymnax_exchange.jaxen.marl_env import MARLEnv
+
+# Load the BaselineAgent from Part 3
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + &quot;/../Part 3&quot;)
+from baseline_agent import BaselineAgent
+
+def main():
+    print(&quot;Loading config...&quot;)
+    with open(&quot;config/rl_configs/ippo_rnn_JAXMARL_exec.yaml&quot;, &quot;r&quot;) as f:
+        config = yaml.safe_load(f)
+    env_config = load_config_from_file(config[&quot;ENV_CONFIG&quot;])
+    config[&quot;world_config&quot;] = env_config.world_config.__dict__
+    config[&quot;dict_of_agents_configs&quot;] = {k: v.__dict__ for k, v in env_config.dict_of_agents_configs.items()}
+    
+    agent_configs = create_agent_configs(config)
+    eval_ma_config = MultiAgentConfig(
+        number_of_agents_per_type=config[&quot;NUM_AGENTS_PER_TYPE&quot;],
+        dict_of_agents_configs=agent_configs,
+        world_config=World_EnvironmentConfig(
+            seed=config[&quot;SEED&quot;],
+            timePeriod=str(config[&quot;EvalTimePeriod&quot;]),
+            **{k: v for k, v in config[&quot;world_config&quot;].items() if hasattr(World_EnvironmentConfig(), k) and k not in [&quot;seed&quot;, &quot;timePeriod&quot;]}
+        )
+    )
+    
+    env = MARLEnv(key=jax.random.PRNGKey(0), multi_agent_config=eval_ma_config)
+    
+    print(&quot;Initializing networks...&quot;)
+    networks = []
+    for i, instance in enumerate(env.instance_list):
+        network = ActorCriticRNN(env.action_spaces[i].n, config=config)
+        networks.append(network)
+        
+    ckpt_base = os.path.join(os.path.dirname(os.path.abspath(__file__)), &quot;checkpoints/MARLCheckpoints/v4_Exec_FixedQuantsComplex_Ablations&quot;)
+    run_dirs = sorted(glob.glob(os.path.join(ckpt_base, &quot;*&quot;)), key=os.path.getmtime, reverse=True)
+    if not run_dirs:
+        raise FileNotFoundError(f&quot;No run directories found under {ckpt_base}&quot;)
+    ckpt_dir = os.path.join(ckpt_base, &quot;balmy-water-8&quot;)
+    latest_step = &quot;251&quot;
+    print(f&quot;Using checkpoint: {ckpt_dir}, step {latest_step}&quot;)
+    checkpointer = oxcp.PyTreeCheckpointer()
+    ckpt = checkpointer.restore(os.path.join(ckpt_dir, latest_step, &quot;default&quot;))
+    
+    agent_params_list = []
+    for i in range(len(env.instance_list)):
+        agent_params_list.append(ckpt[&#x27;model&#x27;][i][&#x27;params&#x27;])
+    print(&quot;Loaded checkpoint successfully.&quot;)
+    
+    NUM_EVAL_ENVS = 64  # Run more episodes to get a better accuracy sample
+    
+    print(&quot;Allocating memory and splitting PRNG keys...&quot;)
+    rng = jax.random.PRNGKey(42)  # Use fixed seed for reproducibility
+    rng, _rng = jax.random.split(rng)
+    reset_rng = jax.random.split(_rng, NUM_EVAL_ENVS)
+    env_params = env.default_params
+    
+    obsv, env_state = jax.vmap(env.reset, in_axes=(0, None))(reset_rng, env_params)
+    
+    h_states = [ScannedRNN.initialize_carry(NUM_EVAL_ENVS, config[&quot;GRU_HIDDEN_DIM&quot;]) for _ in env.instance_list]
+    last_done = [jnp.zeros((NUM_EVAL_ENVS)) for _ in env.instance_list]
+    
+    def batchify(x: jnp.ndarray, num_actors):
+        return x.reshape((num_actors, -1))
+
+    def unbatchify(x: jnp.ndarray, num_envs, num_agents):
+        return x.reshape((num_envs, num_agents, -1))
+    
+    @jax.jit
+    def get_actions(env_state, obsv, last_done, h_states):
+        actions = []
+        new_h_states = []
+        for i, params in enumerate(agent_params_list):
+            num_agents = env.multi_agent_config.number_of_agents_per_type[i]
+            num_actors = NUM_EVAL_ENVS * num_agents
+            
+            obs_i = obsv[i]
+            obs_i = batchify(obs_i, num_actors)
+            
+            done_i = last_done[i]
+            done_i = batchify(done_i, num_actors).squeeze(-1)
+            
+            ac_in = (obs_i[jnp.newaxis, :], done_i[jnp.newaxis, :])
+            # mode() gives the highest probability action
+            h_state_out, pi, _ = networks[i].apply(params, h_states[i], ac_in)
+            action = pi.mode() 
+            new_h_states.append(h_state_out)
+            
+            action = unbatchify(action, NUM_EVAL_ENVS, num_agents)
+            actions.append(action.squeeze())
+            
+        return actions, new_h_states
+
+    @jax.jit
+    def step_env(rng, env_state, actions):
+        rng_step = jax.random.split(rng, NUM_EVAL_ENVS)
+        new_obsv, new_env_state, reward, done, info = jax.vmap(env.step, in_axes=(0, 0, 0, None))(rng_step, env_state, actions, env_params)
+        return new_obsv, new_env_state, done[&quot;agents&quot;], done[&quot;__all__&quot;], info
+    
+    print(&quot;Running evaluation loop and comparing with expert VWAP Baseline...&quot;)
+    global_done = jnp.zeros(NUM_EVAL_ENVS, dtype=bool)
+    step = 0
+    max_steps = 5000  # Safety net for 30-min horizon
+    
+    # Track statistics
+    total_predictions = 0
+    correct_predictions = 0
+    
+    total_expert_buys = 0
+    total_expert_holds = 0
+    total_agent_buys = 0
+    total_agent_holds = 0
+    
+    # True Positives (Expert BUY, Agent BUY)
+    tp = 0
+    fp = 0
+    fn = 0
+
+    # Initialize BaselineAgent (expert)
+    expert = BaselineAgent(
+        strategy=&quot;volume&quot;,
+        total_qty=1200,
+        batch_size=10,
+        total_steps=400,  # ~380-450 steps average in 30 mins
+        use_limit_orders=False,
+        verbose=False,
+        # We don&#x27;t have total market volume ahead of time here unless we pre-calculate it, 
+        # but the heuristic in the baseline agent will estimate it dynamically
+    )
+
+    while step &lt; max_steps and not jnp.all(global_done):
+        rng, step_rng = jax.random.split(rng)
+        
+        # Get Model Actions
+        actions, h_states = get_actions(env_state, obsv, last_done, h_states)
+        
+        # Flatten the environments arrays for python loop
+        exec_actions = np.array(actions[0]) # For the EXEC environment
+        exec_agents_state = jax.tree.map(lambda x: np.array(x), env_state.agent_states[0])
+        
+        # Calculate Expert Labels AND compute accuracy for each active environment
+        for env_idx in range(NUM_EVAL_ENVS):
+            if global_done[env_idx]:
+                continue
+                
+            # Get agent&#x27;s action (0 = HOLD, 1 = BUY 10 shares)
+            # Depending on shape, actions might be scalar per env if only 1 agent
+            agent_action_val = int(exec_actions[env_idx]) if exec_actions.ndim == 1 else int(exec_actions[env_idx][0])
+            
+            # The agent is executing an action (BUY). We treat action=1 as BUY, action=0 as HOLD.
+            agent_buy = (agent_action_val == 1)
+            
+            # Extract state to generate expert label
+            rem_qty = int(exec_agents_state.task_to_execute[env_idx] - exec_agents_state.quant_executed[env_idx])
+            
+            # Reset expert if this is first step
+            if step == 0:
+                expert.reset()
+                
+            # Set expert internal step to match the environment step
+            expert.current_step = step
+            expert.batches_executed = int(exec_agents_state.quant_executed[env_idx] // 10)
+            
+            # In the 30-min RL environment, each episode averages ~400 steps
+            time_remaining_pct = max(0.0, 1.0 - (step / 400.0))
+            market_volume = 0 # Fallback estimate in BaselineAgent
+            
+            # Ask the expert
+            expert_action, _ = expert.get_action(
+                features={},
+                remaining_qty=rem_qty,
+                time_remaining_pct=time_remaining_pct,
+                direction=&quot;buy&quot;,
+                market_volume=market_volume
+            )
+            
+            # Baseline expert returns 1/3 for buy, 0 for hold
+            expert_buy = (expert_action in (1, 3))
+            
+            # Tally metrics
+            total_predictions += 1
+            if expert_buy:
+                total_expert_buys += 1
+            else:
+                total_expert_holds += 1
+                
+            if agent_buy:
+                total_agent_buys += 1
+            else:
+                total_agent_holds += 1
+                
+            if expert_buy == agent_buy:
+                correct_predictions += 1
+                
+            if expert_buy and agent_buy:
+                tp += 1
+            elif not expert_buy and agent_buy:
+                fp += 1
+            elif expert_buy and not agent_buy:
+                fn += 1
+                
+        # Step the environment
+        obsv, env_state, last_done, global_done, info = step_env(step_rng, env_state, actions)
+        step += 1
+        
+    print(f&quot;\\n✅ Classification Evaluation Complete&quot;)
+    print(f&quot;Total Steps Evaluated (across {NUM_EVAL_ENVS} envs): {total_predictions}&quot;)
+    
+    accuracy = correct_predictions / total_predictions if total_predictions &gt; 0 else 0
+    precision = tp / (tp + fp) if (tp + fp) &gt; 0 else 0
+    recall = tp / (tp + fn) if (tp + fn) &gt; 0 else 0
+    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) &gt; 0 else 0
+    
+    print(&quot;-&quot; * 50)
+    print(f&quot;Total Agent  BUYS: {total_agent_buys} | HOLDS: {total_agent_holds}&quot;)
+    print(f&quot;Total Expert BUYS: {total_expert_buys} | HOLDS: {total_expert_holds}&quot;)
+    print(&quot;-&quot; * 50)
+    print(f&quot;Accuracy:  {accuracy:.4f}  ({correct_predictions}/{total_predictions})&quot;)
+    print(f&quot;Precision: {precision:.4f}&quot;)
+    print(f&quot;Recall:    {recall:.4f}&quot;)
+    print(f&quot;F1 Score:  {f1:.4f}&quot;)
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+        </div>
+
+    </main>
+
+    <script src="../../../main.js"></script>
+</body>
+
+</html>
