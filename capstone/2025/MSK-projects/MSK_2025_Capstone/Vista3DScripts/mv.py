@@ -74,8 +74,8 @@ if __name__ == '__main__':
 	input_root_dir = input("Input directory of VISTA-3D output here: ")
 	output_root_dir = input("Input the output directory of this script here: ")
 
-	#input_root_dir = '/data/greengs/VISTA/vista3d/models/prediction/decathlon_110mm'
-	#output_root_dir = '/data/greengs/VISTA/results'
+	#input_root_dir = '/data/REDACTED/VISTA/vista3d/models/prediction/decathlon_110mm'
+	#output_root_dir = '/data/REDACTED/VISTA/results'
 
 	# Start processing
 	copy_and_process(input_root_dir, output_root_dir)

@@ -8,7 +8,7 @@ from threading import Lock
 import concurrent.futures
 
 # Append custom module path and import external modules
-sys.path.append("/data/goldrij/MSK_Capstone/BoundingBoxGenerator")
+sys.path.append("/data/REDACTED/MSK_Capstone/BoundingBoxGenerator")
 import box_maker
 import centroid
 
@@ -218,10 +218,10 @@ def main():
     # ablation_centroid_dir = input("Path to ablation centroid json created by the duplicate combiner: ")
     # output_tumor_dir = input("Output base dir for all bounding box tumor data: ")
     # output_ablation_dir = input("Output base dir for all bounding box ablation data: ")
-    tumor_centroid_dir = "/data/goldrij/tumor_centroids"
-    ablation_centroid_dir = "/data/goldrij/ablation_centroids"
-    output_tumor_dir = "/data/goldrij/bounding_boxes/tumors"
-    output_ablation_dir = "/data/goldrij/bounding_boxes/ablations"
+    tumor_centroid_dir = "/data/REDACTED/tumor_centroids"
+    ablation_centroid_dir = "/data/REDACTED/ablation_centroids"
+    output_tumor_dir = "/data/REDACTED/bounding_boxes/tumors"
+    output_ablation_dir = "/data/REDACTED/bounding_boxes/ablations"
 
     tumor_box_sizes = input("Specify a list of bounding box sizes for tumors (or press enter for default): ")
     ablation_box_sizes = input("Specify a list of bounding box sizes for ablations (or press enter for default): ")
@@ -238,14 +238,14 @@ def main():
 
     tumor_centroids = process_centroids(
         centroid_dir=tumor_centroid_dir,
-        image_dir="/data/greengs/tumors/images",
-        label_dir="/data/greengs/tumors/labels"
+        image_dir="/data/REDACTED/tumors/images",
+        label_dir="/data/REDACTED/tumors/labels"
     )
 
     ablation_centroids = process_centroids(
         centroid_dir=ablation_centroid_dir,
-        image_dir="/data/greengs/ablations/images",
-        label_dir="/data/greengs/ablations/labels"
+        image_dir="/data/REDACTED/ablations/images",
+        label_dir="/data/REDACTED/ablations/labels"
     )
 
     process_and_save_bounding_boxes(

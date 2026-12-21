@@ -159,8 +159,8 @@ def align_mask(mask, image):
 # You can call the function yourself given your own root
 if __name__ == '__main__':
     # Run script
-    IMAGES_ROOT = '/data/greengs/coding/finetune/lidc_lung/TCIA_LIDC-IDRI_20200921/LIDC-IDRI'
-    LABELS_ROOT = '/data/greengs/coding/finetune/lidc_lung/LIDC-IDRI-StandardizedRepresentation-March2020-manifest/LIDC-IDRI'
+    IMAGES_ROOT = '/data/REDACTED/coding/finetune/lidc_lung/TCIA_LIDC-IDRI_20200921/LIDC-IDRI'
+    LABELS_ROOT = '/data/REDACTED/coding/finetune/lidc_lung/LIDC-IDRI-StandardizedRepresentation-March2020-manifest/LIDC-IDRI'
     NNUNET_DIR = os.path.join(os.environ['nnUNet_raw'], 'Dataset551_LIDC')
     prepare_lidc(IMAGES_ROOT, LABELS_ROOT, NNUNET_DIR) # , max_id=1)
 

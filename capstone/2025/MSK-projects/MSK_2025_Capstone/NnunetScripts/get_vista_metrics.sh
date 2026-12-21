@@ -44,5 +44,5 @@ $dataset_path/labelsTs $vista_results_dir
 script_path=$(echo $BASH_SOURCE | xargs realpath)
 git_path=${script_path%"/NnunetScripts"*}
 
-(cd $out_dir_name && python /data/ohayone/VISTA/analysis_script.py summary.json)
+(cd $out_dir_name && python /data/REDACTED/VISTA/analysis_script.py summary.json)
 

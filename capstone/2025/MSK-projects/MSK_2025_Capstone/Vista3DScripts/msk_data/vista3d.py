@@ -115,22 +115,22 @@ def process_directory(image_dir, label_dir, output_dir, point_click = False):
 # Define directory pairs with their corresponding output paths
 # tuple containing the path for scan, label, and output dir for the results in this order
 directories = [
-      # ('/data/greengs/nnunet_files/nnUNet_raw/Dataset555_Tumor/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset555_Tumor/labelsTs', 'tumor_0mm'),
-      # ('/data/greengs/nnunet_files/nnUNet_raw/Dataset595_Tumor40/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset595_Tumor40/labelsTs', 'tumor_40mm'),
-      # ('/data/greengs/nnunet_files/nnUNet_raw/Dataset605_Tumor50/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset605_Tumor50/labelsTs', 'tumor_50mm'),
-      # ('/data/greengs/nnunet_files/nnUNet_raw/Dataset615_Tumor60/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset615_Tumor60/labelsTs', 'tumor_60mm'),
-      # ('/data/greengs/nnunet_files/nnUNet_raw/Dataset625_Tumor70/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset625_Tumor70/labelsTs', 'tumor_70mm'),
-      # ('/data/greengs/nnunet_files/nnUNet_raw/Dataset645_Tumor90/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset645_Tumor90/labelsTs', 'tumor_90mm'),
-      # ('/data/greengs/nnunet_files/nnUNet_raw/Dataset665_Tumor110/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset665_Tumor110/labelsTs', 'tumor_110mm'),
+      # ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset555_Tumor/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset555_Tumor/labelsTs', 'tumor_0mm'),
+      # ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset595_Tumor40/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset595_Tumor40/labelsTs', 'tumor_40mm'),
+      # ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset605_Tumor50/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset605_Tumor50/labelsTs', 'tumor_50mm'),
+      # ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset615_Tumor60/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset615_Tumor60/labelsTs', 'tumor_60mm'),
+      # ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset625_Tumor70/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset625_Tumor70/labelsTs', 'tumor_70mm'),
+      # ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset645_Tumor90/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset645_Tumor90/labelsTs', 'tumor_90mm'),
+      # ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset665_Tumor110/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset665_Tumor110/labelsTs', 'tumor_110mm'),
 
 
-      # ('/data/greengs/nnunet_files/nnUNet_raw/Dataset607_Ablation50/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset607_Ablation50/labelsTs', 'ablation_50mm'),
-      # ('/data/greengs/nnunet_files/nnUNet_raw/Dataset617_Ablation60/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset617_Ablation60/labelsTs', 'ablation_60mm'),
-      # ('/data/greengs/nnunet_files/nnUNet_raw/Dataset627_Ablation70/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset627_Ablation70/labelsTs', 'ablation_70mm'),
-      # ('/data/greengs/nnunet_files/nnUNet_raw/Dataset637_Ablation80/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset637_Ablation80/labelsTs', 'ablation_80mm'),
-      # ('/data/greengs/nnunet_files/nnUNet_raw/Dataset657_Ablation100/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset657_Ablation100/labelsTs', 'ablation_100mm'),
-      #   ('/data/greengs/nnunet_files/nnUNet_raw/Dataset677_Ablation120/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset677_Ablation120/labelsTs', 'ablation_120mm'),
-       ('/data/greengs/nnunet_files/nnUNet_raw/Dataset557_Ablation/imagesTs', '/data/greengs/nnunet_files/nnUNet_raw/Dataset557_Ablation/labelsTs', 'ablation_0mm'),
+      # ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset607_Ablation50/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset607_Ablation50/labelsTs', 'ablation_50mm'),
+      # ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset617_Ablation60/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset617_Ablation60/labelsTs', 'ablation_60mm'),
+      # ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset627_Ablation70/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset627_Ablation70/labelsTs', 'ablation_70mm'),
+      # ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset637_Ablation80/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset637_Ablation80/labelsTs', 'ablation_80mm'),
+      # ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset657_Ablation100/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset657_Ablation100/labelsTs', 'ablation_100mm'),
+      #   ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset677_Ablation120/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset677_Ablation120/labelsTs', 'ablation_120mm'),
+       ('/data/REDACTED/nnunet_files/nnUNet_raw/Dataset557_Ablation/imagesTs', '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset557_Ablation/labelsTs', 'ablation_0mm'),
     
 
 

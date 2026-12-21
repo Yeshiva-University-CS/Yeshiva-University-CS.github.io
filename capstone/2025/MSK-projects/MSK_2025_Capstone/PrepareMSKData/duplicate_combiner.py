@@ -5,7 +5,7 @@ import numpy as np
 import SimpleITK as sitk
 from collections import defaultdict
 
-sys.path.append("/data/goldrij/MSK_Capstone/BoundingBoxGenerator")
+sys.path.append("/data/REDACTED/MSK_Capstone/BoundingBoxGenerator")
 import centroid  
 
 # Global Variables
@@ -155,10 +155,10 @@ def main():
     output_dir = input("Output Directory: ")
     tumor_centroid_dir = input("Tumor Centroid Directory: ")
     ablation_centroid_dir = input("Ablation Centroid Directory: ")
-    # base_dir = "/data/greengs/multi"
-    # output_dir = "/data/goldrij"
-    # tumor_centroid_dir = "/data/goldrij/tumor_centroids"
-    # ablation_centroid_dir = "/data/goldrij/ablation_centroids"
+    # base_dir = "/data/REDACTED/multi"
+    # output_dir = "/data/REDACTED"
+    # tumor_centroid_dir = "/data/REDACTED/tumor_centroids"
+    # ablation_centroid_dir = "/data/REDACTED/ablation_centroids"
     os.makedirs(tumor_centroid_dir, exist_ok=True)
     os.makedirs(ablation_centroid_dir, exist_ok=True)
     

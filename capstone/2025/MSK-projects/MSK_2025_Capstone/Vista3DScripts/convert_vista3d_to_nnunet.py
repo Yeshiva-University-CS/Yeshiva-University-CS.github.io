@@ -36,18 +36,18 @@ def load_and_process_nii_file(source_file):
 
 # Original and '_array' directories
 source_dirs = [
-    '/home/eohayon1/Vista3D/VISTA/vista3d/models/prediction/0mm/',
-    '/home/eohayon1/Vista3D/VISTA/vista3d/models/prediction/50mm/',
-    '/home/eohayon1/Vista3D/VISTA/vista3d/models/prediction/100mm/',
-    '/home/eohayon1/Vista3D/VISTA/vista3d/models/prediction/150mm/',
+    '/home/REDACTED/Vista3D/VISTA/vista3d/models/prediction/0mm/',
+    '/home/REDACTED/Vista3D/VISTA/vista3d/models/prediction/50mm/',
+    '/home/REDACTED/Vista3D/VISTA/vista3d/models/prediction/100mm/',
+    '/home/REDACTED/Vista3D/VISTA/vista3d/models/prediction/150mm/',
 ]
 
 # Corresponding destination directories
 destination_dirs = [
-    '/home/eohayon1/Vista3D/VISTA/results/point_click_0mm',
-    '/home/eohayon1/Vista3D/VISTA/results/point_click_50mm',
-    '/home/eohayon1/Vista3D/VISTA/results/point_click_100mm',
-    '/home/eohayon1/Vista3D/VISTA/results/point_click_150mm',
+    '/home/REDACTED/Vista3D/VISTA/results/point_click_0mm',
+    '/home/REDACTED/Vista3D/VISTA/results/point_click_50mm',
+    '/home/REDACTED/Vista3D/VISTA/results/point_click_100mm',
+    '/home/REDACTED/Vista3D/VISTA/results/point_click_150mm',
 ]
 
 # Ensure all destination directories exist

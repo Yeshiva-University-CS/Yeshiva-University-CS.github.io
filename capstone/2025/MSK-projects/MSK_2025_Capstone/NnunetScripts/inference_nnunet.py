@@ -7,7 +7,7 @@ import nnunet_conversion
 # This script will not work until you set up the nnUNet paths
 # https://github.com/MIC-DKFZ/nnUNet/blob/master/documentation/setting_up_paths.md
 # Specifically, nnUNet_results
-# If you are doing it on a research server, set it to /data/greengs/nnunet_files/nnUNet_results
+# If you are doing it on a research server, set it to /data/REDACTED/nnunet_files/nnUNet_results
 
 
 def predict_files(input_names, output_names, model_number, gpu=0):
@@ -95,8 +95,8 @@ def get_model_location(model_number):
 
 if __name__ == "__main__":  # Demo
     inputs = [
-        '/data/greengs/nnunet_files/nnUNet_raw/Dataset595_Tumor40/imagesTs/tumor_006_0000.nrrd', 
-        '/data/greengs/nnunet_files/nnUNet_raw/Dataset595_Tumor40/imagesTs/tumor_007_0000.nrrd']
+        '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset595_Tumor40/imagesTs/tumor_006_0000.nrrd', 
+        '/data/REDACTED/nnunet_files/nnUNet_raw/Dataset595_Tumor40/imagesTs/tumor_007_0000.nrrd']
     outputs = ['./cool_file_6', './cool_file_7']
     model_num = 595
     predict_files(inputs, outputs, model_num)

@@ -37,21 +37,21 @@ def load_and_process_nii_file(source_file):
 
 # Original and '_array' directories
 source_dirs = [
-    '/data/ohayone/VISTA/vista3d/models/prediction/tumor_40mm',
-    '/data/ohayone/VISTA/vista3d/models/prediction/tumor_50mm',
-    '/data/ohayone/VISTA/vista3d/models/prediction/tumor_60mm',
-    '/data/ohayone/VISTA/vista3d/models/prediction/tumor_70mm',
-    '/data/ohayone/VISTA/vista3d/models/prediction/tumor_90mm',
-    '/data/ohayone/VISTA/vista3d/models/prediction/tumor_110mm',
-    '/data/ohayone/VISTA/vista3d/models/prediction/tumor_0mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/tumor_40mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/tumor_50mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/tumor_60mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/tumor_70mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/tumor_90mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/tumor_110mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/tumor_0mm',
 
-    '/data/ohayone/VISTA/vista3d/models/prediction/ablation_50mm',
-    '/data/ohayone/VISTA/vista3d/models/prediction/ablation_60mm',
-    '/data/ohayone/VISTA/vista3d/models/prediction/ablation_70mm',
-    '/data/ohayone/VISTA/vista3d/models/prediction/ablation_80mm',
-    '/data/ohayone/VISTA/vista3d/models/prediction/ablation_100mm',
-    '/data/ohayone/VISTA/vista3d/models/prediction/ablation_120mm',
-    '/data/ohayone/VISTA/vista3d/models/prediction/ablation_0mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/ablation_50mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/ablation_60mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/ablation_70mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/ablation_80mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/ablation_100mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/ablation_120mm',
+    '/data/REDACTED/VISTA/vista3d/models/prediction/ablation_0mm',
 
 
 
@@ -59,21 +59,21 @@ source_dirs = [
 
 # Corresponding destination directories
 destination_dirs = [
-    '/data/ohayone/VISTA/results/point_click_tumor_40mm',
-    '/data/ohayone/VISTA/results/point_click_tumor_50mm',
-    '/data/ohayone/VISTA/results/point_click_tumor_60mm',
-    '/data/ohayone/VISTA/results/point_click_tumor_70mm',
-    '/data/ohayone/VISTA/results/point_click_tumor_90mm',
-    '/data/ohayone/VISTA/results/point_click_tumor_110mm',
-    '/data/ohayone/VISTA/results/point_click_tumor_0mm',
+    '/data/REDACTED/VISTA/results/point_click_tumor_40mm',
+    '/data/REDACTED/VISTA/results/point_click_tumor_50mm',
+    '/data/REDACTED/VISTA/results/point_click_tumor_60mm',
+    '/data/REDACTED/VISTA/results/point_click_tumor_70mm',
+    '/data/REDACTED/VISTA/results/point_click_tumor_90mm',
+    '/data/REDACTED/VISTA/results/point_click_tumor_110mm',
+    '/data/REDACTED/VISTA/results/point_click_tumor_0mm',
 
-    '/data/ohayone/VISTA/results/point_click_ablation_50mm',
-    '/data/ohayone/VISTA/results/point_click_ablation_60mm',
-    '/data/ohayone/VISTA/results/point_click_ablation_70mm',
-    '/data/ohayone/VISTA/results/point_click_ablation_80mm',
-    '/data/ohayone/VISTA/results/point_click_ablation_100mm',
-    '/data/ohayone/VISTA/results/point_click_ablation_120mm',
-    '/data/ohayone/VISTA/results/point_click_ablation_0mm',
+    '/data/REDACTED/VISTA/results/point_click_ablation_50mm',
+    '/data/REDACTED/VISTA/results/point_click_ablation_60mm',
+    '/data/REDACTED/VISTA/results/point_click_ablation_70mm',
+    '/data/REDACTED/VISTA/results/point_click_ablation_80mm',
+    '/data/REDACTED/VISTA/results/point_click_ablation_100mm',
+    '/data/REDACTED/VISTA/results/point_click_ablation_120mm',
+    '/data/REDACTED/VISTA/results/point_click_ablation_0mm',
 
 ]
 if len(source_dirs) != len(destination_dirs):
